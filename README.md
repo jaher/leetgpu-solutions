@@ -29,7 +29,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 14 | Multi-Agent Simulation | Hard | multi-agent-sim | pending | | sm_90 ok | sm_100 ok |
 | 15 | Sorting | Hard | sorting | pending | | sm_90 ok | sm_100 ok |
 | 16 | Prefix Sum | Medium | prefix-sum | done-verified | yes | sm_90 ok | sm_100 ok |
-| 17 | Dot Product | Medium | dot-product | pending | | sm_90 ok | sm_100 ok |
+| 17 | Dot Product | Medium | dot-product | done-verified | yes | sm_90 ok | sm_100 ok |
 | 18 | Sparse Matrix-Vector Multiplication | Medium | sparse-matrix-vector-multiplication | pending | | sm_90 ok | sm_100 ok |
 | 19 | Reverse Array | Easy | reverse-array | done-verified | yes | sm_90 ok | sm_100 ok |
 | 20 | K-Means Clustering | Hard | kmeans-clustering | pending | | sm_90 ok | sm_100 ok |
