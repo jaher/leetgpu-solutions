@@ -87,3 +87,28 @@ Do not trust the summary list above for details; the live spec is authoritative.
   solved (re-check each compiles for sm_100; fix any that do not).
 - Do NOT submit anything to LeetGPU and do NOT buy Pro — the user decides
   that separately. This task is preparation only.
+
+## Multi-arch target (added Nov 28, 2026 — supersedes the B200-only section above)
+
+- Solutions must work on **H100, H200, and B200** — not just B200.
+- Targets: H100 (sm_90, Hopper), H200 (sm_90, Hopper), B200 (sm_100,
+  Blackwell), plus the local GB10 (sm_121, Blackwell) used for runtime
+  verification.
+- For EACH architecture, use ALL optimizations that architecture offers —
+  no lowest-common-denominator kernel. Per-arch code paths (compile-time
+  dispatch on __CUDA_ARCH__ or separate variants), each arch getting its
+  best kernel:
+  - sm_90 (Hopper): WGMMA, TMA, async copies, cluster/distributed shared
+    memory, and everything else Hopper provides.
+  - sm_100 (Blackwell): 5th-gen tensor cores, TMA, cluster multicast, and
+    everything else Blackwell provides.
+  - sm_121 (GB10): the GB10 Blackwell feature set, as already done.
+- The no-exceptions performance bar applies PER ARCHITECTURE: every problem
+  gets full technique exploration and per-variant benchmarking on each target
+  arch, including trivial problems.
+- Verification: compile-check sm_90 and sm_100 (no H100/H200/B200 hardware
+  here, so those are compile-only); runtime correctness + benchmarking on
+  the GB10 (sm_121) as before. Record per-arch status in the root README
+  progress table (columns: GB10 runtime, sm_90 build, sm_100 build).
+- Still do NOT submit anything to LeetGPU and do NOT buy Pro — the user
+  decides that separately. This task is preparation only.
