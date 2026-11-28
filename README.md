@@ -59,11 +59,11 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 44 | Count 2D Array Element | Medium | count-2d-array-element | done-verified | yes | sm_90 ok | sm_100 ok |
 | 45 | Count 3D Array Element | Medium | count-3d-array-element | done-verified | yes | sm_90 ok | sm_100 ok |
 | 46 | BFS Shortest Path | Hard | bfs-shortest-path | pending | | sm_90 ok | sm_100 ok |
-| 47 | Subarray Sum | Medium | subarray-sum | pending | | sm_90 ok | sm_100 ok |
-| 48 | 2D Subarray Sum | Medium | 2d-subarray-sum | pending | | sm_90 ok | sm_100 ok |
-| 49 | 3D Subarray Sum | Medium | 3d-subarray-sum | pending | | sm_90 ok | sm_100 ok |
+| 47 | Subarray Sum | Medium | subarray-sum | done-verified | yes | sm_90 ok | sm_100 ok |
+| 48 | 2D Subarray Sum | Medium | 2d-subarray-sum | done-verified | yes | sm_90 ok | sm_100 ok |
+| 49 | 3D Subarray Sum | Medium | 3d-subarray-sum | done-verified | yes | sm_90 ok | sm_100 ok |
 | 50 | RMS Normalization | Medium | rms-normalization | pending | | sm_90 ok | sm_100 ok |
-| 51 | Max Subarray Sum | Medium | max-subarray-sum | pending | | sm_90 ok | sm_100 ok |
+| 51 | Max Subarray Sum | Medium | max-subarray-sum | done-verified | yes | sm_90 ok | sm_100 ok |
 | 52 | Sigmoid Linear Unit (SiLU) | Easy | silu | done-verified | yes | sm_90 ok | sm_100 ok |
 | 53 | Causal Self-Attention | Hard | causal-attention | pending | | sm_90 ok | sm_100 ok |
 | 54 | Swish-Gated Linear Unit (SwiGLU) | Easy | swiglu | done-verified | yes | sm_90 ok | sm_100 ok |
