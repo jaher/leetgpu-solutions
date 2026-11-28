@@ -18,7 +18,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 3 | Matrix Transpose | Easy | matrix-transpose | done-verified | yes |
 | 4 | Reduction | Medium | reduction | done-verified | yes | |
 | 5 | Softmax | Medium | softmax | done-verified | yes | |
-| 6 | Softmax Attention | Medium | softmax-attention | pending | |
+| 6 | Softmax Attention | Medium | softmax-attention | done-verified | yes | |
 | 7 | Color Inversion | Easy | color-inversion | done-verified | yes |
 | 8 | Matrix Addition | Easy | matrix-addition | done-verified | yes |
 | 9 | 1D Convolution | Easy | 1d-convolution | done-verified | yes |
