@@ -1,0 +1,65 @@
+# Transcript — LoRA Linear (LeetGPU #85, medium)
+
+## Goal
+
+LeetGPU challenge 85: `output = x·Wᵀ + lora_scale·(x·Aᵀ)·Bᵀ` with
+x(batch,d_in), W(d_out,d_in), A(rank,d_in), B(d_out,rank), fp32. Perf:
+batch=256, d_in=d_out=4096, rank=64, lora_scale=0.015625. tol 1e-4.
+Signature:
+
+```c
+extern "C" void solve(const float* x, const float* W, const float* A, const float* B,
+                      float* output, int batch, int d_in, int d_out, int rank,
+                      float lora_scale);
+```
+
+## Design
+
+Three GEMMs with the register-blocked fp32 kernel (32×32 tiles, 4×4/thread)
+written once with a **transposed-B access** (Bᵀ[k][n] = B[n·K + k]) so all
+three calls share one kernel:
+
+1. `output = x·Wᵀ` (batch×d_out, the big one — 256×4096×4096)
+2. `hidden = x·Aᵀ` (batch×rank, 256×64)
+3. `output += lora_scale · hidden·Bᵀ` — alpha/beta epilogue in the same
+   kernel, beta=1 accumulating into the existing output.
+
+## Development
+
+```
+$ ./harness/test.sh lora-linear
+== lora-linear
+PASS
+```
+
+First try. Harness: (batch,d_in,d_out,rank) ∈ {(1,4,4,1), (2,8,8,2),
+(4,16,16,1), (16,64,64,8), (32,128,64,16), perf (256,4096,4096,64)}; CPU
+reference computes both paths in double; tolerance 1e-3 (fp32 GEMM chains
+vs double).
+
+Variant exploration: **fusing the LoRA path into the base GEMM's epilogue**
+(single kernel, reading hidden from registers) requires the rank-r
+intermediate per output tile — recomputing x·Aᵀ inside the epilogue costs
+rank·d_in per output element vs the separate small GEMM's rank·d_in once
+per (batch, rank). The separate 3-kernel form is strictly better when
+batch·rank is small vs batch·d_out·rank. Recorded with that arithmetic.
+Tensor cores: fp32 → tf32 rejected on precision (batched-matmul evidence).
+The upstream perf test has B = zeros (lora contributes 0) — the harness
+uses random B to actually exercise the path.
+
+## Verification
+
+sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
+-Xptxas -O3`, GB10.
+
+## Teaching pass
+
+- LoRA = base GEMM + rank-r correction. The correction's cost (batch×rank
+  + rank×d_out + batch×d_out×rank) is dominated by the base GEMM at
+  d_in=d_out=4096, rank=64 — the adapter is ~1.6% of the FLOPs.
+- One transposed-B kernel serves all three GEMMs: `Bᵀ[k][n] = B[n·K+k]`
+  is an index flip, not a transpose copy. The same trick as GEMM-family
+  kernels needing Bᵀ.
+- The alpha/beta epilogue (C = α·A·Bᵀ + β·C) makes the accumulation
+  kernel reusable — the third call does `output += lora_scale·(...)` with
+  β=1 in place.
