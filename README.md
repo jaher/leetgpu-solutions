@@ -30,16 +30,16 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 15 | Sorting | Hard | sorting | pending | | sm_90 ok | sm_100 ok |
 | 16 | Prefix Sum | Medium | prefix-sum | done-verified | yes | sm_90 ok | sm_100 ok |
 | 17 | Dot Product | Medium | dot-product | done-verified | yes | sm_90 ok | sm_100 ok |
-| 18 | Sparse Matrix-Vector Multiplication | Medium | sparse-matrix-vector-multiplication | pending | | sm_90 ok | sm_100 ok |
+| 18 | Sparse Matrix-Vector Multiplication | Medium | sparse-matrix-vector-multiplication | done-verified | yes | sm_90 ok | sm_100 ok |
 | 19 | Reverse Array | Easy | reverse-array | done-verified | yes | sm_90 ok | sm_100 ok |
 | 20 | K-Means Clustering | Hard | kmeans-clustering | pending | | sm_90 ok | sm_100 ok |
 | 21 | ReLU | Easy | relu | done-verified | yes | sm_90 ok | sm_100 ok |
 | 22 | GEMM | Medium | gemm | done-verified | yes | sm_90 ok | sm_100 ok |
 | 23 | Leaky ReLU | Easy | leaky-relu | done-verified | yes | sm_90 ok | sm_100 ok |
 | 24 | Rainbow Table | Easy | rainbow-table | done-verified | yes | sm_90 ok | sm_100 ok |
-| 25 | Categorical Cross Entropy Loss | Medium | categorical-cross-entropy-loss | pending | | sm_90 ok | sm_100 ok |
+| 25 | Categorical Cross Entropy Loss | Medium | categorical-cross-entropy-loss | done-verified | yes | sm_90 ok | sm_100 ok |
 | 26 | Multi-Head Cross-Attention | Hard | multi-head-cross-attention | pending | | sm_90 ok | sm_100 ok |
-| 27 | Mean Squared Error | Medium | mean-squared-error | pending | | sm_90 ok | sm_100 ok |
+| 27 | Mean Squared Error | Medium | mean-squared-error | done-verified | yes | sm_90 ok | sm_100 ok |
 | 28 | Gaussian Blur | Medium | gaussian-blur | pending | | sm_90 ok | sm_100 ok |
 | 29 | Top K Selection | Medium | top-k-selection | done-verified | yes | sm_90 ok | sm_100 ok |
 | 30 | Batched Matrix Multiplication | Medium | batched-matrix-multiplication | done-verified | yes | sm_90 ok | sm_100 ok |

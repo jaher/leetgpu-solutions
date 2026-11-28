@@ -1,0 +1,69 @@
+# Transcript — Sparse Matrix-Vector Multiplication (LeetGPU #18, medium)
+
+## Goal
+
+LeetGPU challenge 18: `y = A·x` with **A passed as a dense M×N row-major
+buffer** — the `nnz` parameter is informational only (the reference is a
+plain `torch.matmul(A_matrix, x)` on the flattened view). M up to 1000,
+N up to 10000 (perf: nnz=3.5M of 10M entries, 35% density). Tolerance
+atol=rtol=1e-3. Signature:
+
+```c
+extern "C" void solve(const float* A, const float* x, float* y, int M, int N, int nnz);
+```
+
+## Design
+
+One warp per row: lanes stride the row's N elements with coalesced reads,
+products accumulate in registers, warp-shuffle reduction, lane 0 writes
+`y[row]`. 8 warps/block. This fits both the perf shape (1000 rows × 10000
+cols) and tiny shapes (2×2) without branching.
+
+Alternatives:
+- **CSR**: there is no CSR input — the buffer is dense, so building a CSR on
+  the fly would cost a full read of A before the real work. Rejected with
+  that evidence.
+- **One thread per row**: serial C-loop per thread; for N=10000 that's 10000
+  dependent loads per thread and terrible ILP. Rejected (same shape as the
+  CCE bench below where thread-per-row measured 3× slower).
+
+## Development
+
+### Format discovery
+
+The reference accepts `(M*N,)` or `(M,N)` and runs dense matmul; the example
+test passes a 12-element dense buffer with `nnz=5`. Reading the reference
+before writing the kernel avoided implementing a real SpMV against a dense
+reference (a guaranteed mismatch).
+
+### Verification
+
+```
+$ ./harness/test.sh sparse-matrix-vector-multiplication
+== sparse-matrix-vector-multiplication
+PASS
+$ ./harness/multiarch.sh sparse-matrix-vector-multiplication
+== sparse-matrix-vector-multiplication: sm_90 OK
+== sparse-matrix-vector-multiplication: sm_100 OK
+```
+
+First try. Harness: the 3×4 example shape, dense 2×2/3×3/2×3, a 65%-zeroed
+64×128, and the perf shape 1000×10000 with 65% zeros; CPU reference in
+double; tolerance 1e-3.
+
+## Verification
+
+As above — PASS on GB10 (sm_121), nvcc 13.0, `-O3 -Xptxas -O3`.
+
+## Teaching pass
+
+- **Read the reference, not the title.** "Sparse Matrix-Vector
+  Multiplication" with a dense input and an unused nnz is a dense matvec;
+  the challenge tests whether you notice before optimizing the wrong
+  problem.
+- Warp-per-row is the right shape when rows are long (N=10000): 32 coalesced
+  streams per row, shuffle-reduced. For short rows a block-per-row with more
+  threads wins (see the CCE transcript where block-per-row beat warp-per-row
+  at C=1000).
+- The `(void)nnz` documents the decision not to use the hint — visible in
+  the code, checked against the reference.
