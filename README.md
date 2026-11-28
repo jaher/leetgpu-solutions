@@ -41,7 +41,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 26 | Multi-Head Cross-Attention | Hard | multi-head-cross-attention | pending | |
 | 27 | Mean Squared Error | Medium | mean-squared-error | pending | |
 | 28 | Gaussian Blur | Medium | gaussian-blur | pending | |
-| 29 | Top K Selection | Medium | top-k-selection | pending | |
+| 29 | Top K Selection | Medium | top-k-selection | done-verified | yes |
 | 30 | Batched Matrix Multiplication | Medium | batched-matrix-multiplication | pending | |
 | 31 | Matrix Copy | Easy | matrix-copy | done-verified | yes | |
 | 32 | INT8 Quantized MatMul | Medium | int8-quantized-matmul | pending | |
