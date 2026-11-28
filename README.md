@@ -72,11 +72,11 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 57 | FP16 Batched Matrix Multiplication | Medium | fp16-batched-matmul | done-verified | yes | sm_90 ok | sm_100 ok |
 | 58 | FP16 Dot Product | Medium | fp16-dot-product | pending | | sm_90 ok | sm_100 ok |
 | 59 | Sliding Window Self-Attention | Hard | sliding-window-attn | pending | | sm_90 ok | sm_100 ok |
-| 60 | Top-p Sampling | Medium | top-p-sampling | pending | | sm_90 ok | sm_100 ok |
-| 61 | Rotary Positional Embedding | Medium | rope-embedding | pending | | sm_90 ok | sm_100 ok |
+| 60 | Top-p Sampling | Medium | top-p-sampling | done-verified | yes | sm_90 ok | sm_100 ok |
+| 61 | Rotary Positional Embedding | Medium | rope-embedding | done-verified | yes | sm_90 ok | sm_100 ok |
 | 62 | Value Clipping | Easy | value-clipping | done-verified | yes | sm_90 ok | sm_100 ok |
 | 63 | Interleave Arrays | Easy | interleave | done-verified | yes | sm_90 ok | sm_100 ok |
-| 64 | Weight Dequantization | Medium | weight-dequantization | pending | | sm_90 ok | sm_100 ok |
+| 64 | Weight Dequantization | Medium | weight-dequantization | done-verified | yes | sm_90 ok | sm_100 ok |
 | 65 | Gaussian Error Gated Linear Unit (GEGLU) | Easy | geglu | done-verified | yes | sm_90 ok | sm_100 ok |
 | 66 | RGB to Grayscale | Easy | rgb-to-grayscale | done-verified | yes | sm_90 ok | sm_100 ok |
 | 67 | MoE Top-K Gating | Medium | moe-topk-gating | pending | | sm_90 ok | sm_100 ok |
