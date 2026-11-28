@@ -110,7 +110,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 95 | TurboQuant KV Cache Attention | Hard | turboquant-attention | pending | | sm_90 ok | sm_100 ok |
 | 96 | INT8 KV-Cache Attention | Medium | int8-kv-cache-attention | pending | | sm_90 ok | sm_100 ok |
 | 97 | (upstream 97 — none) | | | | | sm_90 ok | sm_100 ok |
-| 98 | Beam Search Step | Medium | beam-search-step | pending | | sm_90 ok | sm_100 ok |
+| 98 | Beam Search Step | Medium | beam-search-step | done-verified | yes | sm_90 ok | sm_100 ok |
 | 99 | Grouped GEMM | Medium | grouped-gemm | pending | | sm_90 ok | sm_100 ok |
 | 101 | N-body Gravitational Force | Medium | n-body-force | pending | | sm_90 ok | sm_100 ok |
 | 102 | Variable-Length Causal Attention | Medium | varlen-causal-attention | pending | | sm_90 ok | sm_100 ok |
