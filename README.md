@@ -20,8 +20,8 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 5 | Softmax | Medium | softmax | pending | |
 | 6 | Softmax Attention | Medium | softmax-attention | pending | |
 | 7 | Color Inversion | Easy | color-inversion | done-verified | yes |
-| 8 | Matrix Addition | Easy | matrix-addition | pending | |
-| 9 | 1D Convolution | Easy | 1d-convolution | pending | |
+| 8 | Matrix Addition | Easy | matrix-addition | done-verified | yes |
+| 9 | 1D Convolution | Easy | 1d-convolution | done-verified | yes |
 | 10 | 2D Convolution | Medium | 2d-convolution | pending | |
 | 11 | 3D Convolution | Medium | 3d-convolution | pending | |
 | 12 | Multi-Head Attention | Hard | multi-head-attention | pending | |
@@ -31,9 +31,9 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 16 | Prefix Sum | Medium | prefix-sum | pending | |
 | 17 | Dot Product | Medium | dot-product | pending | |
 | 18 | Sparse Matrix-Vector Multiplication | Medium | sparse-matrix-vector-multiplication | pending | |
-| 19 | Reverse Array | Easy | reverse-array | pending | |
+| 19 | Reverse Array | Easy | reverse-array | done-verified | yes |
 | 20 | K-Means Clustering | Hard | kmeans-clustering | pending | |
-| 21 | ReLU | Easy | relu | pending | |
+| 21 | ReLU | Easy | relu | done-verified | yes |
 | 22 | GEMM | Medium | gemm | pending | |
 | 23 | Leaky ReLU | Easy | leaky-relu | pending | |
 | 24 | Rainbow Table | Easy | rainbow-table | pending | |
