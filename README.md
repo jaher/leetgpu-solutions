@@ -83,7 +83,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 68 | Sigmoid Activation | Easy | sigmoid | done-verified | yes | sm_90 ok | sm_100 ok |
 | 69 | 2D Jacobi Stencil | Medium | jacobi-stencil-2d | done-verified | yes | sm_90 ok | sm_100 ok |
 | 70 | Segmented Exclusive Prefix Sum | Medium | segmented-prefix-sum | done-verified | yes | sm_90 ok | sm_100 ok |
-| 71 | Parallel Merge | Medium | parallel-merge | pending | | sm_90 ok | sm_100 ok |
+| 71 | Parallel Merge | Medium | parallel-merge | done-verified | yes | sm_90 ok | sm_100 ok |
 | 72 | Stream Compaction | Medium | stream-compaction | done-verified | yes | sm_90 ok | sm_100 ok |
 | 73 | All-Pairs Shortest Paths | Hard | all-pairs-shortest-paths | pending | | sm_90 ok | sm_100 ok |
 | 74 | GPT-2 Transformer Block | Hard | gpt2-block | pending | | sm_90 ok | sm_100 ok |
