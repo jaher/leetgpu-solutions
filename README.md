@@ -53,7 +53,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 38 | Nearest Neighbor | Medium | nearest-neighbor | pending | |
 | 39 | Fast Fourier Transform | Hard | fast-fourier-transform | pending | |
 | 40 | Batch Normalization | Medium | batch-normalization | pending | |
-| 41 | Simple Inference | Easy | simple-inference | pending | |
+| 41 | Simple Inference | Easy | simple-inference | done-verified (CUDA-equivalent; site submission is PyTorch track) | yes |
 | 42 | 2D Max Pooling | Medium | 2d-max-pooling | pending | |
 | 43 | Count Array Element | Medium | count-array-element | pending | |
 | 44 | Count 2D Array Element | Medium | count-2d-array-element | pending | |
