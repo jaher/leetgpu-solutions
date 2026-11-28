@@ -104,7 +104,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 89 | NVFP4 Matrix Multiplication | Hard | fp4-matmul | pending | | sm_90 ok | sm_100 ok |
 | 90 | Causal Depthwise Conv1d | Medium | causal-depthwise-conv1d | done-verified | PASS (11 cases), 238 GB/s | sm_90 ok | sm_100 ok |
 | 91 | MoE Token Dispatch | Medium | moe-token-dispatch | done-verified | yes | sm_90 ok | sm_100 ok |
-| 92 | Decaying Causal Attention | Medium | decaying-causal-attention | pending | | sm_90 ok | sm_100 ok |
+| 92 | Decaying Causal Attention | Medium | decaying-causal-attention | done-verified | PASS (11 cases), 1.70 ms | sm_90 ok | sm_100 ok |
 | 93 | Llama Transformer Block | Hard | llama-transformer-block | pending | | sm_90 ok | sm_100 ok |
 | 94 | SSM Selective Scan | Medium | ssm-selective-scan | pending | | sm_90 ok | sm_100 ok |
 | 95 | TurboQuant KV Cache Attention | Hard | turboquant-attention | pending | | sm_90 ok | sm_100 ok |
