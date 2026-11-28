@@ -22,8 +22,8 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 7 | Color Inversion | Easy | color-inversion | done-verified | yes |
 | 8 | Matrix Addition | Easy | matrix-addition | done-verified | yes |
 | 9 | 1D Convolution | Easy | 1d-convolution | done-verified | yes |
-| 10 | 2D Convolution | Medium | 2d-convolution | pending | |
-| 11 | 3D Convolution | Medium | 3d-convolution | pending | |
+| 10 | 2D Convolution | Medium | 2d-convolution | done-verified | yes | |
+| 11 | 3D Convolution | Medium | 3d-convolution | done-verified | yes | |
 | 12 | Multi-Head Attention | Hard | multi-head-attention | pending | |
 | 13 | Histogramming | Medium | histogramming | pending | |
 | 14 | Multi-Agent Simulation | Hard | multi-agent-sim | pending | |
