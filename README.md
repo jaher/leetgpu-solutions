@@ -35,15 +35,15 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 20 | K-Means Clustering | Hard | kmeans-clustering | pending | |
 | 21 | ReLU | Easy | relu | done-verified | yes |
 | 22 | GEMM | Medium | gemm | pending | |
-| 23 | Leaky ReLU | Easy | leaky-relu | pending | |
-| 24 | Rainbow Table | Easy | rainbow-table | pending | |
+| 23 | Leaky ReLU | Easy | leaky-relu | done-verified | yes | |
+| 24 | Rainbow Table | Easy | rainbow-table | done-verified | yes | |
 | 25 | Categorical Cross Entropy Loss | Medium | categorical-cross-entropy-loss | pending | |
 | 26 | Multi-Head Cross-Attention | Hard | multi-head-cross-attention | pending | |
 | 27 | Mean Squared Error | Medium | mean-squared-error | pending | |
 | 28 | Gaussian Blur | Medium | gaussian-blur | pending | |
 | 29 | Top K Selection | Medium | top-k-selection | pending | |
 | 30 | Batched Matrix Multiplication | Medium | batched-matrix-multiplication | pending | |
-| 31 | Matrix Copy | Easy | matrix-copy | pending | |
+| 31 | Matrix Copy | Easy | matrix-copy | done-verified | yes | |
 | 32 | INT8 Quantized MatMul | Medium | int8-quantized-matmul | pending | |
 | 33 | Ordinary Least Squares | Medium | ordinary-least-squares | pending | |
 | 34 | Logistic Regression | Medium | logistic-regression | pending | |
@@ -64,7 +64,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 49 | 3D Subarray Sum | Medium | 3d-subarray-sum | pending | |
 | 50 | RMS Normalization | Medium | rms-normalization | pending | |
 | 51 | Max Subarray Sum | Medium | max-subarray-sum | pending | |
-| 52 | Sigmoid Linear Unit (SiLU) | Easy | silu | pending | |
+| 52 | Sigmoid Linear Unit (SiLU) | Easy | silu | done-verified | yes | |
 | 53 | Causal Self-Attention | Hard | causal-attention | pending | |
 | 54 | Swish-Gated Linear Unit (SwiGLU) | Easy | swiglu | pending | |
 | 55 | Attention with Linear Biases | Medium | attn-w-linear-bias | pending | |
