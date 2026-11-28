@@ -106,7 +106,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 91 | MoE Token Dispatch | Medium | moe-token-dispatch | done-verified | yes | sm_90 ok | sm_100 ok |
 | 92 | Decaying Causal Attention | Medium | decaying-causal-attention | done-verified | PASS (11 cases), 1.70 ms | sm_90 ok | sm_100 ok |
 | 93 | Llama Transformer Block | Hard | llama-transformer-block | pending | | sm_90 ok | sm_100 ok |
-| 94 | SSM Selective Scan | Medium | ssm-selective-scan | pending | | sm_90 ok | sm_100 ok |
+| 94 | SSM Selective Scan | Medium | ssm-selective-scan | done-verified | PASS (11 cases), 2.52 ms | sm_90 ok | sm_100 ok |
 | 95 | TurboQuant KV Cache Attention | Hard | turboquant-attention | pending | | sm_90 ok | sm_100 ok |
 | 96 | INT8 KV-Cache Attention | Medium | int8-kv-cache-attention | pending | | sm_90 ok | sm_100 ok |
 | 97 | (upstream 97 — none) | | | | | sm_90 ok | sm_100 ok |
