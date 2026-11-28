@@ -1,0 +1,71 @@
+# LeetGPU — solve all 125 challenges
+
+Repo: `~/leetgpu-solutions` (GitHub: jaher/leetgpu-solutions, public).
+Work in `/workspace` (this repo). You run on DGX 1, inside a container with
+the GB10 GPU passed through and the host CUDA 13.0 toolkit mounted read-only.
+
+## Environment (already set up — verify before starting)
+
+- `nvcc` is at `/usr/local/cuda/bin/nvcc` (already on PATH) — CUDA 13.0.
+- GPU: NVIDIA GB10, arch `sm_121`. Compile with `-arch=sm_121`.
+- Verify first: `nvidia-smi -L` must show the GB10, and `nvcc --version` must
+  print CUDA 13.0. If either fails, STOP and say so — do not fake verification.
+- LeetGPU's own evaluation runs on their hardware. Local GB10 verification is
+  our gate; note any arch-specific assumptions (sm_121) in each solution's notes.
+
+## The task
+
+Solve ALL 125 LeetGPU challenges (https://leetgpu.com/challenges), in order
+Easy -> Medium -> Hard:
+
+- Easy (20): Vector Addition, Matrix Multiplication, Matrix Transpose,
+  Color Inversion, Matrix Addition, 1D Convolution, Reverse Array, ReLU,
+  Leaky ReLU, Rainbow Table, Matrix Copy, Simple Inference, SiLU, SwiGLU,
+  Value Clipping, Interleave Arrays, GEGLU, RGB to Grayscale, Sigmoid, GELU.
+- Medium (92): incl. MoE Expert Weight Gradient, Muon Optimizer, Reduction,
+  Softmax, Softmax Attention, 2D/3D Convolution, GEMM, Top K, Batched MatMul,
+  INT8 Quantized MatMul, OLS, Logistic Regression, Monte Carlo, Batch Norm,
+  RMS Norm, attention variants, Paged KV-Cache Attention, Speculative Decoding,
+  MoE Top-K Gating, Fused AdamW, and the rest of the list.
+- Hard (13): Fused Mamba-2 SSD Scan, Fused RoPE Causal Attention, Softcapped
+  Sliding Window Attention, Multi-Head Attention, Multi-Agent Simulation,
+  Sorting, K-Means, Cross-Attention, Radix Sort, FFT, BFS Shortest Path,
+  Causal Self-Attention, Linear Self-Attention.
+
+Fetch the exact spec for each problem yourself from the site
+(https://leetgpu.com/challenges) and/or the LeetGPU public GitHub repo linked
+from the site (clone it read-only for specs/harness if useful — never push to it).
+Do not trust the summary list above for details; the live spec is authoritative.
+
+## Repo layout
+
+- `solutions/<problem-slug>/solution.cu` — one directory per problem, plus a
+  small `README.md` or notes file per problem when the approach needs explaining.
+- `harness/` — a shared local test harness (build + correctness check against a
+  reference implementation, runnable per problem, e.g. `make test-<slug>` or a
+  single script taking the slug).
+- `README.md` (repo root) — progress table: problem, difficulty, status
+  (pending / done-verified), verified-on-GB10. Keep it updated as you go.
+
+## Rules
+
+- Each solution MUST compile with nvcc and pass a local correctness check
+  against a reference implementation on the GB10 before it counts as done.
+- Never commit broken or unverified code.
+- Commit per problem (or small batches of related problems) with clear messages
+  (e.g. `Solve vector-addition (easy): verified on GB10, sm_121`).
+- Push regularly; a host-side watch pushes commits for you (you cannot push
+  from inside the container). If `git push` fails from your side, just keep
+  committing — the watch handles the push.
+- Work through the list continuously, Easy first. No need to ask before moving
+  to the next problem.
+- If a problem cannot be verified locally (missing feature, toolchain limit),
+  mark it blocked in the progress table with the reason and move on — do not
+  stall the whole list on one problem.
+- Never touch any other repo, and never push to any repo other than this one.
+
+## Start
+
+1. Read this file, then fetch the challenge list from the site.
+2. Set up the repo layout above (harness + root README progress table).
+3. Solve the first Easy problems with local nvcc verification, commit them.
