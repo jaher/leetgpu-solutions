@@ -34,7 +34,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 19 | Reverse Array | Easy | reverse-array | done-verified | yes |
 | 20 | K-Means Clustering | Hard | kmeans-clustering | pending | |
 | 21 | ReLU | Easy | relu | done-verified | yes |
-| 22 | GEMM | Medium | gemm | pending | |
+| 22 | GEMM | Medium | gemm | done-verified | yes | |
 | 23 | Leaky ReLU | Easy | leaky-relu | done-verified | yes | |
 | 24 | Rainbow Table | Easy | rainbow-table | done-verified | yes | |
 | 25 | Categorical Cross Entropy Loss | Medium | categorical-cross-entropy-loss | pending | |

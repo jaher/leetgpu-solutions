@@ -49,3 +49,12 @@ void upload_f(float* d_buf, const std::vector<float>& h);
 void upload_i(int* d_buf, const std::vector<int>& h);
 
 extern "C" int run_spec();  // implemented by each spec file
+
+// fp16 handling: device buffers are uint16 raw; convert host-side.
+// (fp16 hardware conversion kernels would be overkill for the harness)
+unsigned short* cuda_malloc_h(size_t n);   // half buffer (raw u16)
+void fill_random_h(unsigned short* d_buf, size_t n, float lo, float hi, unsigned seed);
+void download_h(const unsigned short* d_buf, size_t n, std::vector<float>& out);  // half->f32
+void upload_h(unsigned short* d_buf, const std::vector<float>& h);                // f32->half
+bool compare_h(const unsigned short* d_a, const float* h_ref, size_t n, float atol, float rtol,
+               std::string& detail);

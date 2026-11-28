@@ -126,3 +126,88 @@ bool compare_i(const int* d_a, const int* d_b, size_t n, std::string& detail) {
     }
     return true;
 }
+
+// ---- fp16 (via bit manipulation on host, no external deps) ----
+static float half_to_float_host(unsigned short h) {
+    unsigned sign = (h >> 15) & 1;
+    unsigned exp = (h >> 10) & 0x1f;
+    unsigned man = h & 0x3ff;
+    unsigned f;
+    if (exp == 0) {
+        if (man == 0) {
+            f = sign << 31;
+        } else {
+            // subnormal
+            exp = 127 - 15 + 1;
+            while ((man & 0x400) == 0) { man <<= 1; exp--; }
+            man &= 0x3ff;
+            f = (sign << 31) | (exp << 23) | (man << 13);
+        }
+    } else if (exp == 31) {
+        f = (sign << 31) | 0x7f800000 | (man << 13);
+    } else {
+        f = (sign << 31) | ((exp - 15 + 127) << 23) | (man << 13);
+    }
+    float out;
+    memcpy(&out, &f, 4);
+    return out;
+}
+
+static unsigned short float_to_half_host(float f) {
+    unsigned x;
+    memcpy(&x, &f, 4);
+    unsigned sign = (x >> 16) & 0x8000;
+    int exp = (int)((x >> 23) & 0xff) - 127 + 15;
+    unsigned man = x & 0x7fffff;
+    if (((x >> 23) & 0xff) == 0xff)  // inf/nan
+        return (unsigned short)(sign | 0x7c00 | (man ? 0x200 : 0) | (man >> 13));
+    if (exp >= 31) return (unsigned short)(sign | 0x7c00);        // overflow -> inf
+    if (exp <= 0) return (unsigned short)sign;                     // underflow -> 0 (harness range never hits this)
+    // round to nearest even
+    unsigned rounded = man >> 13;
+    unsigned rem = man & 0x1fff;
+    if (rem > 0x1000 || (rem == 0x1000 && (rounded & 1))) rounded++;
+    return (unsigned short)(sign | (exp << 10) | rounded);
+}
+
+unsigned short* cuda_malloc_h(size_t n) { return (unsigned short*)cuda_malloc_f((n * 2 + 3) / 4); }
+
+void fill_random_h(unsigned short* d_buf, size_t n, float lo, float hi, unsigned seed) {
+    std::mt19937 rng(seed);
+    std::uniform_real_distribution<float> dist(lo, hi);
+    std::vector<float> h(n);
+    for (size_t i = 0; i < n; i++) h[i] = dist(rng);
+    std::vector<unsigned short> hv(n);
+    for (size_t i = 0; i < n; i++) hv[i] = float_to_half_host(h[i]);
+    cuda_memcpy_h2d(d_buf, hv.data(), n * sizeof(unsigned short));
+}
+
+void download_h(const unsigned short* d_buf, size_t n, std::vector<float>& out) {
+    std::vector<unsigned short> hv(n);
+    cuda_memcpy_d2h(hv.data(), d_buf, n * sizeof(unsigned short));
+    out.resize(n);
+    for (size_t i = 0; i < n; i++) out[i] = half_to_float_host(hv[i]);
+}
+
+void upload_h(unsigned short* d_buf, const std::vector<float>& h) {
+    std::vector<unsigned short> hv(h.size());
+    for (size_t i = 0; i < h.size(); i++) hv[i] = float_to_half_host(h[i]);
+    cuda_memcpy_h2d(d_buf, hv.data(), hv.size() * sizeof(unsigned short));
+}
+
+bool compare_h(const unsigned short* d_a, const float* h_ref, size_t n, float atol, float rtol,
+               std::string& detail) {
+    std::vector<float> ha;
+    download_h(d_a, n, ha);
+    for (size_t i = 0; i < n; i++) {
+        float diff = fabsf(ha[i] - h_ref[i]);
+        float tol = atol + rtol * fabsf(h_ref[i]);
+        if (!(diff <= tol)) {
+            char buf[256];
+            snprintf(buf, sizeof(buf), "mismatch at [%zu]: got %g, want %g", i, ha[i], h_ref[i]);
+            detail = buf;
+            return false;
+        }
+    }
+    return true;
+}
