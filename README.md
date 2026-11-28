@@ -78,9 +78,9 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 63 | Interleave Arrays | Easy | interleave | done-verified | yes | |
 | 64 | Weight Dequantization | Medium | weight-dequantization | pending | |
 | 65 | Gaussian Error Gated Linear Unit (GEGLU) | Easy | geglu | done-verified | yes | |
-| 66 | RGB to Grayscale | Easy | rgb-to-grayscale | pending | |
+| 66 | RGB to Grayscale | Easy | rgb-to-grayscale | done-verified | yes | |
 | 67 | MoE Top-K Gating | Medium | moe-topk-gating | pending | |
-| 68 | Sigmoid Activation | Easy | sigmoid | pending | |
+| 68 | Sigmoid Activation | Easy | sigmoid | done-verified | yes | |
 | 69 | 2D Jacobi Stencil | Medium | jacobi-stencil-2d | pending | |
 | 70 | Segmented Exclusive Prefix Sum | Medium | segmented-prefix-sum | pending | |
 | 71 | Parallel Merge | Medium | parallel-merge | pending | |
@@ -134,7 +134,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 120 | Kimi Delta Attention | Medium | kimi-delta-attention | pending | |
 | 121 | Fused Logit Penalties | Medium | fused-logit-penalties | pending | |
 | 122 | Hamming Top-K Search | Medium | hamming-top-k | pending | |
-| 124 | GELU Activation | Easy | gelu | pending | |
+| 124 | GELU Activation | Easy | gelu | done-verified | yes | |
 | 125 | Scatter Add | Medium | scatter-add | pending | |
 | 126 | Row-wise Argmax | Medium | row-argmax | pending | |
 | 127 | Fused AdamW | Medium | fused-adamw | pending | |
