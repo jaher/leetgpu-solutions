@@ -67,10 +67,10 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 52 | Sigmoid Linear Unit (SiLU) | Easy | silu | done-verified | yes | sm_90 ok | sm_100 ok |
 | 53 | Causal Self-Attention | Hard | causal-attention | pending | | sm_90 ok | sm_100 ok |
 | 54 | Swish-Gated Linear Unit (SwiGLU) | Easy | swiglu | done-verified | yes | sm_90 ok | sm_100 ok |
-| 55 | Attention with Linear Biases | Medium | attn-w-linear-bias | pending | | sm_90 ok | sm_100 ok |
+| 55 | Attention with Linear Biases | Medium | attn-w-linear-bias | done-verified | yes | sm_90 ok | sm_100 ok |
 | 56 | Linear Self-Attention | Hard | linear-attention | pending | | sm_90 ok | sm_100 ok |
 | 57 | FP16 Batched Matrix Multiplication | Medium | fp16-batched-matmul | done-verified | yes | sm_90 ok | sm_100 ok |
-| 58 | FP16 Dot Product | Medium | fp16-dot-product | pending | | sm_90 ok | sm_100 ok |
+| 58 | FP16 Dot Product | Medium | fp16-dot-product | done-verified | yes | sm_90 ok | sm_100 ok |
 | 59 | Sliding Window Self-Attention | Hard | sliding-window-attn | pending | | sm_90 ok | sm_100 ok |
 | 60 | Top-p Sampling | Medium | top-p-sampling | done-verified | yes | sm_90 ok | sm_100 ok |
 | 61 | Rotary Positional Embedding | Medium | rope-embedding | done-verified | yes | sm_90 ok | sm_100 ok |
@@ -79,7 +79,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 64 | Weight Dequantization | Medium | weight-dequantization | done-verified | yes | sm_90 ok | sm_100 ok |
 | 65 | Gaussian Error Gated Linear Unit (GEGLU) | Easy | geglu | done-verified | yes | sm_90 ok | sm_100 ok |
 | 66 | RGB to Grayscale | Easy | rgb-to-grayscale | done-verified | yes | sm_90 ok | sm_100 ok |
-| 67 | MoE Top-K Gating | Medium | moe-topk-gating | pending | | sm_90 ok | sm_100 ok |
+| 67 | MoE Top-K Gating | Medium | moe-topk-gating | done-verified | yes | sm_90 ok | sm_100 ok |
 | 68 | Sigmoid Activation | Easy | sigmoid | done-verified | yes | sm_90 ok | sm_100 ok |
 | 69 | 2D Jacobi Stencil | Medium | jacobi-stencil-2d | pending | | sm_90 ok | sm_100 ok |
 | 70 | Segmented Exclusive Prefix Sum | Medium | segmented-prefix-sum | pending | | sm_90 ok | sm_100 ok |
