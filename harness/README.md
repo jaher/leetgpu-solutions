@@ -29,3 +29,11 @@ kernels; the driver is shared.
     ./harness/test.sh all               # everything in specs/
 
 A solution counts as done only when this prints PASS on the GB10.
+
+## Performance benchmarking
+
+    ./harness/perf.sh <slug>
+
+Runs `solutions/<slug>/bench.cu` when present (variant timing on the GB10,
+per PERFORMANCE.md). Solutions record the per-variant numbers in their
+transcript.md.

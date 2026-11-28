@@ -69,3 +69,21 @@ Do not trust the summary list above for details; the live spec is authoritative.
 1. Read this file, then fetch the challenge list from the site.
 2. Set up the repo layout above (harness + root README progress table).
 3. Solve the first Easy problems with local nvcc verification, commit them.
+
+## B200 target (added Nov 28, 2026 — user direction)
+
+- LeetGPU evaluates submissions on a Tesla T4 by default, but the user plans to
+  submit on a **B200** (LeetGPU Pro, $6.99/month, includes H100/H200/B200).
+  Work every solution towards running on a B200.
+- Every solution must ALSO compile cleanly for **sm_100 (B200, Blackwell,
+  180 GB HBM3e)** in addition to sm_121 (GB10). There is no B200 hardware here,
+  so the sm_100 check is compile-only (nvcc -arch=sm_100); runtime correctness
+  verification stays on the GB10 as before.
+- Keep kernels portable across Blackwell (sm_100 / sm_120 / sm_121): do not use
+  sm_121-only constructs or features that do not exist on sm_100.
+- Record B200 status in the root README progress table per problem
+  (e.g. a B200 build column: compile-verified sm_100).
+- Apply this to new solutions going forward AND backfill the ones already
+  solved (re-check each compiles for sm_100; fix any that do not).
+- Do NOT submit anything to LeetGPU and do NOT buy Pro — the user decides
+  that separately. This task is preparation only.
