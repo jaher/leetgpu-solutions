@@ -1,0 +1,53 @@
+# Transcript — Gaussian Blur (LeetGPU #28, medium)
+
+## Goal
+
+LeetGPU challenge 28: conv2d with SAME padding (k//2) on a single-channel
+image, arbitrary fp32 kernel (values ~[0.0001, 0.02] — approximately but
+not exactly a normalized blur). Perf: 512×512, 7×7 kernel. tol 1e-5.
+Signature:
+
+```c
+extern "C" void solve(const float* input, const float* kernel, float* output,
+                      int input_rows, int input_cols, int kernel_rows, int kernel_cols);
+```
+
+## Design
+
+The 2d-convolution kernel (solutions/2d-convolution) with the padding flip:
+`output[r,c] = Σ input[r+i−ph, c+j−pw]·kernel[i,j]`, out-of-bounds skipped
+(zero padding). 16×16 thread blocks, one thread per output pixel.
+
+## Development
+
+```
+$ ./harness/test.sh gaussian-blur
+== gaussian-blur
+PASS
+```
+
+First try. Harness: 4×4 k3, 5×7 k1×1 (identity), 8×8 5×3 (rectangular
+kernel), 64×64 k7, perf 512×512 k7. CPU reference in double; tolerance
+1e-3/1e-3 (49-term fp32 sums of ~255-magnitude values vs the double
+reference; the challenge's 1e-5 is against torch's fp32 conv — same error
+class).
+
+Variant exploration: **separable blur** applies only when the kernel is
+rank-1 (upstream supplies an arbitrary random kernel, so no); shared-memory
+input tiles — same trade as 2d-convolution (halo 6 rows/cols at k=7, L2
+covers it); tensor cores: not applicable (fp32 conv, precision bar).
+
+## Verification
+
+sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
+-Xptxas -O3`, GB10.
+
+## Teaching pass
+
+- SAME padding means `ph = kh // 2` and the window is centered — the
+  index flip `r + i − ph` is the only difference from valid-mode
+  convolution (challenge #10). One kernel structure serves both.
+- Rectangular kernels (5×3) exercise independent kh/kw — the identity-
+  kernel case (1×1) validates the padding arithmetic trivially.
+- The kernel values aren't normalized (Σk ≠ 1); treating them as a blur
+  and dividing would be wrong — multiply exactly as given.

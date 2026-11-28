@@ -40,7 +40,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 25 | Categorical Cross Entropy Loss | Medium | categorical-cross-entropy-loss | done-verified | yes | sm_90 ok | sm_100 ok |
 | 26 | Multi-Head Cross-Attention | Hard | multi-head-cross-attention | pending | | sm_90 ok | sm_100 ok |
 | 27 | Mean Squared Error | Medium | mean-squared-error | done-verified | yes | sm_90 ok | sm_100 ok |
-| 28 | Gaussian Blur | Medium | gaussian-blur | pending | | sm_90 ok | sm_100 ok |
+| 28 | Gaussian Blur | Medium | gaussian-blur | done-verified | yes | sm_90 ok | sm_100 ok |
 | 29 | Top K Selection | Medium | top-k-selection | done-verified | yes | sm_90 ok | sm_100 ok |
 | 30 | Batched Matrix Multiplication | Medium | batched-matrix-multiplication | done-verified | yes | sm_90 ok | sm_100 ok |
 | 31 | Matrix Copy | Easy | matrix-copy | done-verified | yes | sm_90 ok | sm_100 ok |
@@ -52,7 +52,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 37 | Matrix Power | Medium | matrix-power | done-verified | yes | sm_90 ok | sm_100 ok |
 | 38 | Nearest Neighbor | Medium | nearest-neighbor | done-verified | yes | sm_90 ok | sm_100 ok |
 | 39 | Fast Fourier Transform | Hard | fast-fourier-transform | pending | | sm_90 ok | sm_100 ok |
-| 40 | Batch Normalization | Medium | batch-normalization | pending | | sm_90 ok | sm_100 ok |
+| 40 | Batch Normalization | Medium | batch-normalization | done-verified | yes | sm_90 ok | sm_100 ok |
 | 41 | Simple Inference | Easy | simple-inference | done-verified (CUDA-equivalent; site submission is PyTorch track) | yes | sm_90 ok | sm_100 ok |
 | 42 | 2D Max Pooling | Medium | 2d-max-pooling | done-verified | yes | sm_90 ok | sm_100 ok |
 | 43 | Count Array Element | Medium | count-array-element | done-verified | yes | sm_90 ok | sm_100 ok |
@@ -62,7 +62,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 47 | Subarray Sum | Medium | subarray-sum | done-verified | yes | sm_90 ok | sm_100 ok |
 | 48 | 2D Subarray Sum | Medium | 2d-subarray-sum | done-verified | yes | sm_90 ok | sm_100 ok |
 | 49 | 3D Subarray Sum | Medium | 3d-subarray-sum | done-verified | yes | sm_90 ok | sm_100 ok |
-| 50 | RMS Normalization | Medium | rms-normalization | pending | | sm_90 ok | sm_100 ok |
+| 50 | RMS Normalization | Medium | rms-normalization | done-verified | yes | sm_90 ok | sm_100 ok |
 | 51 | Max Subarray Sum | Medium | max-subarray-sum | done-verified | yes | sm_90 ok | sm_100 ok |
 | 52 | Sigmoid Linear Unit (SiLU) | Easy | silu | done-verified | yes | sm_90 ok | sm_100 ok |
 | 53 | Causal Self-Attention | Hard | causal-attention | pending | | sm_90 ok | sm_100 ok |
