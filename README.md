@@ -11,7 +11,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 
 ## Progress
 
-| # | Problem | Difficulty | Slug | Status | Verified on GB10 | sm_90 (H100/H200) | sm_100 (B200) |
+| # | Problem | Difficulty | Slug | Status | GB10 (sm_121, measured) | sm_90 (H100/H200, compile-only) | sm_100 (B200, compile-only) |
 |---|---------|------------|------|--------|------------------|-------------------|----------------|
 | 1 | Vector Addition | Easy | vector-addition | done-verified | yes | sm_90 ok | sm_100 ok |
 | 2 | Matrix Multiplication | Easy | matrix-multiplication | done-verified | yes | sm_90 ok | sm_100 ok |
@@ -82,7 +82,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 67 | MoE Top-K Gating | Medium | moe-topk-gating | done-verified | yes | sm_90 ok | sm_100 ok |
 | 68 | Sigmoid Activation | Easy | sigmoid | done-verified | yes | sm_90 ok | sm_100 ok |
 | 69 | 2D Jacobi Stencil | Medium | jacobi-stencil-2d | done-verified | yes | sm_90 ok | sm_100 ok |
-| 70 | Segmented Exclusive Prefix Sum | Medium | segmented-prefix-sum | pending | | sm_90 ok | sm_100 ok |
+| 70 | Segmented Exclusive Prefix Sum | Medium | segmented-prefix-sum | done-verified | yes | sm_90 ok | sm_100 ok |
 | 71 | Parallel Merge | Medium | parallel-merge | pending | | sm_90 ok | sm_100 ok |
 | 72 | Stream Compaction | Medium | stream-compaction | done-verified | yes | sm_90 ok | sm_100 ok |
 | 73 | All-Pairs Shortest Paths | Hard | all-pairs-shortest-paths | pending | | sm_90 ok | sm_100 ok |
@@ -163,6 +163,16 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 
 (Easy = 20 problems: #1,2,3,7,8,9,19,21,23,24,31,41,52,54,62,63,65,66,68,124.
 Medium and Hard follow the upstream list. Total = 125.)
+
+## Per-arch maximization policy (user direction, 2026-11-28)
+
+Each target arch (sm_90 Hopper, sm_100 Blackwell DC, sm_121 GB10) gets its
+own separately-maximized variant via `__CUDA_ARCH__` dispatch — no shared
+tuning compromises. Only the GB10 variant is runtime-measured here (the
+"GB10 measured" column); sm_90/sm_100 variants are compile-verified and
+tuned from first principles (OPTIMIZATION_TRICKS.md, CUTLASS patterns).
+Problems whose solution is arch-neutral (elementwise/reduction kernels where
+no per-arch tuning changes the shape) note that in their transcripts.
 
 ## Notes
 

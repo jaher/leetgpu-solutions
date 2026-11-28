@@ -112,3 +112,22 @@ Do not trust the summary list above for details; the live spec is authoritative.
   progress table (columns: GB10 runtime, sm_90 build, sm_100 build).
 - Still do NOT submit anything to LeetGPU and do NOT buy Pro — the user
   decides that separately. This task is preparation only.
+
+## Maximize per architecture, separately (added Nov 28, 2026 — user direction)
+
+- Each architecture gets its OWN separately-maximized variant: sm_90, sm_100,
+  sm_121 each tuned to the max independently. Do not share tuning compromises
+  across arches — tile sizes, pipeline depths, block sizes, occupancy targets,
+  swizzle patterns, epilogues are all chosen per arch.
+- A variant that is fastest on one arch must not be held back because it does
+  not fit another arch. Keep the implementations separate (separate kernels /
+  variants per arch, selected by __CUDA_ARCH__ dispatch), not one kernel with
+  small #if tweaks.
+- Benchmark each variant on its own terms; the no-exceptions bar applies per
+  arch per problem, including trivial problems.
+- Measurement reality: only the GB10 (sm_121) variant can be runtime-measured
+  here. sm_90 / sm_100 variants are compile-verified and tuned from first
+  principles (OPTIMIZATION_TRICKS.md, CUTLASS patterns, published configs);
+  real H100/B200 numbers come only from LeetGPU submission, which the user
+  decides separately. Record per-arch status honestly in the README table
+  (measured on GB10 vs compile-only for sm_90/sm_100).
