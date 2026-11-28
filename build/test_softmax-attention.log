@@ -1,6 +1,0 @@
-harness/specs/softmax-attention.cu(16): warning #177-D: variable "ns" was declared but never referenced
-      size_t nq = (size_t)M * d, nk = (size_t)N * d, no = (size_t)M * d, ns = (size_t)M * N;
-                                                                         ^
-
-Remark: The warnings can be suppressed with "-diag-suppress <warning-number>"
-
