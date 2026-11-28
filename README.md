@@ -66,7 +66,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 51 | Max Subarray Sum | Medium | max-subarray-sum | pending | |
 | 52 | Sigmoid Linear Unit (SiLU) | Easy | silu | done-verified | yes | |
 | 53 | Causal Self-Attention | Hard | causal-attention | pending | |
-| 54 | Swish-Gated Linear Unit (SwiGLU) | Easy | swiglu | pending | |
+| 54 | Swish-Gated Linear Unit (SwiGLU) | Easy | swiglu | done-verified | yes | |
 | 55 | Attention with Linear Biases | Medium | attn-w-linear-bias | pending | |
 | 56 | Linear Self-Attention | Hard | linear-attention | pending | |
 | 57 | FP16 Batched Matrix Multiplication | Medium | fp16-batched-matmul | pending | |
@@ -74,10 +74,10 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 59 | Sliding Window Self-Attention | Hard | sliding-window-attn | pending | |
 | 60 | Top-p Sampling | Medium | top-p-sampling | pending | |
 | 61 | Rotary Positional Embedding | Medium | rope-embedding | pending | |
-| 62 | Value Clipping | Easy | value-clipping | pending | |
-| 63 | Interleave Arrays | Easy | interleave | pending | |
+| 62 | Value Clipping | Easy | value-clipping | done-verified | yes | |
+| 63 | Interleave Arrays | Easy | interleave | done-verified | yes | |
 | 64 | Weight Dequantization | Medium | weight-dequantization | pending | |
-| 65 | Gaussian Error Gated Linear Unit (GEGLU) | Easy | geglu | pending | |
+| 65 | Gaussian Error Gated Linear Unit (GEGLU) | Easy | geglu | done-verified | yes | |
 | 66 | RGB to Grayscale | Easy | rgb-to-grayscale | pending | |
 | 67 | MoE Top-K Gating | Medium | moe-topk-gating | pending | |
 | 68 | Sigmoid Activation | Easy | sigmoid | pending | |
