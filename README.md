@@ -47,14 +47,14 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 32 | INT8 Quantized MatMul | Medium | int8-quantized-matmul | pending | | sm_90 ok | sm_100 ok |
 | 33 | Ordinary Least Squares | Medium | ordinary-least-squares | pending | | sm_90 ok | sm_100 ok |
 | 34 | Logistic Regression | Medium | logistic-regression | pending | | sm_90 ok | sm_100 ok |
-| 35 | Monte Carlo Integration | Medium | monte-carlo-integration | pending | | sm_90 ok | sm_100 ok |
+| 35 | Monte Carlo Integration | Medium | monte-carlo-integration | done-verified | yes | sm_90 ok | sm_100 ok |
 | 36 | Radix Sort | Hard | radix-sort | pending | | sm_90 ok | sm_100 ok |
-| 37 | Matrix Power | Medium | matrix-power | pending | | sm_90 ok | sm_100 ok |
-| 38 | Nearest Neighbor | Medium | nearest-neighbor | pending | | sm_90 ok | sm_100 ok |
+| 37 | Matrix Power | Medium | matrix-power | done-verified | yes | sm_90 ok | sm_100 ok |
+| 38 | Nearest Neighbor | Medium | nearest-neighbor | done-verified | yes | sm_90 ok | sm_100 ok |
 | 39 | Fast Fourier Transform | Hard | fast-fourier-transform | pending | | sm_90 ok | sm_100 ok |
 | 40 | Batch Normalization | Medium | batch-normalization | pending | | sm_90 ok | sm_100 ok |
 | 41 | Simple Inference | Easy | simple-inference | done-verified (CUDA-equivalent; site submission is PyTorch track) | yes | sm_90 ok | sm_100 ok |
-| 42 | 2D Max Pooling | Medium | 2d-max-pooling | pending | | sm_90 ok | sm_100 ok |
+| 42 | 2D Max Pooling | Medium | 2d-max-pooling | done-verified | yes | sm_90 ok | sm_100 ok |
 | 43 | Count Array Element | Medium | count-array-element | done-verified | yes | sm_90 ok | sm_100 ok |
 | 44 | Count 2D Array Element | Medium | count-2d-array-element | done-verified | yes | sm_90 ok | sm_100 ok |
 | 45 | Count 3D Array Element | Medium | count-3d-array-element | done-verified | yes | sm_90 ok | sm_100 ok |
