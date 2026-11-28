@@ -43,6 +43,15 @@ System / toolchain
 - Profile with `ncu` (Nsight Compute) if available, or
   `cudaEvent` timing; report the metric that matters for the level.
 
+## Scope: NO exceptions (user rule, 2026-11-28)
+
+This bar applies to EVERY level, including the trivially simple ones
+(vector addition, matrix copy, ReLU, ...). "Too simple to optimize" is not
+an allowed shortcut: a vector-addition solution still gets float4 vectorized
+I/O, a block-size sweep, a grid-stride variant, pinned+async H2D/D2H, and
+`-O3`, all benchmarked and recorded. When every variant ties, say so with the
+numbers — the exploration itself is the deliverable.
+
 ## Rules
 
 1. **Bench, don't assert.** Every variant gets a real measurement on the GB10
