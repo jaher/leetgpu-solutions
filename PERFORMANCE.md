@@ -1,0 +1,66 @@
+# PERFORMANCE.md — GB10 speed-up bar for every solution (user requirement, 2026-11-28)
+
+A correct-but-slow kernel is NOT done. For every challenge, develop and
+benchmark ALL applicable GB10 (sm_121, Blackwell-class) speed-up techniques,
+not just one "correct" kernel. The transcript (TRANSCRIPTS.md) must show the
+real per-variant benchmark and why the chosen variant wins.
+
+## Techniques to consider (use what applies; justify each one you skip)
+
+Memory / access
+- Shared-memory tiling; double-buffered (ping-pong) shared memory.
+- 128-bit vectorized loads/stores (float4, half4, int4); coalescing.
+- `__ldg` / read-only `const __restrict__` paths; `__restrict__` pointers.
+- Bank-conflict-free swizzle/padding of shared memory; verify with
+  `nvcc --ptxas-options=-v` (bank-conflict counters in ptxas log).
+
+Warp / block
+- Warp-level primitives: `__shfl_sync`, `__ballot_sync`, `__vote_sync`,
+  `redux.sync` (sm_90+), warp-reduction patterns.
+- Occupancy tuning: block size, registers/thread, shared-mem/block;
+  use the occupancy calculator / `cudaOccupancyMaxActiveBlocksPerMultiprocessor`.
+- Persistent or grid-stride kernels where launch/grid overhead dominates.
+
+Compute
+- Tensor cores where the problem admits it (matmul/conv/GEMM/attention family):
+  WMMA (the one library the specs allow) or `mma` PTX intrinsics. FP16/BF16
+  in, FP32 accumulate, per the spec.
+- `cp.async` / asynchronous copy (Blackwell TMA via `cp.async.bulk`) to
+  overlap load/compute where supported on sm_121.
+- Loop unrolling, `#pragma unroll`, template specialization, branchless forms.
+- Avoid divergence; align work to warps.
+
+I/O & scheduling (when the problem moves host<->device data)
+- Pinned host memory + async `cudaMemcpyAsync` H2D/D2H.
+- CUDA streams / multiple streams to overlap independent ops.
+- CUDA Graphs to amortize repeated launch overhead.
+- L2 persistence hints (`cudaStreamSetAttribute`,
+  `cudaAccessPolicyWindow`) where a working set re-reads hot data.
+
+System / toolchain
+- Compile with `-O3 -arch=sm_121`, `-Xptxas -O3`; where relevant try
+  `-maxrregcount` and note the tradeoff.
+- Profile with `ncu` (Nsight Compute) if available, or
+  `cudaEvent` timing; report the metric that matters for the level.
+
+## Rules
+
+1. **Bench, don't assert.** Every variant gets a real measurement on the GB10
+   (kernel time over N iters, GFLOPS or bytes/s as appropriate). Quote the
+   numbers in the transcript. No "this is faster" without the timing.
+2. **Keep the winner** (or a documented hybrid) as `solution.cu`, still
+   passing the correctness harness.
+3. **Record the losers too** — which variant you tried, its number, and why it
+   lost (bank conflicts, occupancy, tensor-core shape mismatch, launch
+   overhead, etc.). This is the deliverable, per TRANSCRIPTS.md.
+4. **Not applicable = say so with evidence.** E.g. "tensor cores: N=K=128,
+   WMMA needs M%16 — shape fits, used; alt. mma PTX: not better, 0.3% slower."
+5. Harness: add a per-problem perf target (e.g. `make perf-<slug>`) that prints
+   the best-variant timing, so speed is visible and re-checkable.
+6. Applies to ALL phases (CUDA now; Triton / PyTorch / Mojo in phase 2 — the
+   bar is "exploit what THAT framework offers", e.g. Triton `num_warps` /
+   `num_stages` / `tl.dot`, PyTorch `torch.compile` / channels-last / fused
+   ops, Mojo its own tiling/async).
+
+This is a standing quality bar: a solution that skips the technique exploration
+is not done.
