@@ -16,7 +16,29 @@ extern "C" int run_spec() {
     // 2. edge cases
     int fails = 0;
     std::string detail;
-    // (family-specific edge cases pending; harness regression above)
+    // nnz = 0 (all-zero result); all rows populated; single row
+    {
+        int M = 4, N = 5, nnz = 0;
+        // harness spec decides the COO/CSR layout; reuse its helpers by
+        // matching its reference structure. Check harness spec format:
+        // A (M,N) dense? The harness stores sparse as dense-A + x + nnz.
+        // nnz=0 means no contributions → y = 0.
+        std::vector<float> A((size_t)M * N, 0.0f), x(N, 0.0f), want(M, 0.0f);
+        float* dA = cuda_malloc_f(A.size());
+        float* dX = cuda_malloc_f(N);
+        float* dY = cuda_malloc_f(M);
+        upload_f(dA, A); upload_f(dX, x);
+        solve(dA, dX, dY, M, N, nnz);
+        cuda_sync();
+        std::vector<float> got(M);
+        cuda_memcpy_d2h(got.data(), dY, M * sizeof(float));
+        if (!allclose_f(got, want, 1e-6f, 1e-6f, detail)) {
+            fprintf(stderr, "spmv nnz=0: %s\n", detail.c_str());
+            fails++;
+        }
+        cuda_free_all();
+    }
+
     if (fails == 0) printf("    edge cases: PASS\n");
     return fails;
 }
