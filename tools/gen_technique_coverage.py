@@ -103,6 +103,40 @@ STREAM_EW = {
 fam(['relu', 'sigmoid', 'silu', 'leaky-relu', 'gelu', 'value-clipping',
      'matrix-addition', 'matrix-copy', 'color-inversion'], STREAM_EW)
 
+# --- vectorization audit results (2026-11-29 batches)
+# color-inversion: uint4 = 1.44x (byte path was below DRAM peak)
+CI = dict(STREAM_EW)
+CI['G01'] = 'Y: uint4 16B/pixel — measured 1.44x (byte path 153 -> 221 GB/s)'
+CI['G08'] = 'Y: alignment + npix%4 gates with scalar fallback'
+fam(['color-inversion'], CI)
+
+# rgb-to-grayscale: float4 attempted, 0.78x — REJECTED with reason
+RGB = dict(STREAM_EW)
+RGB['G01'] = 'OPT: float4 attempted, measured 0.78x (pixel-strided (H,W,3) layout breaks ' \
+             '16B sectors; scalar already at DRAM peak 242 GB/s) — rejected, kept scalar'
+fam(['rgb-to-grayscale'], RGB)
+
+# count family: int4 compare path
+CNT = dict(REDUCTION)
+CNT['G01'] = 'Y: int4 compare path (4 compares/load), alignment-gated'
+fam(['count-array-element', 'count-2d-array-element', 'count-3d-array-element'], CNT)
+
+# subarray family: int4 row slices with row-alignment gates
+SUB = dict(REDUCTION)
+SUB['G01'] = 'Y: int4 row-slice path, gated on span%4 + row-stride%4 + alignment'
+fam(['subarray-sum', '2d-subarray-sum', '3d-subarray-sum'], SUB)
+
+# fused-residual-add-rms-norm: float4 gated on C%4
+FRN = dict(NORM)
+FRN['G01'] = 'Y: float4 gated on C%4 (row bases 16B-aligned; vectors never span rows)'
+fam(['fused-residual-add-rms-norm'], FRN)
+
+# batch-normalization apply: float4 attempted, channel-spanning bug — REJECTED
+BN = dict(NORM)
+BN['G01'] = 'OPT: float4 apply attempted, reverted — 4-element groups straddle channel ' \
+            'boundaries for general C (per-element idx%C defeats vectorization)'
+fam(['batch-normalization'], BN)
+
 # --- GLU pairs: same as streaming but two input streams
 GLU = dict(STREAM_EW)
 GLU['G57'] = 'NA: problem defines the fused pair already'
