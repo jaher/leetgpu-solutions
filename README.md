@@ -126,7 +126,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 112 | Attention with Sinks | Medium | attention-with-sinks | done-verified | PASS (10 cases), 3.40 ms | sm_90 ok | sm_100 ok |
 | 113 | Layer Normalization | Medium | layer-normalization | done-verified | PASS (8 cases), 232 GB/s | sm_90 ok | sm_100 ok |
 | 114 | Multi-Head Latent Attention Decode | Hard | multi-head-latent-attention | pending | | sm_90 ok | sm_100 ok |
-| 115 | Fused QKV Projection with RoPE and KV Cache Update | Medium | fused-qkv-rope-kv-cache-update | pending | | sm_90 ok | sm_100 ok |
+| 115 | Fused QKV Projection with RoPE and KV Cache Update | Medium | fused-qkv-rope-kv-cache-update | done-verified | PASS (11 cases), 0.47 ms | sm_90 ok | sm_100 ok |
 | 116 | Diffusion Transformer Block | Hard | dit-block | pending | | sm_90 ok | sm_100 ok |
 | 117 | Non-Maximum Suppression | Hard | non-max-suppression | pending | | sm_90 ok | sm_100 ok |
 | 118 | Vision Transformer Patch Embedding | Medium | vit-patch-embedding | pending | | sm_90 ok | sm_100 ok |
