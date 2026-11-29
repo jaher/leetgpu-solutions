@@ -19,7 +19,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | # | Problem | Difficulty | Slug | Status | GB10 (sm_121, measured) | sm_90 (H100/H200, compile-only) | sm_100 (B200, compile-only) | Triton | PyTorch | Mojo |
 |---|---------|------------|------|--------|------------------|-------------------|----------------|--------|---------|------|
 | 1 | Vector Addition | Easy | vector-addition | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 2 | Matrix Multiplication | Easy | matrix-multiplication | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 2 | Matrix Multiplication | Easy | matrix-multiplication | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 3 | Matrix Transpose | Easy | matrix-transpose | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 4 | Reduction | Medium | reduction | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 5 | Softmax | Medium | softmax | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
