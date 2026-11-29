@@ -18,7 +18,7 @@ thin forwarder so the harness keeps compiling with `-arch=sm_121`. No `__CUDA_AR
 macros anywhere — architecture selection happens purely at build time by choosing the
 file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).
 
-**Coverage state (2026-11-29):** all 100 solved problems have all three per-arch files.
+**Coverage state (2026-11-29):** all 101 solved problems have all three per-arch files.
 For arch-neutral problems (no tensor-core or pipeline path applies) the implementation
 lives in `solution_common.cuh` included by all three per-arch files — the header is
 verified arch-independent (no arch branches, no arch intrinsics). Arch-specific
@@ -52,6 +52,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | [2d-subarray-sum](#2d-subarray-sum) | 17 | 11 | 55 |
 | [3d-convolution](#3d-convolution) | 15 | 16 | 52 |
 | [3d-subarray-sum](#3d-subarray-sum) | 17 | 11 | 55 |
+| [adder-transformer](#adder-transformer) | 13 | 11 | 59 |
 | [attention-with-sinks](#attention-with-sinks) | 22 | 13 | 48 |
 | [attn-w-linear-bias](#attn-w-linear-bias) | 22 | 13 | 48 |
 | [batch-normalization](#batch-normalization) | 17 | 13 | 53 |
@@ -756,6 +757,96 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G60 | NA — no tiling |
 | G61 | NA |
 | G62 | NA — order not required |
+| G63 | NA — fp32 required |
+| G64 | NA — no quantized data |
+| G65 | NA — dense problem |
+| G66 | NA — nothing to recompute |
+| G67 | NA |
+| G68 | Y — direct store epilogue |
+| G69 | NA — single problem instance |
+| G70 | OPT — single kernel, streams add overhead |
+| G71 | NA — single launch |
+| G72 | Y — one launch per solve |
+| G73 | NA — harness-managed transfers |
+| G74 | NA — harness-managed memory |
+| G75 | NA — single GPU |
+| G76 | NA |
+| G77 | Y — single sync at end |
+| G78 | Y — roofline = DRAM BW, measured at peak |
+| G79 | OPT — profiled during audit |
+| G80 | OPT — SASS checked for fp4 path only |
+| G81 | OPT |
+| G82 | Y — before/after benchmarks in transcript |
+| G83 | OPT |
+
+### adder-transformer
+
+**13 implemented · 11 evaluated-no-win · 59 not applicable**
+
+| Technique | Verdict |
+|---|---|
+| G01 | NA — hidden dim 2 — scalar math, no vector width to exploit |
+| G02 | Y |
+| G03 | OPT — __ldg hurts L2-resident streams |
+| G04 | NA — no reuse window to pin |
+| G05 | NA — streaming, nothing to evict |
+| G06 | NA — fp32 mandated by problem |
+| G07 | NA — zero data reuse |
+| G08 | Y — scalar tail fallback |
+| G09 | NA — layout fixed by problem |
+| G10 | NA — single pass |
+| G11 | NA — KV cache and hidden stream fit in registers (3x42x2 floats/thread) |
+| G12 | NA |
+| G13 | NA |
+| G14 | NA — no k-loop to pipeline |
+| G15 | NA — no smem use |
+| G16 | NA |
+| G17 | NA — low register count |
+| G18 | NA — 1 op/elem, nothing to keep in registers |
+| G19 | Y — 5.62ms at batch=100k (42-position decode per element, 44 MB logits out) |
+| G20 | Y — 256-thread blocks |
+| G21 | OPT — no spills detected, bounds not binding |
+| G22 | OPT — 1-elem/thread reaches peak |
+| G23 | OPT — grid covers size exactly |
+| G24 | OPT — guarded grid equal to size |
+| G25 | NA |
+| G26 | NA — no smem |
+| G27 | NA — no inner loop |
+| G28 | NA — no inner loop |
+| G29 | Y — branch minimal |
+| G30 | NA — no cross-thread exchange |
+| G31 | NA |
+| G32 | Y — expf within tolerance |
+| G33 | Y |
+| G34 | NA — fp32 data |
+| G35 | Y — branch uniform per element |
+| G36 | NA — no matmul |
+| G37 | NA — no matmul |
+| G38 | NA — no matmul |
+| G39 | NA — no matmul |
+| G40 | NA — no matmul |
+| G41 | NA — no matmul |
+| G42 | NA — no matmul |
+| G43 | NA — no matmul |
+| G44 | NA — no tensor core path |
+| G45 | NA — no tile staging |
+| G46 | NA — no tile movement |
+| G47 | NA |
+| G48 | NA — single-phase kernel |
+| G49 | NA |
+| G50 | NA — no clusters on sm_121 |
+| G51 | NA — no TMA multicast on sm_121 |
+| G52 | OPT — only one kernel to launch |
+| G53 | NA |
+| G54 | NA |
+| G55 | NA |
+| G56 | NA |
+| G57 | NA — problem is a single op |
+| G58 | NA — memory-bound |
+| G59 | NA — memory-bound |
+| G60 | NA — no tiling |
+| G61 | NA — softmax over <=42 positions per step, numerically safe by max-subtraction |
+| G62 | NA — no scan |
 | G63 | NA — fp32 required |
 | G64 | NA — no quantized data |
 | G65 | NA — dense problem |

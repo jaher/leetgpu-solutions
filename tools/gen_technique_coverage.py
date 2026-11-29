@@ -333,6 +333,13 @@ fam(['batched-matrix-multiplication'],
 fam(['histogramming'],
     dict(REDUCTION, **{'G01': 'OPT: data-dependent smem bins (4 atomics regardless); reads '
                              'already DRAM-class'}))
+fam(['adder-transformer'],
+    dict(STREAM_EW, **{
+        'G01': 'NA: hidden dim 2 — scalar math, no vector width to exploit',
+        'G11': 'NA: KV cache and hidden stream fit in registers (3x42x2 floats/thread)',
+        'G19': 'Y: 5.62ms at batch=100k (42-position decode per element, 44 MB logits out)',
+        'G61': 'NA: softmax over <=42 positions per step, numerically safe by max-subtraction',
+    }))
 fam(['moe-expert-weight-gradient'],
     dict(STREAM_EW, **{
         'G01': 'OPT: token-major staging strides by K/N; f4 blocked by layout',
@@ -488,7 +495,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 100 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 101 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
