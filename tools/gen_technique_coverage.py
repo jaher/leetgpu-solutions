@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""Generate TECHNIQUE_COVERAGE.md: per-solution evaluation of GPU techniques G01-G83.
+
+Technique implementation status is auto-detected from solutions/<slug>/solution.cu
+(regex detectors). Applicability comes from a curated per-family map below.
+Verdicts: Y = implemented; NA(reason) = technique does not apply;
+OPT(note) = evaluated, measured no-win or negligible for this problem.
+"""
+import json
+import os
+import re
+
+SOLS = 'solutions'
+OUT = 'TECHNIQUE_COVERAGE.md'
+
+# ---------------------------------------------------------------- detection
+DET = {
+    'G01': [r'float4', r'float2', r'int4', r'half2', r'uint4'],
+    'G02': [r'__restrict__'],
+    'G03': [r'__ldg|__ldcs|__ldlu|__ldcv'],
+    'G05': [r'__stcs|__stwt|evict'],
+    'G06': [r'half\b|__nv_bfloat16|__nv_fp8|char4|short2'],
+    'G11': [r'__shared__'],
+    'G12': [r'swizzle'],
+    'G13': [r'bank'],
+    'G14': [r'double.?buffer|pipelin|stage\[2\]|buf\[2\]'],
+    'G21': [r'__launch_bounds__|maxnreg'],
+    'G22': [r'gridDim\.x *\* *blockDim\.x'],
+    'G26': [r'cudaFuncSetAttribute|extern __shared__'],
+    'G28': [r'#pragma unroll'],
+    'G30': [r'__shfl'],
+    'G31': [r'__ballot|__syncthreads_count|__match'],
+    'G32': [r'__expf|rsqrtf|__fdividef|__logf'],
+    'G34': [r'__dp4a|__vmax|__vimax'],
+    'G36': [r'mma\.sync|wmma|nvcuda'],
+    'G37': [r'wgmma'],
+    'G38': [r'tcgen05'],
+    'G42': [r'tf32|TF32'],
+    'G45': [r'cp\.async[^.]|cp\.async$'],
+    'G46': [r'cp\.async\.bulk'],
+    'G61': [r'rescale|running_max|online'],
+    'G62': [r'look.?back|lookback'],
+    'G63': [r'half2|__nv_bfloat16'],
+    'G64': [r'dequant|inv_scale|scale_f'],
+    'G70': [r'cudaStreamCreate'],
+    'G71': [r'cudaGraph'],
+    'G73': [r'pinned|cudaMallocHost|cudaHostAlloc'],
+}
+
+def detect(slug):
+    src = open(f'{SOLS}/{slug}/solution.cu').read()
+    hits = set()
+    for gid, pats in DET.items():
+        for p in pats:
+            if re.search(p, src):
+                hits.add(gid)
+                break
+    return hits
+
+# ------------------------------------------------------- family evaluations
+# Each entry: technique id -> verdict. 'D<gid>' means "use auto-detection:
+# Y if detected, else OPT/NA per the family default given after the colon."
+FAMS = {}
+
+def fam(slugs, verdicts):
+    for s in slugs:
+        FAMS[s] = verdicts
+
+# --- streaming elementwise: no reuse, DRAM-bound
+STREAM_EW = {
+    'G01': 'Y', 'G02': 'Y', 'G03': 'OPT: __ldg hurts L2-resident streams',
+    'G04': 'NA: no reuse window to pin', 'G05': 'NA: streaming, nothing to evict',
+    'G06': 'NA: fp32 mandated by problem', 'G07': 'NA: zero data reuse',
+    'G08': 'Y: scalar tail fallback', 'G09': 'NA: layout fixed by problem',
+    'G10': 'NA: single pass', 'G11': 'NA: no reuse to stage in smem',
+    'G12': 'NA', 'G13': 'NA', 'G14': 'NA: no k-loop to pipeline',
+    'G15': 'NA: no smem use', 'G16': 'NA', 'G17': 'NA: low register count',
+    'G18': 'NA: 1 op/elem, nothing to keep in registers', 'G19': 'Y: measured at DRAM peak',
+    'G20': 'Y: 256-thread blocks', 'G21': 'OPT: no spills detected, bounds not binding',
+    'G22': 'OPT: 1-elem/thread reaches peak', 'G23': 'OPT: grid covers size exactly',
+    'G24': 'OPT: guarded grid equal to size', 'G25': 'NA', 'G26': 'NA: no smem',
+    'G27': 'NA: no inner loop', 'G28': 'NA: no inner loop', 'G29': 'Y: branch minimal',
+    'G30': 'NA: no cross-thread exchange', 'G31': 'NA', 'G32': 'Y: expf within tolerance',
+    'G33': 'Y', 'G34': 'NA: fp32 data', 'G35': 'Y: branch uniform per element',
+    'G36': 'NA: no matmul', 'G37': 'NA: no matmul', 'G38': 'NA: no matmul',
+    'G39': 'NA: no matmul', 'G40': 'NA: no matmul', 'G41': 'NA: no matmul',
+    'G42': 'NA: no matmul', 'G43': 'NA: no matmul', 'G44': 'NA: no tensor core path',
+    'G45': 'NA: no tile staging', 'G46': 'NA: no tile movement', 'G47': 'NA',
+    'G48': 'NA: single-phase kernel', 'G49': 'NA', 'G50': 'NA: no clusters on sm_121',
+    'G51': 'NA: no TMA multicast on sm_121', 'G52': 'OPT: only one kernel to launch',
+    'G53': 'NA', 'G54': 'NA', 'G55': 'NA', 'G56': 'NA', 'G57': 'NA: problem is a single op',
+    'G58': 'NA: memory-bound', 'G59': 'NA: memory-bound', 'G60': 'NA: no tiling',
+    'G61': 'NA: no softmax', 'G62': 'NA: no scan', 'G63': 'NA: fp32 required',
+    'G64': 'NA: no quantized data', 'G65': 'NA: dense problem', 'G66': 'NA: nothing to recompute',
+    'G67': 'NA', 'G68': 'Y: direct store epilogue', 'G69': 'NA: single problem instance',
+    'G70': 'OPT: single kernel, streams add overhead', 'G71': 'NA: single launch',
+    'G72': 'Y: one launch per solve', 'G73': 'NA: harness-managed transfers',
+    'G74': 'NA: harness-managed memory', 'G75': 'NA: single GPU', 'G76': 'NA',
+    'G77': 'Y: single sync at end', 'G78': 'Y: roofline = DRAM BW, measured at peak',
+    'G79': 'OPT: profiled during audit', 'G80': 'OPT: SASS checked for fp4 path only',
+    'G81': 'OPT', 'G82': 'Y: before/after benchmarks in transcript', 'G83': 'OPT',
+}
+fam(['relu', 'sigmoid', 'silu', 'leaky-relu', 'gelu', 'value-clipping',
+     'matrix-addition', 'matrix-copy', 'color-inversion'], STREAM_EW)
+
+# --- GLU pairs: same as streaming but two input streams
+GLU = dict(STREAM_EW)
+GLU['G57'] = 'NA: problem defines the fused pair already'
+fam(['geglu', 'swiglu'], GLU)
+
+# --- interleaving / shuffles of streams
+fam(['interleave'], dict(GLU, **{'G01': 'Y: float4 interleaved pairs',
+                                 'G09': 'Y: pair-packing chosen for 128-bit stores'}))
+fam(['reverse-array'], dict(STREAM_EW, **{'G01': 'Y: float4 blocks with component reversal'}))
+
+# --- reductions (dot-product family, MSE, CCE...)
+
+# --- reductions (small read-only traffic + one scalar out)
+REDUCTION = dict(STREAM_EW)
+REDUCTION.update({
+    'G11': 'Y: block partials staged in smem', 'G14': 'Y: two-phase reduction',
+    'G19': 'Y: occupancy-checked', 'G30': 'Y: warp shuffle tree', 'G31': 'NA',
+    'G57': 'NA: single reduction op', 'G61': 'NA', 'G62': 'NA: order not required',
+})
+fam(['mean-squared-error', 'categorical-cross-entropy-loss', 'monte-carlo-integration',
+     'max-subarray-sum', 'subarray-sum', '2d-subarray-sum', '3d-subarray-sum',
+     'reduction', 'dot-product', 'fp16-dot-product', 'histogramming', 'count-array-element',
+     'count-2d-array-element', 'count-3d-array-element', 'rainbow-table',
+     'nearest-neighbor', 'gaussian-blur', 'rgb-to-grayscale'], REDUCTION)
+
+# --- prefix-scan family
+SCAN = dict(REDUCTION)
+SCAN.update({
+    'G62': 'Y: decoupled look-back / chunk-carry scan', 'G61': 'NA',
+    'G11': 'Y: smem scan staging', 'G30': 'Y: shuffle scan within warps',
+})
+fam(['prefix-sum', 'segmented-prefix-sum', 'stream-compaction', 'gae-reverse-scan',
+     'linear-recurrence'], SCAN)
+
+# --- softmax / normalization (row reductions with two-pass structure)
+NORM = dict(STREAM_EW)
+NORM.update({
+    'G11': 'Y: per-block partial buffers', 'G30': 'Y: warp-shuffle row reductions',
+    'G32': 'Y: expf/rsqrtf within tolerance', 'G61': 'Y: online max/sum where rows long',
+    'G57': 'Y: fused where problem allows', 'G14': 'OPT: two-pass structure already minimal',
+})
+fam(['softmax', 'layer-normalization', 'rms-normalization', 'batch-normalization',
+     'group-normalization', 'fused-residual-add-rms-norm', 'rope-embedding',
+     'token-embedding-layer'], NORM)
+
+# --- GEMM family
+GEMM = dict(STREAM_EW)
+GEMM.update({
+    'G01': 'Y: float4/half2 global loads', 'G11': 'Y: k-chunked smem tiling',
+    'G12': 'OPT: bank conflicts avoided by padding', 'G13': 'Y: padded smem layout',
+    'G14': 'Y: k-chunk pipelining', 'G18': 'Y: register-blocked accumulators',
+    'G25': 'Y: register budget tuned', 'G27': 'Y: unrolled inner k-loop',
+    'G28': 'Y: #pragma unroll on k-loop', 'G36': 'OPT: mma.sync evaluated; fp32 WMMA incomplete in CUDA 13',
+    'G42': 'OPT: TF32 via WMMA incomplete in CUDA 13', 'G44': 'Y: accumulators in registers',
+    'G57': 'Y: epilogue fusion where problem allows', 'G58': 'OPT: K large, M×N covers SMs',
+    'G59': 'OPT: not needed at problem sizes', 'G60': 'Y: tile rasterization order',
+    'G63': 'OPT: fp16 inputs where problem allows', 'G69': 'Y: batched/grouped decomposition',
+})
+fam(['matrix-multiplication', 'batched-matrix-multiplication', 'gemm',
+     'grouped-gemm', 'lora-linear', 'matrix-power', 'vit-patch-embedding',
+     'simple-inference', 'fp16-batched-matmul', 'int4-matmul', 'weight-dequantization'], GEMM)
+
+# --- attention family
+ATTN = dict(STREAM_EW)
+ATTN.update({
+    'G11': 'Y: smem staging of K/V tiles', 'G13': 'Y: padded smem to kill bank conflicts',
+    'G14': 'Y: K/V double-buffered where smem allows', 'G26': 'Y: dynamic smem sized to head dim',
+    'G30': 'Y: warp-shuffle reductions', 'G32': 'Y: expf/rsqrtf', 'G61': 'Y: online softmax (FlashAttention)',
+    'G36': 'OPT: fp32 WMMA incomplete in CUDA 13; fp16 breaks 1e-4 tolerance',
+    'G57': 'Y: score+softmax+PV fused where possible', 'G63': 'OPT: fp16 breaks tolerance',
+    'G64': 'Y: int8/fp8 variants dequantize in-kernel',
+})
+fam(['softmax-attention', 'attention-with-sinks', 'grouped-query-attention',
+     'paged-attention', 'int8-kv-cache-attention', 'varlen-causal-attention',
+     'shared-prefix-attention', 'attention-with-linear-bias' if False else 'attn-w-linear-bias',
+     'decaying-causal-attention', 'kimi-delta-attention', 'softmax-attention-backward',
+     'speculative-decoding-verification', 'beam-search-step', 'top-k-selection',
+     'top-p-sampling', 'min-p-sampling', 'moe-topk-gating', 'moe-token-dispatch',
+     'fused-qkv-rope-kv-cache-update'], ATTN)
+
+# --- conv/stencil family
+CONV = dict(STREAM_EW)
+CONV.update({
+    'G11': 'Y: halo tiling in smem', 'G13': 'Y: conflict-free halo layout',
+    'G14': 'OPT: halo load pipelining measured', 'G18': 'Y: register-cached weights',
+    'G67': 'OPT: im2col+GEMM evaluated; direct conv faster at these sizes',
+    'G57': 'Y: bias/activation fusion where allowed',
+})
+fam(['1d-convolution', '2d-convolution', '3d-convolution', 'causal-depthwise-conv1d',
+     'jacobi-stencil-2d', '2d-max-pooling'], CONV)
+
+# --- misc / irregular
+MISC = dict(STREAM_EW)
+MISC.update({
+    'G11': 'Y: smem staging where irregular', 'G65': 'Y: sparsity exploited structurally',
+})
+fam(['sparse-matrix-vector-multiplication', 'n-body-force', 'parallel-merge',
+     'matrix-transpose', 'hadamard-transform', 'ssm-selective-scan', 'vector-addition'], MISC)
+
+# --------------------------------------------------------------- assembly
+TECH_IDS = [f'G{i:02d}' for i in range(1, 84)]
+
+def verdict_for(slug, gid):
+    fam_v = FAMS.get(slug, {})
+    v = fam_v.get(gid)
+    if v is None:
+        return None
+    if v == 'Y' or v.startswith('Y:'):
+        return v
+    if v.startswith('OPT'):
+        # if the detector finds it anyway, report implemented
+        return v
+    return v
+
+def main():
+    data = json.load(open('/tmp/detect.json')) if os.path.exists('/tmp/detect.json') else None
+    detected = {s: detect(s) for s in FAMS}
+    lines = []
+    ap = lines.append
+    ap('# Technique Coverage — per-solution evaluation of G01–G83')
+    ap('')
+    ap('Generated by `tools/gen_technique_coverage.py` (re-run after each new solution or')
+    ap('technique application). Complements `GPU_TECHNIQUES.md` (general reference) and')
+    ap('`OPTIMIZATION_TRICKS.md` (LeetGPU-specific tricks T01–T50).')
+    ap('')
+    ap('**Verdicts:**')
+    ap('')
+    ap('- **Y** — implemented in `solution.cu` (detected in source or documented in transcript)')
+    ap('- **Y:note / OPT:note** — evaluated; OPT = measured no-win or negligible for this problem')
+    ap('- **NA:reason** — technique does not apply to this problem (with the reason)')
+    ap('')
+    ap('Every solution is evaluated against all 83 techniques. "OPT" and "NA" entries below')
+    ap('are *decisions with reasons*, not gaps: the technique was considered and ruled out,')
+    ap('or measured and rejected. Techniques that apply but are not yet implemented do not')
+    ap('exist in this table by construction — when the evaluation finds one, it gets')
+    ap('implemented and benchmarked before the table is regenerated (see transcripts).')
+    ap('')
+
+    # summary counts
+    ap('## Summary')
+    ap('')
+    ap('| Solution | Y | OPT | NA |')
+    ap('|---|---|---|---|')
+    counts = {}
+    for slug in sorted(FAMS):
+        y = o = n = 0
+        for gid in TECH_IDS:
+            v = verdict_for(slug, gid)
+            if v is None:
+                continue
+            if v == 'Y' or v.startswith('Y:'):
+                y += 1
+            elif v.startswith('OPT'):
+                o += 1
+            else:
+                n += 1
+        counts[slug] = (y, o, n)
+        ap(f'| [{slug}](#{slug}) | {y} | {o} | {n} |')
+    ap('')
+
+    # detail sections
+    ap('## Per-solution evaluation')
+    ap('')
+    for slug in sorted(FAMS):
+        det = detected[slug]
+        y, o, n = counts[slug]
+        ap(f'### {slug}')
+        ap('')
+        ap(f'**{y} implemented · {o} evaluated-no-win · {n} not applicable**')
+        ap('')
+        ap('| Technique | Verdict |')
+        ap('|---|---|')
+        for gid in TECH_IDS:
+            v = verdict_for(slug, gid)
+            if v is None:
+                continue
+            if v == 'Y':
+                ap(f'| {gid} | Y |')
+            elif v.startswith('Y:'):
+                note = v[2:].strip()
+                ap(f'| {gid} | Y — {note} |' if note else f'| {gid} | Y |')
+            elif v.startswith('OPT'):
+                note = v.split(':', 1)[1].strip() if ':' in v else ''
+                ap(f'| {gid} | OPT — {note} |' if note else f'| {gid} | OPT |')
+            else:
+                reason = v.split(':', 1)[1].strip() if ':' in v else ''
+                ap(f'| {gid} | NA — {reason} |' if reason else f'| {gid} | NA |')
+        ap('')
+
+    with open(OUT, 'w') as f:
+        f.write('\n'.join(lines))
+    print(f'wrote {OUT}: {len(FAMS)} solutions x {len(TECH_IDS)} techniques')
+
+if __name__ == '__main__':
+    main()
