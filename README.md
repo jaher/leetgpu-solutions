@@ -129,7 +129,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 115 | Fused QKV Projection with RoPE and KV Cache Update | Medium | fused-qkv-rope-kv-cache-update | done-verified | PASS (11 cases), 0.47 ms | sm_90 ok | sm_100 ok |
 | 116 | Diffusion Transformer Block | Hard | dit-block | pending | | sm_90 ok | sm_100 ok |
 | 117 | Non-Maximum Suppression | Hard | non-max-suppression | pending | | sm_90 ok | sm_100 ok |
-| 118 | Vision Transformer Patch Embedding | Medium | vit-patch-embedding | pending | | sm_90 ok | sm_100 ok |
+| 118 | Vision Transformer Patch Embedding | Medium | vit-patch-embedding | done-verified | PASS (11 cases), 3.07 ms | sm_90 ok | sm_100 ok |
 | 119 | Block-Sparse KV Selection Attention | Hard | block-sparse-kv-selection | pending | | sm_90 ok | sm_100 ok |
 | 120 | Kimi Delta Attention | Medium | kimi-delta-attention | pending | | sm_90 ok | sm_100 ok |
 | 121 | Fused Logit Penalties | Medium | fused-logit-penalties | pending | | sm_90 ok | sm_100 ok |
