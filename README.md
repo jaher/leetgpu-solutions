@@ -48,7 +48,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 28 | Gaussian Blur | Medium | gaussian-blur | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 29 | Top K Selection | Medium | top-k-selection | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 30 | Batched Matrix Multiplication | Medium | batched-matrix-multiplication | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
-| 31 | Matrix Copy | Easy | matrix-copy | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 31 | Matrix Copy | Easy | matrix-copy | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 32 | INT8 Quantized MatMul | Medium | int8-quantized-matmul | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 33 | Ordinary Least Squares | Medium | ordinary-least-squares | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 34 | Logistic Regression | Medium | logistic-regression | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
