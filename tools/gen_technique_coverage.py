@@ -333,6 +333,15 @@ fam(['batched-matrix-multiplication'],
 fam(['histogramming'],
     dict(REDUCTION, **{'G01': 'OPT: data-dependent smem bins (4 atomics regardless); reads '
                              'already DRAM-class'}))
+fam(['fused-layernorm-linear-gelu'],
+    dict(STREAM_EW, **{
+        'G01': 'OPT: A-stage fold indexes by row; f4 blocked (scattered staging)',
+        'G11': 'Y: regblock 64x64 padded smem tiles + K-float stats staging',
+        'G13': 'Y: [BK][X+1] smem pad',
+        'G18': 'Y: 4x4 register micro-tile accumulators',
+        'G19': 'Y: 26.2ms at 4096^3 (5.25 TFLOPS, 200 MB fused traffic)',
+        'G36': 'OPT: tf32 WMMA evaluated and rejected (10-bit mantissa loses the -1000 offset precision)',
+    }))
 fam(['split-kv-attention-reduction'],
     dict(STREAM_EW, **{
         'G11': 'Y: cross-warp reduction partials + max/total broadcasts',
@@ -436,7 +445,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 94 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 95 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
