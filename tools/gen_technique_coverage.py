@@ -333,6 +333,16 @@ fam(['batched-matrix-multiplication'],
 fam(['histogramming'],
     dict(REDUCTION, **{'G01': 'OPT: data-dependent smem bins (4 atomics regardless); reads '
                              'already DRAM-class'}))
+fam(['2d-fft'],
+    dict(STREAM_EW, **{
+        'G01': 'NA: float2 (complex) is the natural unit; wider vectors add nothing',
+        'G11': 'Y: 32 KB smem FFT workspace; 32x33 padded transpose tile',
+        'G13': 'Y: tile[32][33] pad against bank conflicts',
+        'G14': 'NA: butterfly stages are serially dependent',
+        'G19': 'Y: 2.90ms at 2048^2 (two FFT passes + two transposes, ~128 MB)',
+        'G30': 'OPT: warp-shuffle FFT considered; smem form not sync-bound at this size',
+        'G32': 'Y: __sincosf twiddles per butterfly',
+    }))
 fam(['connected-components'],
     dict(STREAM_EW, **{
         'G01': 'OPT: int4 edge pairs evaluated; hook passes are a small runtime share',
@@ -413,7 +423,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 91 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 92 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
