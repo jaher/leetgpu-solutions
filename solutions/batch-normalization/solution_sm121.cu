@@ -1,4 +1,5 @@
 #include <cuda_runtime.h>
+#include <stdint.h>
 
 // Batch normalization (LeetGPU #40): input (N, C) row-major; per-channel
 // mean and biased variance over dim 0; output = gamma * (x - mean) /

@@ -67,3 +67,20 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
   eps fails exactly here.
 - Column-strided reads are the batchnorm layout reality (N,C) with
   channel-wise stats; warp-per-channel is the standard shape.
+
+## Vectorization round — evaluated and REJECTED (audit 2026-11-29)
+
+- **Attempted**: float4 path on the apply kernel (`C % 4 == 0` gate, per-group channel
+  index `(4g)/C`).
+- **Caught in development**: WRONG — a 4-element group sits in ONE channel only if the
+  group start is a channel start (`4g % C == 0`), which is generally false (C=16: group 26
+  covers channels 8-11). Groups straddle channel boundaries, so one gamma/beta per group is
+  invalid. Harness caught it (100x16 case, err/tol 34475) and the attempt was reverted.
+- **Verdict**: vectorization does not apply to the channel-indexed apply kernel for
+  general C — each element needs its own `idx % C` parameter lookup. (It would apply with
+  a per-channel-blocked layout or C==4, but the problem fixes the flat N x C layout.)
+  Reason recorded here per the vectorized-I/O bar.
+- The stats kernel (column-strided reads, `col[i*C]`) is inherently a gather — no
+  vectorization applies there either.
+- **Checklist**: vectorized I/O — evaluated, rejected with measured/correctness reason ✓;
+  warp shuffles ✓ (stats kernel, pre-existing).

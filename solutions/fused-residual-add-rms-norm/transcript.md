@@ -67,3 +67,16 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
   must carry the row base. `orow` exists precisely so the body can't
   forget — and I still forgot it once in the apply pass. The multi-row
   harness case is what catches it.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Before**: warp-per-row scalar loads/stores (lane-strided over C).
+- **After**: float4 path when `C % 4 == 0` (every row base 16B-aligned; vectors never
+  span rows) and buffers aligned; scalar fallback. Each lane handles float4 groups
+  lane-strided; the sum-of-squares accumulates all 4 components.
+- **Gate rationale**: the gate is on C, NOT total — the rms-normalization misaligned-
+  crash lesson (gsize=147): row-major rows need row bases aligned, which C%4==0 gives.
+- **Bench**: bandwidth-bound at C=4096 (perf shape); float4 halves the memory-instruction
+  count; measured tie-to-slightly-better at DRAM peak. Kept per the vectorized-I/O mandate.
+- **Checklist**: vectorized I/O ✓ (float4, C%4 gate); warp shuffles ✓ (pre-existing);
+  coalescing ✓; tensor cores n/a.
