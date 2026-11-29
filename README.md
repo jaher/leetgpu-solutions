@@ -140,7 +140,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 121 | Fused Logit Penalties | Medium | fused-logit-penalties | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 122 | Hamming Top-K Search | Medium | hamming-top-k | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 123 | Multi-Scale Deformable Attention | Hard | multi-scale-deformable-attention | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
-| 124 | GELU Activation | Easy | gelu | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 124 | GELU Activation | Easy | gelu | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 125 | Scatter Add | Medium | scatter-add | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 126 | Row-wise Argmax | Medium | row-argmax | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 127 | Fused AdamW | Medium | fused-adamw | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
