@@ -1,31 +1,3 @@
-#include <cuda_runtime.h>
-#include <math.h>
-
-// Sigmoid (LeetGPU #68): output = 1/(1+exp(-x)). Vectorized: float4 when
-// N % 4 == 0; scalar fallback otherwise.
-__global__ void sigmoid_f4_kernel(const float4* __restrict__ input, float4* __restrict__ output,
-                                  int n4) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n4) {
-        float4 v = input[i];
-        output[i] = make_float4(1.0f / (1.0f + expf(-v.x)), 1.0f / (1.0f + expf(-v.y)),
-                                1.0f / (1.0f + expf(-v.z)), 1.0f / (1.0f + expf(-v.w)));
-    }
-}
-
-__global__ void sigmoid_kernel(const float* __restrict__ input, float* __restrict__ output,
-                               int N) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < N) output[i] = 1.0f / (1.0f + expf(-input[i]));
-}
-
-// input, output are device pointers (i.e. pointers to memory on the GPU)
-extern "C" void solve(const float* input, float* output, int N) {
-    if (N % 4 == 0) {
-        int n4 = N / 4;
-        sigmoid_f4_kernel<<<(n4 + 255) / 256, 256>>>((const float4*)input, (float4*)output, n4);
-    } else {
-        sigmoid_kernel<<<(N + 255) / 256, 256>>>(input, output, N);
-    }
-    cudaDeviceSynchronize();
-}
+// sm121 variant: includes the arch-independent implementation.
+// Compiled only for -arch=sm_121 by harness/multiarch.sh.
+#include "solution_common.cuh"
