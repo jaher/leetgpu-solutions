@@ -143,7 +143,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 130 | Fused MoE SwiGLU Layer | Hard | fused-moe-swiglu | pending | | sm_90 ok | sm_100 ok |
 | 131 | Fused LayerNorm Linear GELU | Medium | fused-layernorm-linear-gelu | done-verified | yes | sm_90 ok | sm_100 ok |
 | 132 | Speculative Tree Attention | Hard | speculative-tree-attention | pending | | sm_90 ok | sm_100 ok |
-| 133 | Multi-LoRA Batched Linear | Medium | multi-lora-batched-linear | pending | | sm_90 ok | sm_100 ok |
+| 133 | Multi-LoRA Batched Linear | Medium | multi-lora-batched-linear | done-verified | yes | sm_90 ok | sm_100 ok |
 | 140 | FP8 Block-Scaled GEMM | Hard | fp8-block-scaled-gemm | pending | | sm_90 ok | sm_100 ok |
 | 141 | Flash Decoding Attention | Hard | flash-decoding-attention | pending | | sm_90 ok | sm_100 ok |
 | 142 | RMS Norm Backward | Medium | rms-norm-backward | done-verified | yes | sm_90 ok | sm_100 ok |

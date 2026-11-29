@@ -333,6 +333,15 @@ fam(['batched-matrix-multiplication'],
 fam(['histogramming'],
     dict(REDUCTION, **{'G01': 'OPT: data-dependent smem bins (4 atomics regardless); reads '
                              'already DRAM-class'}))
+fam(['multi-lora-batched-linear'],
+    dict(STREAM_EW, **{
+        'G01': 'OPT: LoRA A/B reads stride by R/N; f4 needs transposed layouts for 0.6ms of 6.4',
+        'G11': 'Y: regblock smem tiles for the base GEMM',
+        'G13': 'Y: [BK][X+1] smem pad',
+        'G18': 'Y: 4x4 register micro-tile accumulators',
+        'G19': 'Y: 6.37ms at T=1024 K=N=4096 R=16 (base 5.39 TFLOPS)',
+        'G36': 'OPT: fp32-operand requirement (like #151) keeps tensor cores out',
+    }))
 fam(['adder-transformer'],
     dict(STREAM_EW, **{
         'G01': 'NA: hidden dim 2 — scalar math, no vector width to exploit',
@@ -495,7 +504,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 101 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 102 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
