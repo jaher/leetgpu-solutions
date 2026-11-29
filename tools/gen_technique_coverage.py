@@ -333,6 +333,13 @@ fam(['batched-matrix-multiplication'],
 fam(['histogramming'],
     dict(REDUCTION, **{'G01': 'OPT: data-dependent smem bins (4 atomics regardless); reads '
                              'already DRAM-class'}))
+fam(['connected-components'],
+    dict(STREAM_EW, **{
+        'G01': 'OPT: int4 edge pairs evaluated; hook passes are a small runtime share',
+        'G11': 'NA: irregular graph access, no reuse window',
+        'G19': 'Y: 1.96ms at N=1M M=5M (40 MB edge array per hook round)',
+        'G31': 'Y: atomicMin root hooking + one-level pointer-jump compression',
+    }))
 fam(['integral-image'],
     dict(STREAM_EW, **{
         'G01': 'OPT: f4 evaluated; 214 GB/s overall leaves no headroom',
@@ -406,7 +413,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 90 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 91 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
