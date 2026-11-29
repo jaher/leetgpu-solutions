@@ -58,7 +58,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 38 | Nearest Neighbor | Medium | nearest-neighbor | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 39 | Fast Fourier Transform | Hard | fast-fourier-transform | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 40 | Batch Normalization | Medium | batch-normalization | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
-| 41 | Simple Inference | Easy | simple-inference | done-verified (CUDA-equivalent; site submission is PyTorch track) | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 41 | Simple Inference | Easy | simple-inference | done-verified (CUDA-equivalent; site submission is PyTorch track) | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 42 | 2D Max Pooling | Medium | 2d-max-pooling | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 43 | Count Array Element | Medium | count-array-element | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 44 | Count 2D Array Element | Medium | count-2d-array-element | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
@@ -69,7 +69,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 49 | 3D Subarray Sum | Medium | 3d-subarray-sum | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 50 | RMS Normalization | Medium | rms-normalization | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 51 | Max Subarray Sum | Medium | max-subarray-sum | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
-| 52 | Sigmoid Linear Unit (SiLU) | Easy | silu | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 52 | Sigmoid Linear Unit (SiLU) | Easy | silu | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 53 | Causal Self-Attention | Hard | causal-attention | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 54 | Swish-Gated Linear Unit (SwiGLU) | Easy | swiglu | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 55 | Attention with Linear Biases | Medium | attn-w-linear-bias | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
@@ -82,7 +82,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 62 | Value Clipping | Easy | value-clipping | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 63 | Interleave Arrays | Easy | interleave | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 64 | Weight Dequantization | Medium | weight-dequantization | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
-| 65 | Gaussian Error Gated Linear Unit (GEGLU) | Easy | geglu | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 65 | Gaussian Error Gated Linear Unit (GEGLU) | Easy | geglu | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 66 | RGB to Grayscale | Easy | rgb-to-grayscale | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 67 | MoE Top-K Gating | Medium | moe-topk-gating | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 68 | Sigmoid Activation | Easy | sigmoid | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
