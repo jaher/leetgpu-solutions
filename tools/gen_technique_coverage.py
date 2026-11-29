@@ -438,6 +438,14 @@ fam(['fused-gate-up-silu'],
         'G19': 'Y: 107.20ms at 4096x4096x11008 (6.89 TFLOPS — best regblock figure)',
         'G63': 'Y: SiLU-mul fused epilogue; fp32 accumulation mandated and verified',
     }))
+fam(['turboquant-attention'],
+    dict(STREAM_EW, **{
+        'G01': 'Y: no K materialization — QPi/QS regroup collapses Pi/S_mat into per-(b,d) vectors',
+        'G02': 'Y: block-per-16-s-rows × all-B, thread owns (r0,b) pairs',
+        'G11': 'Y: fp32 pre-decoded key side in smem (kv + gamma·sign), all-B QPi/QS staged, float4 rows',
+        'G19': 'Y: 0.28ms at B=32,S=32768,D=128 (18x over first cut; LDS-bound)',
+        'G13': 'Y: DP=(D&~3)+4 float4-aligned padded strides — killed a 32-way bank conflict (5.5x)',
+    }))
 fam(['gated-attention'],
     dict(STREAM_EW, **{
         'G01': 'Y: gate GEMM streams X/W_g; flash KV staged per head-block',
@@ -805,7 +813,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 135 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 136 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
