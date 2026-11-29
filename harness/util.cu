@@ -43,6 +43,11 @@ void cuda_memcpy_h2d(void* dst, const void* src, size_t bytes) {
     }
 }
 
+void download_i(const int* d_buf, size_t n, std::vector<int>& out) {
+    out.resize(n);
+    cuda_memcpy_d2h(out.data(), d_buf, n * sizeof(int));
+}
+
 void cuda_memcpy_d2h(void* dst, const void* src, size_t bytes) {
     if (cudaMemcpy(dst, src, bytes, cudaMemcpyDeviceToHost) != cudaSuccess) {
         fprintf(stderr, "cudaMemcpy D2H failed\n");

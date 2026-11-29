@@ -45,6 +45,7 @@ bool compare_i(const int* d_a, const int* d_b, size_t n, std::string& detail);
 
 // Host<->device vector helpers
 void download_f(const float* d_buf, size_t n, std::vector<float>& out);
+void download_i(const int* d_buf, size_t n, std::vector<int>& out);
 void upload_f(float* d_buf, const std::vector<float>& h);
 void upload_i(int* d_buf, const std::vector<int>& h);
 
