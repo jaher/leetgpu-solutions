@@ -79,7 +79,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 59 | Sliding Window Self-Attention | Hard | sliding-window-attn | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 60 | Top-p Sampling | Medium | top-p-sampling | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 61 | Rotary Positional Embedding | Medium | rope-embedding | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
-| 62 | Value Clipping | Easy | value-clipping | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 62 | Value Clipping | Easy | value-clipping | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 63 | Interleave Arrays | Easy | interleave | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 64 | Weight Dequantization | Medium | weight-dequantization | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 65 | Gaussian Error Gated Linear Unit (GEGLU) | Easy | geglu | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
