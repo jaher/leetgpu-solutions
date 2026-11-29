@@ -72,3 +72,19 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
 - The d-loop dominates (1024 MACs per score); the softmax and V-sum are
   bandwidth-side. Same three-kernel split as softmax-attention — this
   challenge is that one plus a fused bias term.
+
+## FlashAttention rewrite (CUDA-for-LLMs audit 2026-11-29)
+
+- **Before**: 3-kernel naive with M×N materialization (scores+bias fused → row softmax → P·V).
+- **After** (`solution_sm121.cu`): FlashAttention, no M×N — warp per query row, lanes split d
+  (shuffle-reduced dot, broadcast lane 0), ALiBi bias fused into each score as it's computed
+  (`alpha·(m−n)`), per-lane output accumulator with online softmax + exp-rescale, scalar loads
+  (d%4 float4 staged variant deferred — the lane-splits-d layout reads K/V row-strided).
+- **Bench** (GB10, M=256 N=256 d=256, 100 iters, cross-checked: maxdiff 5.2e-8):
+  - old: **0.358 ms**
+  - new: **0.244 ms** — **1.47x**, and the 256 KB M×N scratch is gone.
+- **Note**: the lane-splits-d structure was chosen over softmax-attention's lane-per-key
+  because d=256 needs a 64-float4 register accumulator on the lane-per-key path (over budget);
+  splitting d keeps 16 registers/lane. Both are valid FlashAttention decompositions — the
+  choice is register-pressure-driven.
+- `solution.cu` → thin forwarder to `solution_sm121.cu` (no arch macros).
