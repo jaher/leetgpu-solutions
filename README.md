@@ -89,9 +89,9 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 74 | GPT-2 Transformer Block | Hard | gpt2-block | pending | | sm_90 ok | sm_100 ok |
 | 75 | Sparse Matrix-Dense Matrix Multiplication | Medium | sparse-matrix-dense-matmul | pending | | sm_90 ok | sm_100 ok |
 | 76 | Adder Transformer Inference | Medium | adder-transformer | pending | | sm_90 ok | sm_100 ok |
-| 77 | Integral Image | Medium | integral-image | pending | | sm_90 ok | sm_100 ok |
-| 78 | 2D FFT | Medium | 2d-fft | pending | | sm_90 ok | sm_100 ok |
-| 79 | Connected Components | Medium | connected-components | pending | | sm_90 ok | sm_100 ok |
+| 77 | Integral Image | Medium | integral-image | done-verified | yes | sm_90 ok | sm_100 ok |
+| 78 | 2D FFT | Medium | 2d-fft | done-verified | yes | sm_90 ok | sm_100 ok |
+| 79 | Connected Components | Medium | connected-components | done-verified | yes | sm_90 ok | sm_100 ok |
 | 80 | Grouped Query Attention | Medium | grouped-query-attention | done-verified | yes | sm_90 ok | sm_100 ok |
 | 81 | INT4 Weight-Only Quantized MatMul | Medium | int4-matmul | done-verified | yes | sm_90 ok | sm_100 ok |
 | 82 | Linear Recurrence | Medium | linear-recurrence | done-verified | yes | sm_90 ok | sm_100 ok |
@@ -132,34 +132,34 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 118 | Vision Transformer Patch Embedding | Medium | vit-patch-embedding | done-verified | PASS (11 cases), 3.07 ms | sm_90 ok | sm_100 ok |
 | 119 | Block-Sparse KV Selection Attention | Hard | block-sparse-kv-selection | pending | | sm_90 ok | sm_100 ok |
 | 120 | Kimi Delta Attention | Medium | kimi-delta-attention | done-verified | PASS (11 cases), 66.3 ms | sm_90 ok | sm_100 ok |
-| 121 | Fused Logit Penalties | Medium | fused-logit-penalties | pending | | sm_90 ok | sm_100 ok |
-| 122 | Hamming Top-K Search | Medium | hamming-top-k | pending | | sm_90 ok | sm_100 ok |
+| 121 | Fused Logit Penalties | Medium | fused-logit-penalties | done-verified | yes | sm_90 ok | sm_100 ok |
+| 122 | Hamming Top-K Search | Medium | hamming-top-k | done-verified | yes | sm_90 ok | sm_100 ok |
 | 124 | GELU Activation | Easy | gelu | done-verified | yes | sm_90 ok | sm_100 ok |
 | 125 | Scatter Add | Medium | scatter-add | pending | | sm_90 ok | sm_100 ok |
 | 126 | Row-wise Argmax | Medium | row-argmax | pending | | sm_90 ok | sm_100 ok |
-| 127 | Fused AdamW | Medium | fused-adamw | pending | | sm_90 ok | sm_100 ok |
-| 128 | Split-KV Attention Reduction | Medium | split-kv-attention-reduction | pending | | sm_90 ok | sm_100 ok |
+| 127 | Fused AdamW | Medium | fused-adamw | done-verified | yes | sm_90 ok | sm_100 ok |
+| 128 | Split-KV Attention Reduction | Medium | split-kv-attention-reduction | done-verified | yes | sm_90 ok | sm_100 ok |
 | 129 | Fused Linear Cross Entropy | Hard | fused-linear-cross-entropy | pending | | sm_90 ok | sm_100 ok |
 | 130 | Fused MoE SwiGLU Layer | Hard | fused-moe-swiglu | pending | | sm_90 ok | sm_100 ok |
-| 131 | Fused LayerNorm Linear GELU | Medium | fused-layernorm-linear-gelu | pending | | sm_90 ok | sm_100 ok |
+| 131 | Fused LayerNorm Linear GELU | Medium | fused-layernorm-linear-gelu | done-verified | yes | sm_90 ok | sm_100 ok |
 | 132 | Speculative Tree Attention | Hard | speculative-tree-attention | pending | | sm_90 ok | sm_100 ok |
 | 133 | Multi-LoRA Batched Linear | Medium | multi-lora-batched-linear | pending | | sm_90 ok | sm_100 ok |
 | 140 | FP8 Block-Scaled GEMM | Hard | fp8-block-scaled-gemm | pending | | sm_90 ok | sm_100 ok |
 | 141 | Flash Decoding Attention | Hard | flash-decoding-attention | pending | | sm_90 ok | sm_100 ok |
-| 142 | RMS Norm Backward | Medium | rms-norm-backward | pending | | sm_90 ok | sm_100 ok |
+| 142 | RMS Norm Backward | Medium | rms-norm-backward | done-verified | yes | sm_90 ok | sm_100 ok |
 | 143 | Fused Residual Add and LayerNorm with Saved Statistics | Hard | fused-residual-add-layernorm | pending | | sm_90 ok | sm_100 ok |
-| 144 | Layer Norm Backward | Medium | layer-norm-backward | pending | | sm_90 ok | sm_100 ok |
+| 144 | Layer Norm Backward | Medium | layer-norm-backward | done-verified | yes | sm_90 ok | sm_100 ok |
 | 145 | Paged Chunked Prefill Attention | Hard | paged-chunked-prefill-attention | pending | | sm_90 ok | sm_100 ok |
 | 146 | Fused Gate-Up Projection with SiLU | Hard | fused-gate-up-silu | pending | | sm_90 ok | sm_100 ok |
 | 147 | Gated Attention | Hard | gated-attention | pending | | sm_90 ok | sm_100 ok |
 | 148 | Differential Attention | Hard | differential-attention | pending | | sm_90 ok | sm_100 ok |
 | 149 | Fused RMSNorm and W8A8 Linear | Hard | rmsnorm-w8a8-linear | pending | | sm_90 ok | sm_100 ok |
-| 150 | Distillation KL Divergence | Medium | distillation-kl-divergence | pending | | sm_90 ok | sm_100 ok |
-| 151 | Muon Optimizer | Medium | muon-optimizer | pending | | sm_90 ok | sm_100 ok |
+| 150 | Distillation KL Divergence | Medium | distillation-kl-divergence | done-verified | yes | sm_90 ok | sm_100 ok |
+| 151 | Muon Optimizer | Medium | muon-optimizer | done-verified | yes | sm_90 ok | sm_100 ok |
 | 152 | Softcapped Sliding Window Attention | Hard | softcapped-sliding-window-attention | pending | | sm_90 ok | sm_100 ok |
 | 153 | Fused RoPE Causal Attention | Hard | fused-rope-causal-attention | pending | | sm_90 ok | sm_100 ok |
 | 154 | Fused Mamba-2 SSD Scan | Hard | fused-mamba2-ssd-scan | pending | | sm_90 ok | sm_100 ok |
-| 155 | MoE Expert Weight Gradient | Medium | moe-expert-weight-gradient | pending | | sm_90 ok | sm_100 ok |
+| 155 | MoE Expert Weight Gradient | Medium | moe-expert-weight-gradient | done-verified | yes | sm_90 ok | sm_100 ok |
 
 (Easy = 20 problems: #1,2,3,7,8,9,19,21,23,24,31,41,52,54,62,63,65,66,68,124.
 Medium and Hard follow the upstream list. Total = 125.)
