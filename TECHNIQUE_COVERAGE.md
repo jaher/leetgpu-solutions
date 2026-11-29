@@ -37,11 +37,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 | Solution | Y | OPT | NA |
 |---|---|---|---|
-| [1d-convolution](#1d-convolution) | 18 | 13 | 52 |
-| [2d-convolution](#2d-convolution) | 18 | 13 | 52 |
-| [2d-max-pooling](#2d-max-pooling) | 18 | 13 | 52 |
+| [1d-convolution](#1d-convolution) | 16 | 15 | 52 |
+| [2d-convolution](#2d-convolution) | 15 | 16 | 52 |
+| [2d-max-pooling](#2d-max-pooling) | 16 | 15 | 52 |
 | [2d-subarray-sum](#2d-subarray-sum) | 17 | 11 | 55 |
-| [3d-convolution](#3d-convolution) | 18 | 13 | 52 |
+| [3d-convolution](#3d-convolution) | 15 | 16 | 52 |
 | [3d-subarray-sum](#3d-subarray-sum) | 17 | 11 | 55 |
 | [attention-with-sinks](#attention-with-sinks) | 22 | 13 | 48 |
 | [attn-w-linear-bias](#attn-w-linear-bias) | 22 | 13 | 48 |
@@ -49,7 +49,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | [batched-matrix-multiplication](#batched-matrix-multiplication) | 25 | 17 | 41 |
 | [beam-search-step](#beam-search-step) | 22 | 13 | 48 |
 | [categorical-cross-entropy-loss](#categorical-cross-entropy-loss) | 17 | 11 | 55 |
-| [causal-depthwise-conv1d](#causal-depthwise-conv1d) | 18 | 13 | 52 |
+| [causal-depthwise-conv1d](#causal-depthwise-conv1d) | 16 | 15 | 52 |
 | [color-inversion](#color-inversion) | 14 | 11 | 58 |
 | [count-2d-array-element](#count-2d-array-element) | 17 | 11 | 55 |
 | [count-3d-array-element](#count-3d-array-element) | 17 | 11 | 55 |
@@ -73,7 +73,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | [int4-matmul](#int4-matmul) | 25 | 17 | 41 |
 | [int8-kv-cache-attention](#int8-kv-cache-attention) | 22 | 13 | 48 |
 | [interleave](#interleave) | 15 | 11 | 57 |
-| [jacobi-stencil-2d](#jacobi-stencil-2d) | 18 | 13 | 52 |
+| [jacobi-stencil-2d](#jacobi-stencil-2d) | 16 | 15 | 52 |
 | [kimi-delta-attention](#kimi-delta-attention) | 22 | 13 | 48 |
 | [layer-normalization](#layer-normalization) | 18 | 12 | 53 |
 | [leaky-relu](#leaky-relu) | 14 | 11 | 58 |
@@ -129,7 +129,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### 1d-convolution
 
-**18 implemented · 13 evaluated-no-win · 52 not applicable**
+**16 implemented · 15 evaluated-no-win · 52 not applicable**
 
 | Technique | Verdict |
 |---|---|
@@ -143,14 +143,14 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G08 | Y — scalar tail fallback |
 | G09 | NA — layout fixed by problem |
 | G10 | NA — single pass |
-| G11 | Y — halo tiling in smem |
+| G11 | Y — halo/kernel staging where measured to win |
 | G12 | NA |
-| G13 | Y — conflict-free halo layout |
-| G14 | OPT — halo load pipelining measured |
+| G13 | OPT — no smem tiles in the winning design |
+| G14 | OPT — measured, no win |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
-| G18 | Y — register-cached weights |
+| G18 | Y — register accumulators per thread |
 | G19 | Y — measured at DRAM peak |
 | G20 | Y — 256-thread blocks |
 | G21 | OPT — no spills detected, bounds not binding |
@@ -189,7 +189,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G54 | NA |
 | G55 | NA |
 | G56 | NA |
-| G57 | Y — bias/activation fusion where allowed |
+| G57 | OPT — nothing to fuse (bare conv) |
 | G58 | NA — memory-bound |
 | G59 | NA — memory-bound |
 | G60 | NA — no tiling |
@@ -219,7 +219,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### 2d-convolution
 
-**18 implemented · 13 evaluated-no-win · 52 not applicable**
+**15 implemented · 16 evaluated-no-win · 52 not applicable**
 
 | Technique | Verdict |
 |---|---|
@@ -233,14 +233,14 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G08 | Y — scalar tail fallback |
 | G09 | NA — layout fixed by problem |
 | G10 | NA — single pass |
-| G11 | Y — halo tiling in smem |
+| G11 | OPT — halo tiling implemented and measured slower on GB10 (0.80x-0.98x) — compute-bound, L1-resident reuse; direct kernel wins |
 | G12 | NA |
-| G13 | Y — conflict-free halo layout |
-| G14 | OPT — halo load pipelining measured |
+| G13 | OPT — no smem tiles in the winning design |
+| G14 | OPT — measured, no win |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
-| G18 | Y — register-cached weights |
+| G18 | Y — register accumulators per thread |
 | G19 | Y — measured at DRAM peak |
 | G20 | Y — 256-thread blocks |
 | G21 | OPT — no spills detected, bounds not binding |
@@ -279,7 +279,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G54 | NA |
 | G55 | NA |
 | G56 | NA |
-| G57 | Y — bias/activation fusion where allowed |
+| G57 | OPT — nothing to fuse (bare conv) |
 | G58 | NA — memory-bound |
 | G59 | NA — memory-bound |
 | G60 | NA — no tiling |
@@ -309,7 +309,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### 2d-max-pooling
 
-**18 implemented · 13 evaluated-no-win · 52 not applicable**
+**16 implemented · 15 evaluated-no-win · 52 not applicable**
 
 | Technique | Verdict |
 |---|---|
@@ -323,14 +323,14 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G08 | Y — scalar tail fallback |
 | G09 | NA — layout fixed by problem |
 | G10 | NA — single pass |
-| G11 | Y — halo tiling in smem |
+| G11 | Y — halo/kernel staging where measured to win |
 | G12 | NA |
-| G13 | Y — conflict-free halo layout |
-| G14 | OPT — halo load pipelining measured |
+| G13 | OPT — no smem tiles in the winning design |
+| G14 | OPT — measured, no win |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
-| G18 | Y — register-cached weights |
+| G18 | Y — register accumulators per thread |
 | G19 | Y — measured at DRAM peak |
 | G20 | Y — 256-thread blocks |
 | G21 | OPT — no spills detected, bounds not binding |
@@ -369,7 +369,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G54 | NA |
 | G55 | NA |
 | G56 | NA |
-| G57 | Y — bias/activation fusion where allowed |
+| G57 | OPT — nothing to fuse (bare conv) |
 | G58 | NA — memory-bound |
 | G59 | NA — memory-bound |
 | G60 | NA — no tiling |
@@ -489,7 +489,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### 3d-convolution
 
-**18 implemented · 13 evaluated-no-win · 52 not applicable**
+**15 implemented · 16 evaluated-no-win · 52 not applicable**
 
 | Technique | Verdict |
 |---|---|
@@ -503,14 +503,14 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G08 | Y — scalar tail fallback |
 | G09 | NA — layout fixed by problem |
 | G10 | NA — single pass |
-| G11 | Y — halo tiling in smem |
+| G11 | OPT — halo tiling implemented and measured slower on GB10 (0.80x-0.98x) — compute-bound, L1-resident reuse; direct kernel wins |
 | G12 | NA |
-| G13 | Y — conflict-free halo layout |
-| G14 | OPT — halo load pipelining measured |
+| G13 | OPT — no smem tiles in the winning design |
+| G14 | OPT — measured, no win |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
-| G18 | Y — register-cached weights |
+| G18 | Y — register accumulators per thread |
 | G19 | Y — measured at DRAM peak |
 | G20 | Y — 256-thread blocks |
 | G21 | OPT — no spills detected, bounds not binding |
@@ -549,7 +549,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G54 | NA |
 | G55 | NA |
 | G56 | NA |
-| G57 | Y — bias/activation fusion where allowed |
+| G57 | OPT — nothing to fuse (bare conv) |
 | G58 | NA — memory-bound |
 | G59 | NA — memory-bound |
 | G60 | NA — no tiling |
@@ -1209,7 +1209,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### causal-depthwise-conv1d
 
-**18 implemented · 13 evaluated-no-win · 52 not applicable**
+**16 implemented · 15 evaluated-no-win · 52 not applicable**
 
 | Technique | Verdict |
 |---|---|
@@ -1223,14 +1223,14 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G08 | Y — scalar tail fallback |
 | G09 | NA — layout fixed by problem |
 | G10 | NA — single pass |
-| G11 | Y — halo tiling in smem |
+| G11 | Y — halo/kernel staging where measured to win |
 | G12 | NA |
-| G13 | Y — conflict-free halo layout |
-| G14 | OPT — halo load pipelining measured |
+| G13 | OPT — no smem tiles in the winning design |
+| G14 | OPT — measured, no win |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
-| G18 | Y — register-cached weights |
+| G18 | Y — register accumulators per thread |
 | G19 | Y — measured at DRAM peak |
 | G20 | Y — 256-thread blocks |
 | G21 | OPT — no spills detected, bounds not binding |
@@ -1269,7 +1269,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G54 | NA |
 | G55 | NA |
 | G56 | NA |
-| G57 | Y — bias/activation fusion where allowed |
+| G57 | OPT — nothing to fuse (bare conv) |
 | G58 | NA — memory-bound |
 | G59 | NA — memory-bound |
 | G60 | NA — no tiling |
@@ -3369,7 +3369,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### jacobi-stencil-2d
 
-**18 implemented · 13 evaluated-no-win · 52 not applicable**
+**16 implemented · 15 evaluated-no-win · 52 not applicable**
 
 | Technique | Verdict |
 |---|---|
@@ -3383,14 +3383,14 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G08 | Y — scalar tail fallback |
 | G09 | NA — layout fixed by problem |
 | G10 | NA — single pass |
-| G11 | Y — halo tiling in smem |
+| G11 | Y — halo/kernel staging where measured to win |
 | G12 | NA |
-| G13 | Y — conflict-free halo layout |
-| G14 | OPT — halo load pipelining measured |
+| G13 | OPT — no smem tiles in the winning design |
+| G14 | OPT — measured, no win |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
-| G18 | Y — register-cached weights |
+| G18 | Y — register accumulators per thread |
 | G19 | Y — measured at DRAM peak |
 | G20 | Y — 256-thread blocks |
 | G21 | OPT — no spills detected, bounds not binding |
@@ -3429,7 +3429,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G54 | NA |
 | G55 | NA |
 | G56 | NA |
-| G57 | Y — bias/activation fusion where allowed |
+| G57 | OPT — nothing to fuse (bare conv) |
 | G58 | NA — memory-bound |
 | G59 | NA — memory-bound |
 | G60 | NA — no tiling |

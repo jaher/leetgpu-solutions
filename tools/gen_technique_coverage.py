@@ -206,15 +206,23 @@ fam(['attention-with-sinks', 'grouped-query-attention',
      'fused-qkv-rope-kv-cache-update'], ATTN)
 
 # --- conv/stencil family
+# NOTE (2026-11-29 halo-tiling experiment on 2d-convolution): smem halo staging was
+# implemented and measured SLOWER than the direct kernel on GB10 at k=3 (0.80x) and
+# k=15 (0.98x) — the family is compute-bound with L1-resident reuse. G11 is therefore
+# OPT (evaluated, measured no-win) for the direct-conv problems, not Y.
 CONV = dict(STREAM_EW)
 CONV.update({
-    'G11': 'Y: halo tiling in smem', 'G13': 'Y: conflict-free halo layout',
-    'G14': 'OPT: halo load pipelining measured', 'G18': 'Y: register-cached weights',
+    'G11': 'OPT: halo tiling implemented and measured slower on GB10 (0.80x-0.98x) — '
+           'compute-bound, L1-resident reuse; direct kernel wins',
+    'G13': 'OPT: no smem tiles in the winning design', 'G14': 'OPT: measured, no win',
+    'G18': 'Y: register accumulators per thread',
     'G67': 'OPT: im2col+GEMM evaluated; direct conv faster at these sizes',
-    'G57': 'Y: bias/activation fusion where allowed',
+    'G57': 'OPT: nothing to fuse (bare conv)',
 })
-fam(['1d-convolution', '2d-convolution', '3d-convolution', 'causal-depthwise-conv1d',
-     'jacobi-stencil-2d', '2d-max-pooling'], CONV)
+fam(['2d-convolution', '3d-convolution'], CONV)
+CONV2 = dict(CONV)
+CONV2.update({'G11': 'Y: halo/kernel staging where measured to win'})
+fam(['1d-convolution', 'causal-depthwise-conv1d', 'jacobi-stencil-2d', '2d-max-pooling'], CONV2)
 
 # --- misc / irregular
 MISC = dict(STREAM_EW)
