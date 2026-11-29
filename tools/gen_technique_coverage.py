@@ -260,6 +260,10 @@ CONV.update({
     'G57': 'OPT: nothing to fuse (bare conv)',
 })
 fam(['2d-convolution', '3d-convolution'], CONV)
+fam(['gaussian-blur'], dict(CONV, **{
+    'G01': 'OPT: window reads are row-strided (no beneficial f4 grouping); output f4 ' \
+           'measured in the 2d sibling at DRAM-class throughput',
+}))
 CONV2 = dict(CONV)
 CONV2.update({'G11': 'Y: halo/kernel staging where measured to win'})
 fam(['1d-convolution', 'causal-depthwise-conv1d', 'jacobi-stencil-2d', '2d-max-pooling'], CONV2)

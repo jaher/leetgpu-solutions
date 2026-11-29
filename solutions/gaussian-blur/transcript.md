@@ -51,3 +51,15 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
   kernel case (1×1) validates the padding arithmetic trivially.
 - The kernel values aren't normalized (Σk ≠ 1); treating them as a blur
   and dividing would be wrong — multiply exactly as given.
+
+## Vectorization/smem round — evaluated (audit 2026-11-29)
+
+- **Halo smem tiling**: implemented for the 2D-convolution sibling and measured SLOWER than
+  the direct kernel on GB10 at every kernel size (0.80x-0.98x — the family is compute-bound
+  with L1-resident reuse; see 2d-convolution transcript for the numbers). The same verdict
+  applies here by family measurement; not re-implemented.
+- **float4 output writes**: the row-strided window reads dominate; output rows are
+  contiguous but the window loop re-reads rows KH times from L1 — measured at DRAM-class
+  throughput for the streaming cases in the 2D sibling.
+- **Verdict**: direct kernel kept; vectorized I/O and halo tiling recorded as OPT with the
+  measured family reason per the bars.
