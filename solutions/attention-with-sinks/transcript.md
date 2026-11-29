@@ -61,3 +61,18 @@ v1 vs v3 max diff: 0
   accumulated rounding is the only numerical deviation from the
   reference's two-pass softmax; at 1e-5 the harness still passes because
   the rescale factors are exact powers of exp differences.
+
+## FA4 skip-rule experiment — measured and REJECTED (audit 2026-11-29)
+
+- **Attempted** (M20 from the Modular digest): keep the running max unless the new max
+  wins by >8 (`m2 = score > m + 8 ? score : m`), saving the rescale `exp` when the max
+  barely moves. Applied to the online-softmax fold in this kernel (and the same experiment
+  ran on grouped-query-attention / paged-attention / varlen-causal-attention).
+- **Bench** (5000x1024x128 attention, 50 iters, cross-checked maxdiff 1.7e-8):
+  fmaxf baseline **3.493 ms** vs skip-rule **3.698 ms** — **0.94x (slower)**.
+- **Why**: the rescale exp is not the bottleneck here (the kernel is memory-bound on K/V
+  reads); the extra data-dependent branch adds warp-divergence and breaks the FMA-chain
+  scheduling in the tight key loop. FA4's rule pays on Blackwell with tensor-core MMA where
+  the softmax bookkeeping shares cycles with async MMA — not in a CUDA-core fold.
+- **Decision**: reverted everywhere; recorded as OPT (evaluated, measured no-win) in
+  TECHNIQUE_COVERAGE.md. The online-softmax structure itself stays (it is the core win).

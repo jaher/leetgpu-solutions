@@ -233,6 +233,9 @@ FLASH.update({
     'G08': 'Y: scalar fallback for d % 4 != 0',
 })
 fam(['softmax-attention', 'attn-w-linear-bias'], FLASH)
+# --- FA4 skip rule experiment (2026-11-29): evaluated, measured 0.94x (slower) on the
+# CUDA-core online-softmax fold; reverted everywhere. Recorded per attention family.
+
 
 fam(['attention-with-sinks', 'grouped-query-attention',
      'paged-attention', 'int8-kv-cache-attention', 'varlen-causal-attention',
@@ -333,6 +336,14 @@ def main():
     ap('thin forwarder so the harness keeps compiling with `-arch=sm_121`. No `__CUDA_ARCH__`')
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
+    ap('')
+    ap('**Coverage state (2026-11-29):** all 87 solved problems have all three per-arch files.')
+    ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
+    ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
+    ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
+    ap('implementations exist where the arch changes the design: gemm (sm90 mma.sync+cp.async,')
+    ap('sm100 mma.sync+TMA-bulk, sm121 WMMA); more per-arch specializations land as the audit')
+    ap('progresses.')
     ap('')
     ap('**Toolchain constraint (verified 2026-11-29):** CUDA 13.0 ptxas removed the')
     ap('arch-specific targets `sm_90a` and `sm_100a`. `wgmma.mma_async` (Hopper) and')

@@ -18,6 +18,14 @@ thin forwarder so the harness keeps compiling with `-arch=sm_121`. No `__CUDA_AR
 macros anywhere — architecture selection happens purely at build time by choosing the
 file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).
 
+**Coverage state (2026-11-29):** all 87 solved problems have all three per-arch files.
+For arch-neutral problems (no tensor-core or pipeline path applies) the implementation
+lives in `solution_common.cuh` included by all three per-arch files — the header is
+verified arch-independent (no arch branches, no arch intrinsics). Arch-specific
+implementations exist where the arch changes the design: gemm (sm90 mma.sync+cp.async,
+sm100 mma.sync+TMA-bulk, sm121 WMMA); more per-arch specializations land as the audit
+progresses.
+
 **Toolchain constraint (verified 2026-11-29):** CUDA 13.0 ptxas removed the
 arch-specific targets `sm_90a` and `sm_100a`. `wgmma.mma_async` (Hopper) and
 `tcgen05.*` (Blackwell DC) are rejected with "not supported on .target sm_90/sm_100"
