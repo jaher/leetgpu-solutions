@@ -120,7 +120,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 106 | Token Embedding Layer | Medium | token-embedding-layer | done-verified | PASS (7 cases), 0.44 ms | sm_90 ok | sm_100 ok |
 | 107 | PPO Clipped Surrogate Loss | Medium | ppo-clipped-surrogate-loss | done-verified | yes | sm_90 ok | sm_100 ok |
 | 108 | DPO Sequence Loss | Medium | dpo-sequence-loss | done-verified | yes | sm_90 ok | sm_100 ok |
-| 109 | GRPO Surrogate Loss | Medium | grpo-surrogate-loss | pending | | sm_90 ok | sm_100 ok |
+| 109 | GRPO Surrogate Loss | Medium | grpo-surrogate-loss | done-verified | yes | sm_90 ok | sm_100 ok |
 | 110 | Parallel Reverse Scan (GAE) | Medium | gae-reverse-scan | done-verified | PASS (14 cases), 0.035 ms | sm_90 ok | sm_100 ok |
 | 111 | Softmax Attention Backward | Medium | softmax-attention-backward | done-verified | PASS (9 cases), 9.68 ms | sm_90 ok | sm_100 ok |
 | 112 | Attention with Sinks | Medium | attention-with-sinks | done-verified | PASS (10 cases), 3.40 ms | sm_90 ok | sm_100 ok |
