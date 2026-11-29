@@ -85,3 +85,13 @@ Toolchain: nvcc 13.0, `-O3 -arch=sm_121 -Xptxas -O3`, GB10.
 - int32 overflow is a real correctness edge on 100M-element sums — the
   upstream generator keeps values in [1,11] precisely so the answer fits;
   worth checking whenever a challenge sums many ints.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Before**: scalar grid-stride int sum over [S..E] + warp-shuffle reduce + atomicAdd.
+- **After**: int4 path when `len % 4 == 0` and `[S..E]` starts 16B-aligned; scalar fallback.
+- **Bench** (32M ints, 128 MB, 50 iters): scalar **0.567 ms** (237 GB/s) vs int4 **0.570 ms**
+  (235 GB/s) — tie at DRAM peak; int4 does 4x fewer load instructions at equal throughput,
+  kept per the vectorized-I/O mandate.
+- **Checklist**: vectorized I/O ✓ (int4, alignment-gated); warp shuffles ✓ (pre-existing);
+  coalescing ✓; tensor cores n/a; smem n/a.

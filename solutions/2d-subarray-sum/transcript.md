@@ -14,3 +14,19 @@ PASS
 Cases: 3×3 sub-block, full 2×2, single element (1×2 array, cols [1..1]),
 and the 10000² perf shape. Verified on GB10 (sm_121), nvcc 13.0; sm_90 and
 sm_100 compile-verified.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Before**: warp-per-row scalar col-stride sum.
+- **After**: int4 row-slice path when `span % 4 == 0` AND `M % 4 == 0` (every row segment
+  16B-aligned) AND first segment aligned; scalar fallback otherwise.
+- **Development bug (caught before commit)**: the first version cast the row base with
+  `input` already typed as `int4*` — `(input + row*M)` advanced `row*M*16` bytes instead of
+  `row*M*4`, an OOB read 4x past the row. Caught by compute-sanitizer memcheck on the 3D
+  sibling (which crashed in harness), fixed by re-deriving the int base
+  (`(const int*)input + row*M`) before the int4 cast. The 2D harness happened to pass
+  because its int4-path cases stayed inside the allocation — a lesson in not trusting
+  PASS without an address-level check on pointer-cast kernels.
+- **Bench**: same verdict class as 1d (DRAM-bound; instruction-count win at equal
+  throughput). int4 kept per mandate.
+- **Checklist**: vectorized I/O ✓ (int4, M%4 + alignment gated); warp shuffles ✓; coalescing ✓.
