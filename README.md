@@ -66,7 +66,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 42 | 2D Max Pooling | Medium | 2d-max-pooling | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 43 | Count Array Element | Medium | count-array-element | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 44 | Count 2D Array Element | Medium | count-2d-array-element | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 45 | Count 3D Array Element | Medium | count-3d-array-element | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 45 | Count 3D Array Element | Medium | count-3d-array-element | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 46 | BFS Shortest Path | Hard | bfs-shortest-path | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 47 | Subarray Sum | Medium | subarray-sum | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 48 | 2D Subarray Sum | Medium | 2d-subarray-sum | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
