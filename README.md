@@ -25,7 +25,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 5 | Softmax | Medium | softmax | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 6 | Softmax Attention | Medium | softmax-attention | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 7 | Color Inversion | Easy | color-inversion | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 8 | Matrix Addition | Easy | matrix-addition | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 8 | Matrix Addition | Easy | matrix-addition | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 9 | 1D Convolution | Easy | 1d-convolution | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 10 | 2D Convolution | Medium | 2d-convolution | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 11 | 3D Convolution | Medium | 3d-convolution | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
