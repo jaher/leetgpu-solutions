@@ -81,7 +81,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 61 | Rotary Positional Embedding | Medium | rope-embedding | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 62 | Value Clipping | Easy | value-clipping | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 63 | Interleave Arrays | Easy | interleave | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 64 | Weight Dequantization | Medium | weight-dequantization | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 64 | Weight Dequantization | Medium | weight-dequantization | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 65 | Gaussian Error Gated Linear Unit (GEGLU) | Easy | geglu | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 66 | RGB to Grayscale | Easy | rgb-to-grayscale | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 67 | MoE Top-K Gating | Medium | moe-topk-gating | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
