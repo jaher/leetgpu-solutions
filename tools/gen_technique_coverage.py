@@ -333,6 +333,12 @@ fam(['batched-matrix-multiplication'],
 fam(['histogramming'],
     dict(REDUCTION, **{'G01': 'OPT: data-dependent smem bins (4 atomics regardless); reads '
                              'already DRAM-class'}))
+fam(['fused-adamw'],
+    dict(STREAM_EW, **{
+        'G01': 'Y: float4 main path (N%4==0), scalar twin documented',
+        'G19': 'Y: 2.06ms at N=16.7M, 448 MB at 217 GB/s (~94% DRAM peak)',
+        'G18': 'NA: no accumulators; pure streaming update',
+    }))
 fam(['2d-fft'],
     dict(STREAM_EW, **{
         'G01': 'NA: float2 (complex) is the natural unit; wider vectors add nothing',
@@ -423,7 +429,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 92 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 93 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
