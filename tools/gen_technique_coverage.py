@@ -402,6 +402,16 @@ fam(['sparse-matrix-dense-matmul'],
         'G67': 'OPT: sparsity exploitation built twice (block-rank-1 7.09ms, warp-ballot 39ms) '
                'and rejected — at 33% density the dense pipeline wins; format-building eats the gain',
     }))
+fam(['fp4-matmul'],
+    dict(STREAM_EW, **{
+        'G01': 'Y: packed fp4 (2 vals/byte) + e4m3 scale bytes stream once; 7.84 TFLOPS',
+        'G11': 'Y: 64x64 regblock; dual smem LUTs (16 fp4 + 256 e4m3); BK=16 = scale block',
+        'G13': 'Y: [BK][X+1] smem pad',
+        'G18': 'Y: 4x4 register micro-tile fp32 accumulators',
+        'G19': 'Y: 29.60ms at 2048x18432x3072 (7.84 TFLOPS — best GEMM figure; fp4 halves staging bytes/FLOP)',
+        'G36': 'OPT: mma.sync m16n8k64 fp4 on sm_121 — next step, deferred (scalar pipeline first)',
+        'G63': 'Y: dual-LUT decode folded into staging; nibble unpack produces two tile entries per byte',
+    }))
 fam(['fp8-block-scaled-gemm'],
     dict(STREAM_EW, **{
         'G01': 'NA: fp8 byte loads coalesce as 16-byte runs; wider vectors need mma paths',
@@ -795,7 +805,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 134 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 135 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
