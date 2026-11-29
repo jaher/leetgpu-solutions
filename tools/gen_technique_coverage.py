@@ -333,6 +333,17 @@ fam(['batched-matrix-multiplication'],
 fam(['histogramming'],
     dict(REDUCTION, **{'G01': 'OPT: data-dependent smem bins (4 atomics regardless); reads '
                              'already DRAM-class'}))
+fam(['hamming-top-k'],
+    dict(REDUCTION, **{
+        'G01': 'OPT: rows are 8-word/32B; access already fully coalesced, f4 path has no '
+               'headroom (141 GB/s effective vs ~230 DRAM peak, gap is table traffic)',
+        'G11': 'Y: 257-bin smem histogram (hist) + per-warp bin-count table (place)',
+        'G13': 'Y: warp-match smem table zeroed to avoid dead-warp garbage rows',
+        'G14': 'NA: three dependent passes, nothing to overlap within a pass',
+        'G19': 'Y: 2.14ms at N=4M k=128, 141 GB/s effective',
+        'G30': 'Y: __match_any_sync groups lanes by distance for the tie offset',
+        'G31': 'Y: __match_any_sync + leader-writes-smem + lanemask_lt popcount rank',
+    }))
 fam(['reduction'],
     dict(REDUCTION, **{'G01': 'OPT: two-per-thread tree already at DRAM peak (249 GB/s); no '
                              'headroom for wider loads'}))
@@ -379,7 +390,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 87 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 88 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
