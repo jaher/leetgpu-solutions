@@ -1,0 +1,66 @@
+# FP8 block-scaled GEMM — transcript
+
+## Goal
+y (fp16) = (dec(x_q)·xs) × (dec(w_q)·ws)ᵀ with E4M3 operands and per-128-element fp32
+block scales. Perf shape M=2048, N=4096, K=4096 (34.4 GFLOP in fp32 accumulate;
+16.8 MB of fp8 input). fp32 accumulation mandated (no TF32/fp16 operands).
+
+## Design (shipped)
+The regblock SGEMM with E4M3 decode folded into staging:
+
+- **256-entry decode LUT** built once per process by a tiny kernel (`__device__ float
+  e4m3_lut[256]`), mirrored into smem per block (1 KB).
+- **BK=16 never straddles a 128-element scale block**, so each (row, k-tile) pair has
+  exactly one scale — hoisted per-tile into smem (`s_xs[FBM]`, `s_ws[FBN]`, one global
+  read per row per tile instead of per element).
+- Staging sweeps **consecutive k along each row** (`m = idx / FBK, k = idx % FBK`) so
+  the byte loads coalesce into 16-byte runs, then writes the transposed smem tile.
+- Epilogue: fp32 accumulator → `__float2half`.
+
+## Development (failures and fixes)
+- **fp16 overflow in the spec's random data.** The first spec filled x_q/w_q with
+  uniform random bytes: E4M3 values reach 448, scales up to 4 → per-element products
+  ~3.7e6 and K-sums to 3e8 — **beyond fp16's 65504 max**, so the GPU wrote inf while
+  the double reference showed the "correct" 332682. A staged debug (LUT standalone ✓,
+  direct kernel vs CPU ✓, accumulator dump = exactly the CPU value) isolated it: the
+  kernel was right, the TEST DATA was unrepresentative — the platform must draw
+  payloads whose block-scaled products stay in fp16 range. Fixed the spec to encode
+  N(0,1) values into E4M3 (realistic quantized-activation distribution).
+- **Staging efficiency (three measured steps):** global-LUT + per-element scale reads:
+  29.5 ms (1.17 TFLOPS) → smem LUT + hoisted per-row scales: 17.7 ms (1.95) →
+  coalesced byte loads along rows: **10.70 ms (3.21 TFLOPS)** — 2.75x cumulative.
+- Includes fixes (stdint/uint8_t in header, half ternary in spec) — mechanical.
+
+## Verification
+- `./harness/test.sh fp8-block-scaled-gemm` → **PASS**: statement example (hand-checked
+  [256, −128; 128, −64] with scales 1), N(0,1)-encoded random with varied scales,
+  odd M/N tile edges, 1×1, perf shape — double-precision block-accumulating reference,
+  tolerance 0.05 + 2e-3·|ref| (fp16 output granularity).
+- Multi-arch: compiles sm_90a/sm_100a/sm_121 (fp32 regblock; tensor cores with fp8
+  operands would need mma.sync m16n8k32 with e4m3 on sm_89+ — CUDA 13 compiles it on
+  sm_121, but the challenge's fp32-accumulate mandate and the regblock's margin made
+  the CUDA-core path the shippable baseline; noted as future work).
+
+## Benchmarks (GB10, 2026-11-29, M=2048 N=4096 K=4096, best of 5)
+- global LUT + per-element scales: 29.48 ms (1.17 TFLOPS)
+- + smem LUT + hoisted scales: 17.67 ms (1.95)
+- + coalesced byte staging (shipped): **10.70 ms** — **3.21 TFLOPS**, 2.75x cumulative
+  over the first correct cut.
+- **Checklist**: regblock fp32 GEMM ✓; smem LUT ✓; per-row scale hoisting ✓; coalesced
+  byte loads ✓; tensor-core fp8 MMA — evaluated: CUDA 13 exposes mma.sync e4m3 on
+  sm_121 and would be the next big step, deferred as an arch specialization; smem
+  swizzle — the decode LUT occupies 1 KB and the tiles are already padded, bank
+  conflicts on the transposed write remain a minor cost.
+
+## Teaching pass
+- Block-scaled quantized GEMM = a decode pass fused into the GEMM's staging. The three
+  levers, in the order they paid: move the LUT to smem, hoist the per-row scale (its
+  index is constant across a k-tile — BK must divide the scale-block size), coalesce
+  the byte loads along the operand rows. Together: 2.75x.
+- BK dividing the scale block (16 | 128) is what makes per-tile scale hoisting legal —
+  a BK that straddled a 128 boundary would need two scales per tile and a split
+  accumulator.
+- When a low-precision output format (fp16) bounds representable results, THE TEST DATA
+  must respect that bound: uniform random fp8 payloads produce ~1e6 sums that no fp16
+  can hold — the GPU was right, the distribution was wrong. Realistic payloads
+  (N(0,1)-encoded) are what the platform necessarily uses.

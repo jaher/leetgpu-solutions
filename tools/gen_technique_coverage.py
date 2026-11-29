@@ -349,6 +349,16 @@ fam(['adder-transformer'],
         'G19': 'Y: 5.62ms at batch=100k (42-position decode per element, 44 MB logits out)',
         'G61': 'NA: softmax over <=42 positions per step, numerically safe by max-subtraction',
     }))
+fam(['fp8-block-scaled-gemm'],
+    dict(STREAM_EW, **{
+        'G01': 'NA: fp8 byte loads coalesce as 16-byte runs; wider vectors need mma paths',
+        'G11': 'Y: regblock tiles + 1KB smem LUT + hoisted per-row scale vectors',
+        'G13': 'Y: [BK][X+1] smem pad',
+        'G18': 'Y: 4x4 register micro-tile fp32 accumulators (mandated)',
+        'G19': 'Y: 10.70ms at 2048x4096x4096 (3.21 TFLOPS, 2.75x over first correct cut)',
+        'G36': 'OPT: fp8 mma.sync m16n8k32 available on sm_121 — next step, deferred',
+        'G63': 'Y: fp8 decode via smem LUT fused into GEMM staging; fp16 output',
+    }))
 fam(['moe-expert-weight-gradient'],
     dict(STREAM_EW, **{
         'G01': 'OPT: token-major staging strides by K/N; f4 blocked by layout',
@@ -504,7 +514,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 102 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 103 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
