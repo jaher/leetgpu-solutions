@@ -237,6 +237,15 @@ fam(['softmax-attention', 'attn-w-linear-bias'], FLASH)
 # CUDA-core online-softmax fold; reverted everywhere. Recorded per attention family.
 
 
+fam(['fused-linear-cross-entropy'],
+    dict(STREAM_EW, **{
+        'G01': 'NA: regblock staging is scalar fp32 (mandate); output is a scalar loss',
+        'G11': 'Y: regblock smem tiles + 16-way (m,L,ztarget) smem merge',
+        'G13': 'Y: [BK][X+1] smem pad',
+        'G18': 'Y: 4x4 register accumulators + per-thread 4-row online (m,L) state',
+        'G19': 'Y: 107ms at N=4096 D=1024 V=32768 (2.57 TFLOPS; 512MB logits never materialized)',
+        'G61': 'Y: online logsumexp folded into the GEMM epilogue (cut-cross-entropy pattern)',
+    }))
 fam(['multi-head-attention'],
     dict(ATTN, **{
         'G01': 'Y: float4 flash path (dk%4==0) with scalar twin and wide-head fallback',
@@ -532,7 +541,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 105 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 106 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
