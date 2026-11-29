@@ -77,7 +77,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 57 | FP16 Batched Matrix Multiplication | Medium | fp16-batched-matmul | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 58 | FP16 Dot Product | Medium | fp16-dot-product | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 59 | Sliding Window Self-Attention | Hard | sliding-window-attn | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
-| 60 | Top-p Sampling | Medium | top-p-sampling | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 60 | Top-p Sampling | Medium | top-p-sampling | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 61 | Rotary Positional Embedding | Medium | rope-embedding | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 62 | Value Clipping | Easy | value-clipping | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 63 | Interleave Arrays | Easy | interleave | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
