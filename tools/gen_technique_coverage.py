@@ -438,6 +438,14 @@ fam(['fused-gate-up-silu'],
         'G19': 'Y: 107.20ms at 4096x4096x11008 (6.89 TFLOPS — best regblock figure)',
         'G63': 'Y: SiLU-mul fused epilogue; fp32 accumulation mandated and verified',
     }))
+fam(['softcapped-sliding-window-attention'],
+    dict(STREAM_EW, **{
+        'G01': 'Y: union-window staging per 8-row block × GQA group — K/V read once per group',
+        'G02': 'Y: block per (8 rows, head) solo + (8 rows, KV-head) × G warps shared',
+        'G11': 'Y: per-warp smem score slots; >48KB dynamic smem opt-in per instantiation',
+        'G48': 'Y: window slice lo=max(t0,i-w+1), hi=min(t0+tn-1,i); tanh cap after scale',
+        'G55': 'Y: online softmax (m,L,acc) per warp across the union tile walk',
+    }))
 fam(['paged-chunked-prefill-attention'],
     dict(STREAM_EW, **{
         'G01': 'Y: GQA-shared staging (block per token/KV-head, G warps) — K/V traffic /G',
@@ -854,7 +862,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 141 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 142 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
