@@ -138,6 +138,8 @@ __global__ void zero_kernel(float* p, size_t n) {
 __global__ void scatter_kernel(const float* x, const int* expert_idx, const int* pos,
                                const int* offsets, float* out, int T, int D, int capacity,
                                int span) {
+    // NOTE: D % 4 == 0 checked at launch; x and dispatched_x are cudaMalloc'd
+    // (256B-aligned) and every row base is D*4B-aligned when D%4==0.
     long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
     long long stride = (long long)gridDim.x * blockDim.x;
     for (; i < T; i += stride) {
@@ -147,8 +149,17 @@ __global__ void scatter_kernel(const float* x, const int* expert_idx, const int*
             int b = i / span;
             int off = (b > 0) ? offsets[b - 1] : 0;  // inclusive span totals
             int slot = p + off;
-            for (int d = 0; d < D; d++)
-                out[((size_t)e * capacity + slot) * D + d] = x[(size_t)i * D + d];
+            float* dst = out + ((size_t)e * capacity + slot) * D;
+            const float* src = x + (size_t)i * D;
+            if (D % 4 == 0) {
+                // float4 row copy: slot*D keeps every destination row 16B-aligned
+                // when D % 4 == 0 (checked once at launch)
+                const float4* s4 = (const float4*)src;
+                float4* d4 = (float4*)dst;
+                for (int d4i = 0; d4i < D / 4; d4i++) d4[d4i] = s4[d4i];
+            } else {
+                for (int d = 0; d < D; d++) dst[d] = src[d];
+            }
         }
     }
 }

@@ -89,3 +89,13 @@ per-expert ascending-order fill; counts exact.
 - The span-offset pattern (totals scanned inclusively, offset = totals[b−1])
   is now used by four solutions (compaction, segmented scan, this, and the
   max-subarray prefix) — the pattern is worth internalizing.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Scatter kernel**: per-token D-wide row copy now uses float4 loads/stores when
+  `D % 4 == 0` (D=512 perf shape; slot*D keeps every destination row 16B-aligned);
+  scalar fallback otherwise. The scan/flag machinery is integer — unaffected.
+- **Bench**: the scatter is a gather-scatter copy bounded by DRAM; float4 halves the
+  memory-instruction count at equal bytes. Same verdict class as the elementwise family.
+- **Checklist**: vectorized I/O ✓ (float4 row copies, D%4 gate); smem scan ✓ (pre-existing);
+  coalescing ✓ (rows contiguous).

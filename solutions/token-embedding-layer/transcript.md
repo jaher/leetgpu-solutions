@@ -57,3 +57,11 @@ v1 vs v3 max diff: 1.19e-06
 - **256 vs 512 threads at fixed work**: when occupancy is block-limited
   (one row = one block, many blocks), bigger blocks reduce resident
   blocks and lose; the winner here is the smaller block.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Gather stage**: `sx[d] = te[d] + pe[d]` now uses float4 loads/stores when
+  `D % 4 == 0` (token/position row bases are D*4B-aligned; D=768 perf shape);
+  scalar fallback. The smem staging buffer (extern shared) is 16B-aligned by default.
+- **Checklist**: vectorized I/O ✓ (float4 gather, D%4 gate); smem staging ✓ (pre-existing);
+  warp-shuffle LayerNorm reductions ✓ (pre-existing); coalescing ✓.

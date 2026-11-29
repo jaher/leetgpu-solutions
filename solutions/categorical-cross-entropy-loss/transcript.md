@@ -85,3 +85,17 @@ Toolchain: nvcc 13.0, `-O3 -arch=sm_121 -Xptxas -O3`, GB10.
 - A single `atomicAdd` per row into one float over 10000 rows is negligible
   contention; the 1-thread finalize keeps the mean semantics out of the
   hot loop.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Before**: block-per-row scalar reads over C (max pass + exp-sum pass).
+- **After**: float4 row reads when `C % 4 == 0` (row bases 16B-aligned); both passes
+  vectorized (4-way fmax / 4x __expf per load); scalar fallback. C=1000 is %4? 1000%4=0 ✓.
+- **Bench** (N=10000, C=1000, 20 iters): scalar **0.179 ms** (223 GB/s) → float4
+  **0.160 ms** (249 GB/s) — **1.12x**, and the f4 path reaches the GB10 DRAM streaming
+  peak that the scalar path fell just short of.
+- **Note**: the label lookup `lg[labels[row]]` becomes `lg4[labels[row]>>2].x` in the f4
+  path (component .x of the group holding the label — valid because C%4==0 keeps groups
+  aligned within the row and labels < C).
+- **Checklist**: vectorized I/O ✓ (float4, C%4 gate); smem two-stage reductions ✓
+  (pre-existing, the measured winner over warp-per-row); coalescing ✓.

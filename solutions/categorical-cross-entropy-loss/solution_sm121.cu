@@ -18,10 +18,20 @@ __global__ void cce_rows_kernel(const float* logits, const int* labels, float* l
     if (row >= N) return;
 
     const float* lg = logits + (size_t)row * C;
+    const bool f4 = ((C & 3) == 0);   // row bases 16B-aligned when C%4==0
 
-    // row max (two-stage: per-thread partial, then thread-0 fold)
+    // row max (two-stage: per-thread partial, then thread-0 fold); float4 path
     float mx = -INFINITY;
-    for (int i = tid; i < C; i += blockDim.x) mx = fmaxf(mx, lg[i]);
+    if (f4) {
+        int c4 = C >> 2;
+        const float4* lg4 = (const float4*)lg;
+        for (int i = tid; i < c4; i += blockDim.x) {
+            float4 v = lg4[i];
+            mx = fmaxf(mx, fmaxf(fmaxf(v.x, v.y), fmaxf(v.z, v.w)));
+        }
+    } else {
+        for (int i = tid; i < C; i += blockDim.x) mx = fmaxf(mx, lg[i]);
+    }
     red[tid] = mx;
     __syncthreads();
     if (tid == 0) {
@@ -31,9 +41,18 @@ __global__ void cce_rows_kernel(const float* logits, const int* labels, float* l
     }
     __syncthreads();
 
-    // sum of exp shifted
+    // sum of exp shifted (float4 path when C%4==0)
     float s = 0.0f;
-    for (int i = tid; i < C; i += blockDim.x) s += __expf(lg[i] - smx);
+    if (f4) {
+        int c4 = C >> 2;
+        const float4* lg4 = (const float4*)lg;
+        for (int i = tid; i < c4; i += blockDim.x) {
+            float4 v = lg4[i];
+            s += __expf(v.x - smx) + __expf(v.y - smx) + __expf(v.z - smx) + __expf(v.w - smx);
+        }
+    } else {
+        for (int i = tid; i < C; i += blockDim.x) s += __expf(lg[i] - smx);
+    }
     red[tid] = s;
     __syncthreads();
     if (tid == 0) {
