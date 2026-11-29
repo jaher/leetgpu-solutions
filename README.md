@@ -44,7 +44,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 24 | Rainbow Table | Easy | rainbow-table | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 25 | Categorical Cross Entropy Loss | Medium | categorical-cross-entropy-loss | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 26 | Multi-Head Cross-Attention | Hard | multi-head-cross-attention | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
-| 27 | Mean Squared Error | Medium | mean-squared-error | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 27 | Mean Squared Error | Medium | mean-squared-error | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 28 | Gaussian Blur | Medium | gaussian-blur | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 29 | Top K Selection | Medium | top-k-selection | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 30 | Batched Matrix Multiplication | Medium | batched-matrix-multiplication | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
