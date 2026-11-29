@@ -46,3 +46,7 @@ eager chain (mean/var/normalize/affine as separate kernels) is 6×.
 - E[x²] − mean² gives the biased var from the same load pass.
 - The library F.layer_norm is exactly as fast as the custom kernel —
   this op is fully solved at the memory-system level.
+
+## Per-exercise suite
+
+`tests/run_exercise.sh layer-normalization` verifies this exercise across CUDA + all three phase-2 languages in one command (see TASK.md).

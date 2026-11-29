@@ -46,6 +46,18 @@ Do not trust the summary list above for details; the live spec is authoritative.
   single script taking the slug).
 - `README.md` (repo root) — progress table: problem, difficulty, status
   (pending / done-verified), verified-on-GB10. Keep it updated as you go.
+- `tests/run_exercise.sh <slug>` — per-exercise end-to-end verification
+  (added Nov 29, 2026, user directive "they should be part of a test suite
+  per exercise"): ONE command proves an exercise in every language it is
+  implemented in. Runs the CUDA bar (harness/test.sh, the source of truth)
+  plus harness/test_phase2.py for each phase-2 language with a solution
+  file; prints `PASS <slug> (cuda:PASS triton:PASS pytorch:PASS mojo:PASS)`
+  or `PASS <slug> (cuda-only)`. Requires the phase-2 venv (torch) for
+  phase-2 exercises — pick it with P2ENV=<python> or run INSIDE the
+  container (/tmp/p2env/bin/python); the runner fails loudly when torch
+  is missing rather than silently passing.
+- `tests/run_all_exercises.sh [slug...]` — the same check across every
+  solved exercise, one line each + a summary; nonzero exit on any failure.
 
 ## Rules
 

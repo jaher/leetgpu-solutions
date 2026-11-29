@@ -45,3 +45,7 @@ sizes — cuBLAS's bmm shapes less well at 256³ × 32 on sm_121.
   precision-flag changes only).
 - ieee dot at 11.9 TFLOPS is ~2× the phase-1 CUDA regblock (6.3) —
   Triton's ieee lowering is stronger than the hand regblock here.
+
+## Per-exercise suite
+
+`tests/run_exercise.sh batched-matrix-multiplication` verifies this exercise across CUDA + all three phase-2 languages in one command (see TASK.md).

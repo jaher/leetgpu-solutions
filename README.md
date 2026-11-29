@@ -13,6 +13,10 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
   (`mojo.py` + `<slug_underscored>.mojo`), verified on the GB10 via
   `python3 harness/test_phase2.py {triton,pytorch,mojo} <slug>` with
   per-language transcripts and the three status columns at right.
+- Per-exercise test suite (run inside the container where /tmp/p2env
+  lives): `tests/run_exercise.sh <slug>` verifies an exercise in every
+  implemented language in one command; `tests/run_all_exercises.sh`
+  does that for every solved exercise.
 
 ## Progress
 
