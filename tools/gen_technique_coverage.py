@@ -237,6 +237,16 @@ fam(['softmax-attention', 'attn-w-linear-bias'], FLASH)
 # CUDA-core online-softmax fold; reverted everywhere. Recorded per attention family.
 
 
+fam(['fused-mamba2-ssd-scan'],
+    dict(STREAM_EW, **{
+        'G01': 'NA: state is a 32KB smem slab streamed elementwise',
+        'G11': 'Y: 32KB smem-resident S; block-per-(b,h) chain',
+        'G14': 'NA: the recurrence chain is serial by definition (chunked-SSD evaluated, '
+               'adds ~2x FLOPs at 64-way (b,h) parallelism — deferred with reasoning)',
+        'G19': 'Y: 29.2ms at batch=2 seq=4096 H=32 P=64 N=128 (1.75x over 3-pass cut)',
+        'G30': 'Y: 4-lane subwarp readout reduce',
+        'G32': 'Y: fused softplus/silu (__expf)',
+    }))
 fam(['non-max-suppression'],
     dict(STREAM_EW, **{
         'G01': 'NA: 4-float box reads from L2-resident global; no width lever',
@@ -557,7 +567,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 108 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 109 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
