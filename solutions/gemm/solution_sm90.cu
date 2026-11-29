@@ -77,7 +77,8 @@ gemm_mma_kernel(const half* __restrict__ A, const half* __restrict__ B, half* __
 
     for (int k0 = 0; k0 < K; k0 += BK) {
         int nxt = stage ^ 1;
-        if (k0 + BK < K) {
+        bool prefetched = (k0 + BK < K);
+        if (prefetched) {
             int go = k0 + BK;
             for (int idx = tid * 8; idx < BM * BK; idx += 256 * 8) {
                 int r = idx / BK, c = idx % BK;
@@ -91,6 +92,13 @@ gemm_mma_kernel(const half* __restrict__ A, const half* __restrict__ B, half* __
             }
             asm volatile("cp.async.commit_group;\n");
         }
+        // stage `stage` was loaded earlier; the only group allowed in flight is the
+        // one just issued for `nxt` (consumed next iteration). On the last iteration
+        // nothing was issued -> drain all. MUST precede the fragment loads below.
+        if (prefetched)
+            asm volatile("cp.async.wait_group 1;\n");
+        else
+            asm volatile("cp.async.wait_group 0;\n");
         __syncthreads();
 
         // 4x8 mma tiles: 16-row x 8-col each covering 64x64
@@ -126,7 +134,6 @@ gemm_mma_kernel(const half* __restrict__ A, const half* __restrict__ B, half* __
                     : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
             }
         }
-        asm volatile("cp.async.wait_group 1;\n");  // keep 1 group in flight
         stage = nxt;
         __syncthreads();
     }

@@ -179,3 +179,17 @@ sm_100 (B200) compile-only: `nvcc -O2 -arch=sm_100 -c solution.cu` — OK.
   both gemm and fp16-batched-matmul; standalone maxerr 0.0039 (fp16 rounding level) at
   the 32x256x256x256 perf shape.
 - Perf unchanged: 2.69x over unpipelined WMMA (1.656 -> 0.616 ms at 2048^3).
+
+## Ring-wait fixes on the per-arch variants (2026-11-29)
+
+- **sm90 file**: had the same wait-after-compute race as the sm121 WMMA kernel (last ring
+  iteration reads a stage still in flight). Fixed identically: prefetch -> wait_group 1/0
+  -> syncthreads -> fragment loads. Compile-verified sm_90.
+- **sm100 file**: the bulk-copy loop drained ALL groups after the compute (wait_group 0 in
+  the same iteration as the prefetch issue) — correct but serializing: the prefetch never
+  overlapped the MMA. Restructured to prefetch -> wait_group 1/0 -> compute so the
+  prefetch overlaps. Also noted: the kernel issues mbarrier expect_tx for tracking but
+  consumes via bulk wait_groups — the mbarrier is redundant protocol here; kept as-is
+  since the bulk-group wait is the correctness-relevant one. Compile-verified sm_100.
+- Runtime verification of the sm90/sm100 files remains pending hardware access (GB10 is
+  the runtime box); the ring protocol is shared with the runtime-verified sm121 fix.

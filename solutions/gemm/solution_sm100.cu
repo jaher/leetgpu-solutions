@@ -87,7 +87,16 @@ gemm_mma100_kernel(const half* __restrict__ A, const half* __restrict__ B, half*
 
     for (int k0 = 0; k0 < K; k0 += BK) {
         int s = (k0 / BK) % STAGES;
-        if (k0 + BK < K) load_stage((s + 1) % STAGES, k0 + BK);
+        bool prefetched = (k0 + BK < K);
+        if (prefetched) load_stage((s + 1) % STAGES, k0 + BK);
+        // wait for stage s's loads (issued earlier) while leaving the just-issued
+        // prefetch in flight; on the last iteration drain everything. Must precede
+        // the fragment loads.
+        if (prefetched)
+            asm volatile("cp.async.bulk.commit_group;\ncp.async.bulk.wait_group 1;\n" ::: "memory");
+        else
+            asm volatile("cp.async.bulk.commit_group;\ncp.async.bulk.wait_group 0;\n" ::: "memory");
+        __syncthreads();
 
         #pragma unroll
         for (int mi = 0; mi < 4; mi++) {
@@ -118,9 +127,6 @@ gemm_mma100_kernel(const half* __restrict__ A, const half* __restrict__ B, half*
                     : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
             }
         }
-        __syncthreads();
-        // wait for the prefetch of stage s+1 to complete before wrapping
-        asm volatile("cp.async.bulk.commit_group;\ncp.async.bulk.wait_group 0;\n" ::: "memory");
         __syncthreads();
     }
 
