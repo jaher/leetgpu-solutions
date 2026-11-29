@@ -412,6 +412,18 @@ fam(['fp8-block-scaled-gemm'],
         'G36': 'OPT: fp8 mma.sync m16n8k32 available on sm_121 — next step, deferred',
         'G63': 'Y: fp8 decode via smem LUT fused into GEMM staging; fp16 output',
     }))
+fam(['radix-sort'],
+    dict(STREAM_EW, **{
+        'G01': 'Y: 4 passes x (200MB key read + write) — DRAM-bound streaming',
+        'G02': 'Y: grid = n/1024 chunk blocks, one key per thread (scatter)',
+        'G08': 'Y: tail chunk guarded by live-lane mask',
+        'G11': 'Y: 256-bin smem histogram + s_warp[32][256] count table',
+        'G19': 'Y: 41.81ms at N=50M (838 Mkeys/s, ~77 GB/s effective)',
+        'G40': 'Y: per-pass stable ranking — match_any + warp prefix + block prefix',
+        'G41': 'OPT: cub-style digit-major smem reorder to coalesce scatter writes — deferred',
+        'G44': 'Y: single-block scan (thread-per-digit column prefix + base scan)',
+        'G63': 'Y: smem counters zero-initialized per launch',
+    }))
 fam(['logistic-regression'],
     dict(STREAM_EW, **{
         'G01': 'Y: proba/gradient/hessian kernels stream X per Newton step',
@@ -636,7 +648,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 116 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 117 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')

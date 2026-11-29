@@ -48,7 +48,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 33 | Ordinary Least Squares | Medium | ordinary-least-squares | done-verified | yes | sm_90 ok | sm_100 ok |
 | 34 | Logistic Regression | Medium | logistic-regression | done-verified | yes | sm_90 ok | sm_100 ok |
 | 35 | Monte Carlo Integration | Medium | monte-carlo-integration | done-verified | yes | sm_90 ok | sm_100 ok |
-| 36 | Radix Sort | Hard | radix-sort | pending | | sm_90 ok | sm_100 ok |
+| 36 | Radix Sort | Hard | radix-sort | done-verified | yes | sm_90 ok | sm_100 ok |
 | 37 | Matrix Power | Medium | matrix-power | done-verified | yes | sm_90 ok | sm_100 ok |
 | 38 | Nearest Neighbor | Medium | nearest-neighbor | done-verified | yes | sm_90 ok | sm_100 ok |
 | 39 | Fast Fourier Transform | Hard | fast-fourier-transform | pending | | sm_90 ok | sm_100 ok |
