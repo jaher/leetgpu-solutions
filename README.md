@@ -111,7 +111,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 96 | INT8 KV-Cache Attention | Medium | int8-kv-cache-attention | done-verified | PASS (11 cases), 0.39 ms | sm_90 ok | sm_100 ok |
 | 97 | (upstream 97 — none) | | | | | sm_90 ok | sm_100 ok |
 | 98 | Beam Search Step | Medium | beam-search-step | done-verified | yes | sm_90 ok | sm_100 ok |
-| 99 | Grouped GEMM | Medium | grouped-gemm | pending | | sm_90 ok | sm_100 ok |
+| 99 | Grouped GEMM | Medium | grouped-gemm | done-verified | PASS (10 cases), 6437 GFLOPS | sm_90 ok | sm_100 ok |
 | 101 | N-body Gravitational Force | Medium | n-body-force | pending | | sm_90 ok | sm_100 ok |
 | 102 | Variable-Length Causal Attention | Medium | varlen-causal-attention | pending | | sm_90 ok | sm_100 ok |
 | 103 | Hadamard Transform | Medium | hadamard-transform | pending | | sm_90 ok | sm_100 ok |
