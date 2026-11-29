@@ -23,6 +23,10 @@ fail=0
 for slug in "${slugs[@]}"; do
     spec="harness/specs/$slug.cu"
     sol="solutions/$slug/solution.cu"
+    # one-file-per-arch layout: GB10 runtime file is solution_sm121.cu
+    if [[ -f "solutions/$slug/solution_sm121.cu" ]]; then
+        sol="solutions/$slug/solution_sm121.cu"
+    fi
     if [[ ! -f "$spec" ]]; then echo "== $slug: no spec (skipping)"; continue; fi
     if [[ ! -f "$sol" ]]; then echo "== $slug: no solution yet"; fail=1; continue; fi
     echo "== $slug"
