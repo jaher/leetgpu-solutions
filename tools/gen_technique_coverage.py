@@ -412,6 +412,15 @@ fam(['fp8-block-scaled-gemm'],
         'G36': 'OPT: fp8 mma.sync m16n8k32 available on sm_121 — next step, deferred',
         'G63': 'Y: fp8 decode via smem LUT fused into GEMM staging; fp16 output',
     }))
+fam(['logistic-regression'],
+    dict(STREAM_EW, **{
+        'G01': 'Y: proba/gradient/hessian kernels stream X per Newton step',
+        'G02': 'Y: grid-stride proba, block-per-feature grad, block-per-pair Hessian',
+        'G19': 'Y: 1.61ms at perf shape (F=8,n=16, launch-bound); 15.36ms at F=128/n=4096',
+        'G55': 'Y: Newton-IRLS over the #33 fp64 right-looking Cholesky primitive',
+        'G63': 'Y: fp64 Newton math on fp32 inputs; device downcast (grid derived from F)',
+        'G71': 'Y: device-resident iteration loop, host-side norm readback, NaN/divergence guard',
+    }))
 fam(['ordinary-least-squares'],
     dict(STREAM_EW, **{
         'G01': 'Y: gram kernel streams X once per feature block',
@@ -627,7 +636,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 115 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 116 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
