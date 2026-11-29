@@ -36,7 +36,10 @@ extern "C" int run_spec() {
         float m = 1000.0f;
         std::vector<float> want(3);
         float z = 0.0f;
-        for (float v : in) { want[(&v - &in[0])] = std::exp(v - m); z += want[(&v - &in[0])]; }
+        for (size_t i = 0; i < in.size(); i++) {
+            want[i] = std::exp(in[i] - m);
+            z += want[i];
+        }
         for (auto& w : want) w /= z;
         float* dI = cuda_malloc_f(3);
         float* dO = cuda_malloc_f(3);

@@ -32,7 +32,8 @@ __device__ inline void online_mL(const float* __restrict__ x, int begin, int end
         float mo = __shfl_down_sync(0xffffffffu, m, off);
         float Lo = __shfl_down_sync(0xffffffffu, L, off);
         float mn = fmaxf(m, mo);
-        L = L * __expf(m - mn) + Lo * __expf(mo - mn);
+        L = (mn == -INFINITY) ? 0.0f
+              : L * __expf(m - mn) + Lo * __expf(mo - mn);
         m = mn;
     }
     // warp leaders through smem, first warp finishes
@@ -49,7 +50,8 @@ __device__ inline void online_mL(const float* __restrict__ x, int begin, int end
             float mo = __shfl_down_sync(0xffffffffu, m, off);
             float Lo = __shfl_down_sync(0xffffffffu, L, off);
             float mn = fmaxf(m, mo);
-            L = L * __expf(m - mn) + Lo * __expf(mo - mn);
+            L = (mn == -INFINITY) ? 0.0f
+                  : L * __expf(m - mn) + Lo * __expf(mo - mn);
             m = mn;
         }
         if (lane == 0) { *m_out = m; *L_out = L; }
@@ -78,7 +80,8 @@ __global__ void reduce_parts_kernel(const Part* __restrict__ parts, float* __res
         float mo = __shfl_down_sync(0xffffffffu, m, off);
         float Lo = __shfl_down_sync(0xffffffffu, L, off);
         float mn = fmaxf(m, mo);
-        L = L * __expf(m - mn) + Lo * __expf(mo - mn);
+        L = (mn == -INFINITY) ? 0.0f
+              : L * __expf(m - mn) + Lo * __expf(mo - mn);
         m = mn;
     }
     __shared__ float sm[32], sL[32];
@@ -95,7 +98,8 @@ __global__ void reduce_parts_kernel(const Part* __restrict__ parts, float* __res
             float mo = __shfl_down_sync(0xffffffffu, m, off);
             float Lo = __shfl_down_sync(0xffffffffu, L, off);
             float mn = fmaxf(m, mo);
-            L = L * __expf(m - mn) + Lo * __expf(mo - mn);
+            L = (mn == -INFINITY) ? 0.0f
+                  : L * __expf(m - mn) + Lo * __expf(mo - mn);
             m = mn;
         }
         if (lane == 0) { *m_out = m; *inv_L_out = 1.0f / L; }

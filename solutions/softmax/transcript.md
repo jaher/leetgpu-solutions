@@ -21,3 +21,18 @@
 - **Checklist updates**: online softmax ✓ (was NA — no softmax — now the core technique);
   warp shuffles ✓; block-per-chunk staging ✓; float4 in pass 2 not needed at 156 GB/s
   (SFU exp throughput binds next; ~1 elem/thread pass-2 is launch-bound at 500k).
+
+## NaN-in-shuffle bug (edge suite catch, 2026-11-29)
+
+- **Bug**: idle lanes (no elements) hold `m = -inf`; when the butterfly folds two -inf
+  maxima, `mn = fmaxf(-inf, -inf) = -inf` and the rescue term `__expf(m - mn) =
+  __expf(-inf - (-inf)) = __expf(NaN)` poisons L with NaN, which propagates through the
+  remaining shuffle rounds even into lanes holding valid data.
+- **Trigger**: N=1 (only lane 0 of warp 0 gets an element) — the harness's `single` case
+  masked it (its exp sum lands on exp(0)=1 regardless), but the test suite's edge cases
+  caught it.
+- **Fix**: NaN guard in every fold — `L = (mn == -INFINITY) ? 0.0f : L*exp(m-mn) + Lo*exp(mo-mn)`
+  (four fold sites: online_mL sequential + warp rounds, reduce_parts sequential + warp rounds).
+- Also fixed a latent `stack-use-after-scope` in `tests/edge_specs/softmax.cu` (pointer
+  arithmetic on a range-for loop-variable copy — found by building the edge suite with
+  AddressSanitizer; rewritten as an index loop).
