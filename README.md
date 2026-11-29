@@ -140,7 +140,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 127 | Fused AdamW | Medium | fused-adamw | done-verified | yes | sm_90 ok | sm_100 ok |
 | 128 | Split-KV Attention Reduction | Medium | split-kv-attention-reduction | done-verified | yes | sm_90 ok | sm_100 ok |
 | 129 | Fused Linear Cross Entropy | Hard | fused-linear-cross-entropy | done-verified | yes | sm_90 ok | sm_100 ok |
-| 130 | Fused MoE SwiGLU Layer | Hard | fused-moe-swiglu | pending | | sm_90 ok | sm_100 ok |
+| 130 | Fused MoE SwiGLU Layer | Hard | fused-moe-swiglu | done-verified | yes | sm_90 ok | sm_100 ok |
 | 131 | Fused LayerNorm Linear GELU | Medium | fused-layernorm-linear-gelu | done-verified | yes | sm_90 ok | sm_100 ok |
 | 132 | Speculative Tree Attention | Hard | speculative-tree-attention | pending | | sm_90 ok | sm_100 ok |
 | 133 | Multi-LoRA Batched Linear | Medium | multi-lora-batched-linear | done-verified | yes | sm_90 ok | sm_100 ok |
