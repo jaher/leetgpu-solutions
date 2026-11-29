@@ -10,6 +10,23 @@ technique application). Complements `GPU_TECHNIQUES.md` (general reference) and
 - **Y:note / OPT:note** — evaluated; OPT = measured no-win or negligible for this problem
 - **NA:reason** — technique does not apply to this problem (with the reason)
 
+## Per-architecture coverage (one file per arch)
+
+Every solution directory carries `solution_sm90.cu` (H100/H200), `solution_sm100.cu`
+(B200) and `solution_sm121.cu` (GB10, the runtime-verified file); `solution.cu` is a
+thin forwarder so the harness keeps compiling with `-arch=sm_121`. No `__CUDA_ARCH__`
+macros anywhere — architecture selection happens purely at build time by choosing the
+file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).
+
+**Toolchain constraint (verified 2026-11-29):** CUDA 13.0 ptxas removed the
+arch-specific targets `sm_90a` and `sm_100a`. `wgmma.mma_async` (Hopper) and
+`tcgen05.*` (Blackwell DC) are rejected with "not supported on .target sm_90/sm_100"
+for every -arch flag. `mma.sync` compiles on all three targets and is the supported
+tensor-core instruction; `cp.async` and `cp.async.bulk` + mbarrier compile on all
+three and are used in the sm90/sm100 variants. GEMM-family sm90/sm100 files carry the
+mma.sync + cp.async(/bulk) pipelines; wgmma/tcgen05 variants require a CUDA 12.x
+toolchain (per G36-G38) and are pending a toolchain that supports them.
+
 Every solution is evaluated against all 83 techniques. "OPT" and "NA" entries below
 are *decisions with reasons*, not gaps: the technique was considered and ruled out,
 or measured and rejected. Techniques that apply but are not yet implemented do not
@@ -90,7 +107,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | [sigmoid](#sigmoid) | 14 | 11 | 58 |
 | [silu](#silu) | 14 | 11 | 58 |
 | [simple-inference](#simple-inference) | 25 | 17 | 41 |
-| [softmax](#softmax) | 18 | 12 | 53 |
+| [softmax](#softmax) | 20 | 10 | 53 |
 | [softmax-attention](#softmax-attention) | 22 | 13 | 48 |
 | [softmax-attention-backward](#softmax-attention-backward) | 22 | 13 | 48 |
 | [sparse-matrix-vector-multiplication](#sparse-matrix-vector-multiplication) | 16 | 11 | 56 |
@@ -6412,7 +6429,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### softmax
 
-**18 implemented · 12 evaluated-no-win · 53 not applicable**
+**20 implemented · 10 evaluated-no-win · 53 not applicable**
 
 | Technique | Verdict |
 |---|---|
@@ -6429,7 +6446,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G11 | Y — per-block partial buffers |
 | G12 | NA |
 | G13 | NA |
-| G14 | OPT — two-pass structure already minimal |
+| G14 | Y — two-pass structure (stats pass + normalize pass) |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
@@ -6437,7 +6454,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G19 | Y — measured at DRAM peak |
 | G20 | Y — 256-thread blocks |
 | G21 | OPT — no spills detected, bounds not binding |
-| G22 | OPT — 1-elem/thread reaches peak |
+| G22 | Y — chunk-per-block partitioning |
 | G23 | OPT — grid covers size exactly |
 | G24 | OPT — guarded grid equal to size |
 | G25 | NA |
@@ -6445,7 +6462,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G27 | NA — no inner loop |
 | G28 | NA — no inner loop |
 | G29 | Y — branch minimal |
-| G30 | Y — warp-shuffle row reductions |
+| G30 | Y — warp-shuffle tree + leaders-through-smem merge |
 | G31 | NA |
 | G32 | Y — expf/rsqrtf within tolerance |
 | G33 | Y |
@@ -6476,7 +6493,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G58 | NA — memory-bound |
 | G59 | NA — memory-bound |
 | G60 | NA — no tiling |
-| G61 | Y — online max/sum where rows long |
+| G61 | Y — online (m,L) with rescue — the core rewrite |
 | G62 | NA — no scan |
 | G63 | NA — fp32 required |
 | G64 | NA — no quantized data |
@@ -6513,10 +6530,10 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G05 | NA — streaming, nothing to evict |
 | G06 | NA — fp32 mandated by problem |
 | G07 | NA — zero data reuse |
-| G08 | Y — scalar tail fallback |
+| G08 | Y — scalar fallback for d % 4 != 0 |
 | G09 | NA — layout fixed by problem |
 | G10 | NA — single pass |
-| G11 | Y — smem staging of K/V tiles |
+| G11 | Y — smem K/V tile staging |
 | G12 | NA |
 | G13 | Y — padded smem to kill bank conflicts |
 | G14 | Y — K/V double-buffered where smem allows |
@@ -6566,7 +6583,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G58 | NA — memory-bound |
 | G59 | NA — memory-bound |
 | G60 | NA — no tiling |
-| G61 | Y — online softmax (FlashAttention) |
+| G61 | Y — per-lane online softmax + butterfly merge with rescale |
 | G62 | NA — no scan |
 | G63 | OPT — fp16 breaks tolerance |
 | G64 | Y — int8/fp8 variants dequantize in-kernel |

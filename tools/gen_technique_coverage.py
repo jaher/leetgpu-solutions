@@ -144,7 +144,18 @@ NORM.update({
     'G32': 'Y: expf/rsqrtf within tolerance', 'G61': 'Y: online max/sum where rows long',
     'G57': 'Y: fused where problem allows', 'G14': 'OPT: two-pass structure already minimal',
 })
-fam(['softmax', 'layer-normalization', 'rms-normalization', 'batch-normalization',
+# softmax (standalone vector) got the full online-softmax rewrite (2026-11-29):
+# per-block online (m,L) with rescue, warp-shuffle tree + hierarchical merge,
+# no atomics, 2N reads. 27.8x over the 5-kernel atomic version.
+SOFTMAX_VEC = dict(NORM)
+SOFTMAX_VEC.update({
+    'G61': 'Y: online (m,L) with rescue — the core rewrite',
+    'G30': 'Y: warp-shuffle tree + leaders-through-smem merge',
+    'G14': 'Y: two-pass structure (stats pass + normalize pass)',
+    'G22': 'Y: chunk-per-block partitioning',
+})
+fam(['softmax'], SOFTMAX_VEC)
+fam(['layer-normalization', 'rms-normalization', 'batch-normalization',
      'group-normalization', 'fused-residual-add-rms-norm', 'rope-embedding',
      'token-embedding-layer'], NORM)
 
@@ -175,7 +186,18 @@ ATTN.update({
     'G57': 'Y: score+softmax+PV fused where possible', 'G63': 'OPT: fp16 breaks tolerance',
     'G64': 'Y: int8/fp8 variants dequantize in-kernel',
 })
-fam(['softmax-attention', 'attention-with-sinks', 'grouped-query-attention',
+# softmax-attention and attn-w-linear-bias got the FlashAttention rewrite
+# (2026-11-29): no M×N, warp-per-row, lane-per-key (softmax-attention) or
+# lane-splits-d (attn-w-linear-bias), smem K/V tiles, butterfly merge.
+FLASH = dict(ATTN)
+FLASH.update({
+    'G11': 'Y: smem K/V tile staging',
+    'G61': 'Y: per-lane online softmax + butterfly merge with rescale',
+    'G08': 'Y: scalar fallback for d % 4 != 0',
+})
+fam(['softmax-attention', 'attn-w-linear-bias'], FLASH)
+
+fam(['attention-with-sinks', 'grouped-query-attention',
      'paged-attention', 'int8-kv-cache-attention', 'varlen-causal-attention',
      'shared-prefix-attention', 'attention-with-linear-bias' if False else 'attn-w-linear-bias',
      'decaying-causal-attention', 'kimi-delta-attention', 'softmax-attention-backward',
@@ -233,6 +255,23 @@ def main():
     ap('- **Y** — implemented in `solution.cu` (detected in source or documented in transcript)')
     ap('- **Y:note / OPT:note** — evaluated; OPT = measured no-win or negligible for this problem')
     ap('- **NA:reason** — technique does not apply to this problem (with the reason)')
+    ap('')
+    ap('## Per-architecture coverage (one file per arch)')
+    ap('')
+    ap('Every solution directory carries `solution_sm90.cu` (H100/H200), `solution_sm100.cu`')
+    ap('(B200) and `solution_sm121.cu` (GB10, the runtime-verified file); `solution.cu` is a')
+    ap('thin forwarder so the harness keeps compiling with `-arch=sm_121`. No `__CUDA_ARCH__`')
+    ap('macros anywhere — architecture selection happens purely at build time by choosing the')
+    ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
+    ap('')
+    ap('**Toolchain constraint (verified 2026-11-29):** CUDA 13.0 ptxas removed the')
+    ap('arch-specific targets `sm_90a` and `sm_100a`. `wgmma.mma_async` (Hopper) and')
+    ap('`tcgen05.*` (Blackwell DC) are rejected with "not supported on .target sm_90/sm_100"')
+    ap('for every -arch flag. `mma.sync` compiles on all three targets and is the supported')
+    ap('tensor-core instruction; `cp.async` and `cp.async.bulk` + mbarrier compile on all')
+    ap('three and are used in the sm90/sm100 variants. GEMM-family sm90/sm100 files carry the')
+    ap('mma.sync + cp.async(/bulk) pipelines; wgmma/tcgen05 variants require a CUDA 12.x')
+    ap('toolchain (per G36-G38) and are pending a toolchain that supports them.')
     ap('')
     ap('Every solution is evaluated against all 83 techniques. "OPT" and "NA" entries below')
     ap('are *decisions with reasons*, not gaps: the technique was considered and ruled out,')
