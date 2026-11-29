@@ -237,6 +237,14 @@ fam(['softmax-attention', 'attn-w-linear-bias'], FLASH)
 # CUDA-core online-softmax fold; reverted everywhere. Recorded per attention family.
 
 
+fam(['multi-head-attention'],
+    dict(ATTN, **{
+        'G01': 'Y: float4 flash path (dk%4==0) with scalar twin and wide-head fallback',
+        'G11': 'Y: smem KV staging (32 keys/round)',
+        'G19': 'Y: 10.42ms at N=1024 dm=1024 h=16 (4.29 GFLOP, head-split streaming)',
+        'G30': 'Y: 5-tuple butterfly merge',
+        'G61': 'Y: online softmax with rescale',
+    }))
 fam(['attention-with-sinks', 'grouped-query-attention',
      'paged-attention', 'int8-kv-cache-attention', 'varlen-causal-attention',
      'shared-prefix-attention', 'attention-with-linear-bias' if False else 'attn-w-linear-bias',
@@ -524,7 +532,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 104 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 105 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')

@@ -18,7 +18,7 @@ thin forwarder so the harness keeps compiling with `-arch=sm_121`. No `__CUDA_AR
 macros anywhere — architecture selection happens purely at build time by choosing the
 file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).
 
-**Coverage state (2026-11-29):** all 104 solved problems have all three per-arch files.
+**Coverage state (2026-11-29):** all 105 solved problems have all three per-arch files.
 For arch-neutral problems (no tensor-core or pipeline path applies) the implementation
 lives in `solution_common.cuh` included by all three per-arch files — the header is
 verified arch-independent (no arch branches, no arch intrinsics). Arch-specific
@@ -110,6 +110,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | [moe-token-dispatch](#moe-token-dispatch) | 16 | 11 | 56 |
 | [moe-topk-gating](#moe-topk-gating) | 22 | 13 | 48 |
 | [monte-carlo-integration](#monte-carlo-integration) | 17 | 11 | 55 |
+| [multi-head-attention](#multi-head-attention) | 22 | 13 | 48 |
 | [multi-lora-batched-linear](#multi-lora-batched-linear) | 16 | 13 | 54 |
 | [muon-optimizer](#muon-optimizer) | 16 | 11 | 56 |
 | [n-body-force](#n-body-force) | 15 | 12 | 56 |
@@ -5982,6 +5983,96 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G62 | NA — order not required |
 | G63 | NA — fp32 required |
 | G64 | NA — no quantized data |
+| G65 | NA — dense problem |
+| G66 | NA — nothing to recompute |
+| G67 | NA |
+| G68 | Y — direct store epilogue |
+| G69 | NA — single problem instance |
+| G70 | OPT — single kernel, streams add overhead |
+| G71 | NA — single launch |
+| G72 | Y — one launch per solve |
+| G73 | NA — harness-managed transfers |
+| G74 | NA — harness-managed memory |
+| G75 | NA — single GPU |
+| G76 | NA |
+| G77 | Y — single sync at end |
+| G78 | Y — roofline = DRAM BW, measured at peak |
+| G79 | OPT — profiled during audit |
+| G80 | OPT — SASS checked for fp4 path only |
+| G81 | OPT |
+| G82 | Y — before/after benchmarks in transcript |
+| G83 | OPT |
+
+### multi-head-attention
+
+**22 implemented · 13 evaluated-no-win · 48 not applicable**
+
+| Technique | Verdict |
+|---|---|
+| G01 | Y — float4 flash path (dk%4==0) with scalar twin and wide-head fallback |
+| G02 | Y |
+| G03 | OPT — __ldg hurts L2-resident streams |
+| G04 | NA — no reuse window to pin |
+| G05 | NA — streaming, nothing to evict |
+| G06 | NA — fp32 mandated by problem |
+| G07 | NA — zero data reuse |
+| G08 | Y — scalar tail fallback |
+| G09 | NA — layout fixed by problem |
+| G10 | NA — single pass |
+| G11 | Y — smem KV staging (32 keys/round) |
+| G12 | NA |
+| G13 | Y — padded smem to kill bank conflicts |
+| G14 | Y — K/V double-buffered where smem allows |
+| G15 | NA — no smem use |
+| G16 | NA |
+| G17 | NA — low register count |
+| G18 | NA — 1 op/elem, nothing to keep in registers |
+| G19 | Y — 10.42ms at N=1024 dm=1024 h=16 (4.29 GFLOP, head-split streaming) |
+| G20 | Y — 256-thread blocks |
+| G21 | OPT — no spills detected, bounds not binding |
+| G22 | OPT — 1-elem/thread reaches peak |
+| G23 | OPT — grid covers size exactly |
+| G24 | OPT — guarded grid equal to size |
+| G25 | NA |
+| G26 | Y — dynamic smem sized to head dim |
+| G27 | NA — no inner loop |
+| G28 | NA — no inner loop |
+| G29 | Y — branch minimal |
+| G30 | Y — 5-tuple butterfly merge |
+| G31 | NA |
+| G32 | Y — expf/rsqrtf |
+| G33 | Y |
+| G34 | NA — fp32 data |
+| G35 | Y — branch uniform per element |
+| G36 | OPT — fp32 WMMA incomplete in CUDA 13; fp16 breaks 1e-4 tolerance |
+| G37 | NA — no matmul |
+| G38 | NA — no matmul |
+| G39 | NA — no matmul |
+| G40 | NA — no matmul |
+| G41 | NA — no matmul |
+| G42 | NA — no matmul |
+| G43 | NA — no matmul |
+| G44 | NA — no tensor core path |
+| G45 | NA — no tile staging |
+| G46 | NA — no tile movement |
+| G47 | NA |
+| G48 | NA — single-phase kernel |
+| G49 | NA |
+| G50 | NA — no clusters on sm_121 |
+| G51 | NA — no TMA multicast on sm_121 |
+| G52 | OPT — only one kernel to launch |
+| G53 | NA |
+| G54 | NA |
+| G55 | NA |
+| G56 | NA |
+| G57 | Y — score+softmax+PV fused where possible |
+| G58 | NA — memory-bound |
+| G59 | NA — memory-bound |
+| G60 | NA — no tiling |
+| G61 | Y — online softmax with rescale |
+| G62 | NA — no scan |
+| G63 | OPT — fp16 breaks tolerance |
+| G64 | Y — int8/fp8 variants dequantize in-kernel |
 | G65 | NA — dense problem |
 | G66 | NA — nothing to recompute |
 | G67 | NA |
