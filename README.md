@@ -58,7 +58,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 34 | Logistic Regression | Medium | logistic-regression | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 35 | Monte Carlo Integration | Medium | monte-carlo-integration | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 36 | Radix Sort | Hard | radix-sort | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
-| 37 | Matrix Power | Medium | matrix-power | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 37 | Matrix Power | Medium | matrix-power | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 38 | Nearest Neighbor | Medium | nearest-neighbor | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 39 | Fast Fourier Transform | Hard | fast-fourier-transform | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 40 | Batch Normalization | Medium | batch-normalization | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
