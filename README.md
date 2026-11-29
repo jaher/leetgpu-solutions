@@ -44,7 +44,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 29 | Top K Selection | Medium | top-k-selection | done-verified | yes | sm_90 ok | sm_100 ok |
 | 30 | Batched Matrix Multiplication | Medium | batched-matrix-multiplication | done-verified | yes | sm_90 ok | sm_100 ok |
 | 31 | Matrix Copy | Easy | matrix-copy | done-verified | yes | sm_90 ok | sm_100 ok |
-| 32 | INT8 Quantized MatMul | Medium | int8-quantized-matmul | pending | | sm_90 ok | sm_100 ok |
+| 32 | INT8 Quantized MatMul | Medium | int8-quantized-matmul | done-verified | yes | sm_90 ok | sm_100 ok |
 | 33 | Ordinary Least Squares | Medium | ordinary-least-squares | pending | | sm_90 ok | sm_100 ok |
 | 34 | Logistic Regression | Medium | logistic-regression | pending | | sm_90 ok | sm_100 ok |
 | 35 | Monte Carlo Integration | Medium | monte-carlo-integration | done-verified | yes | sm_90 ok | sm_100 ok |
