@@ -333,6 +333,14 @@ fam(['batched-matrix-multiplication'],
 fam(['histogramming'],
     dict(REDUCTION, **{'G01': 'OPT: data-dependent smem bins (4 atomics regardless); reads '
                              'already DRAM-class'}))
+fam(['integral-image'],
+    dict(STREAM_EW, **{
+        'G01': 'OPT: f4 evaluated; 214 GB/s overall leaves no headroom',
+        'G11': 'OPT: the smem Hillis-Steele row scan was the SLOW variant (5.9 vs 2.7 ms)',
+        'G14': 'NA: two dependent passes',
+        'G19': 'Y: 5.02ms at 8192^2 (1.07 GB, 214 GB/s, ~93% of DRAM peak)',
+        'G30': 'Y: 5-round __shfl_up_sync row scan + running carry',
+    }))
 fam(['fused-logit-penalties'],
     dict(STREAM_EW, **{
         'G01': 'Y: float4 apply when V%4==0 (128256%4=0), scalar fallback documented',
@@ -398,7 +406,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 89 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 90 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
