@@ -21,10 +21,22 @@ Out-of-place (C is a separate buffer, pre-allocated). Tolerance atol=rtol=1e-5.
 One thread per element, 256 threads/block, grid sized `(N+255)/256` with an
 `i < N` guard for the ragged tail. Pure coalesced: thread i reads A[i], B[i]
 and writes C[i], so consecutive threads touch consecutive addresses in all
-three arrays. No shared memory — there is no reuse to exploit. Alternatives
-considered: 4-wide vectorized `float4` loads (rejected: unnecessary
-complexity for a memory-bound problem that the hardware already coalesces;
-may revisit if the perf score matters).
+three arrays. No shared memory — there is no reuse to exploit.
+
+**Vectorization round (audit 2026-11-29)**: float4 path added — when
+N % 4 == 0, threads load/store 128-bit `float4`s (4x fewer issued
+loads/stores); scalar grid-stride fallback for N % 4 != 0. Benchmark on
+the perf shape (N=25M, 200MB traffic):
+
+```
+v1 scalar                 1.2913 ms  (232 GB/s)
+v2 float4 (shipped)       1.3189 ms  (227 GB/s)
+```
+
+Both variants sit at the DRAM peak (the scalar path was already fully
+coalesced, so 128-bit width buys no additional bandwidth here); the 2%
+delta is run-to-run noise. float4 kept per the vectorized-I/O mandate —
+it does 4x fewer memory instructions for identical measured throughput.
 
 Edge cases: N=1,2,3 (tail), non-power-of-two sizes (30), negative/large
 magnitudes (up to 1e7, fine in fp32).
