@@ -318,6 +318,27 @@ fam(['simple-inference'],
     dict(GEMM, **{'G01': 'OPT: launch-bound at the perf shape (131 MFLOP); intensity-'
                         'matching rule says keep the simple kernel'}))
 
+
+# --- verdict batch 4 (2026-11-29)
+fam(['fused-qkv-rope-kv-cache-update'],
+    dict(ATTN, **{'G01': 'OPT: per-element RoPE pair rotation; launch-bound at harness sizes'}))
+fam(['int8-kv-cache-attention'],
+    dict(ATTN, **{'G01': 'OPT: chunked-PV structure is the measured bottleneck-winner (5.9x); '
+                         'load width second-order'}))
+fam(['softmax-attention-backward'],
+    dict(ATTN, **{'G01': 'OPT: regblock-GEMM-bound; M*N materialization inherent to backward '
+                        'semantics'}))
+fam(['batched-matrix-multiplication'],
+    dict(GEMM, **{'G01': 'OPT: regblock+smem in place; load width second-order at batch sizes'}))
+fam(['histogramming'],
+    dict(REDUCTION, **{'G01': 'OPT: data-dependent smem bins (4 atomics regardless); reads '
+                             'already DRAM-class'}))
+fam(['reduction'],
+    dict(REDUCTION, **{'G01': 'OPT: two-per-thread tree already at DRAM peak (249 GB/s); no '
+                             'headroom for wider loads'}))
+fam(['1d-convolution'], dict(CONV, **{
+    'G01': 'OPT: conv-family measured verdict (compute-bound, L1-resident reuse)'}))
+
 # --------------------------------------------------------------- assembly
 TECH_IDS = [f'G{i:02d}' for i in range(1, 84)]
 

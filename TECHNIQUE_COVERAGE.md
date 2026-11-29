@@ -45,7 +45,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 | Solution | Y | OPT | NA |
 |---|---|---|---|
-| [1d-convolution](#1d-convolution) | 16 | 15 | 52 |
+| [1d-convolution](#1d-convolution) | 14 | 17 | 52 |
 | [2d-convolution](#2d-convolution) | 15 | 16 | 52 |
 | [2d-max-pooling](#2d-max-pooling) | 16 | 15 | 52 |
 | [2d-subarray-sum](#2d-subarray-sum) | 17 | 11 | 55 |
@@ -54,7 +54,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | [attention-with-sinks](#attention-with-sinks) | 22 | 13 | 48 |
 | [attn-w-linear-bias](#attn-w-linear-bias) | 22 | 13 | 48 |
 | [batch-normalization](#batch-normalization) | 17 | 13 | 53 |
-| [batched-matrix-multiplication](#batched-matrix-multiplication) | 25 | 17 | 41 |
+| [batched-matrix-multiplication](#batched-matrix-multiplication) | 24 | 18 | 41 |
 | [beam-search-step](#beam-search-step) | 22 | 13 | 48 |
 | [categorical-cross-entropy-loss](#categorical-cross-entropy-loss) | 17 | 11 | 55 |
 | [causal-depthwise-conv1d](#causal-depthwise-conv1d) | 16 | 15 | 52 |
@@ -66,7 +66,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | [dot-product](#dot-product) | 17 | 11 | 55 |
 | [fp16-batched-matmul](#fp16-batched-matmul) | 25 | 17 | 41 |
 | [fp16-dot-product](#fp16-dot-product) | 17 | 11 | 55 |
-| [fused-qkv-rope-kv-cache-update](#fused-qkv-rope-kv-cache-update) | 22 | 13 | 48 |
+| [fused-qkv-rope-kv-cache-update](#fused-qkv-rope-kv-cache-update) | 21 | 14 | 48 |
 | [fused-residual-add-rms-norm](#fused-residual-add-rms-norm) | 18 | 12 | 53 |
 | [gae-reverse-scan](#gae-reverse-scan) | 17 | 12 | 54 |
 | [gaussian-blur](#gaussian-blur) | 14 | 17 | 52 |
@@ -77,9 +77,9 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | [grouped-gemm](#grouped-gemm) | 25 | 17 | 41 |
 | [grouped-query-attention](#grouped-query-attention) | 22 | 13 | 48 |
 | [hadamard-transform](#hadamard-transform) | 16 | 11 | 56 |
-| [histogramming](#histogramming) | 17 | 11 | 55 |
+| [histogramming](#histogramming) | 16 | 12 | 55 |
 | [int4-matmul](#int4-matmul) | 25 | 17 | 41 |
-| [int8-kv-cache-attention](#int8-kv-cache-attention) | 22 | 13 | 48 |
+| [int8-kv-cache-attention](#int8-kv-cache-attention) | 21 | 14 | 48 |
 | [interleave](#interleave) | 15 | 11 | 57 |
 | [jacobi-stencil-2d](#jacobi-stencil-2d) | 16 | 15 | 52 |
 | [kimi-delta-attention](#kimi-delta-attention) | 22 | 13 | 48 |
@@ -104,7 +104,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | [parallel-merge](#parallel-merge) | 16 | 11 | 56 |
 | [prefix-sum](#prefix-sum) | 16 | 12 | 55 |
 | [rainbow-table](#rainbow-table) | 17 | 11 | 55 |
-| [reduction](#reduction) | 17 | 11 | 55 |
+| [reduction](#reduction) | 16 | 12 | 55 |
 | [relu](#relu) | 14 | 11 | 58 |
 | [reverse-array](#reverse-array) | 14 | 11 | 58 |
 | [rgb-to-grayscale](#rgb-to-grayscale) | 13 | 12 | 58 |
@@ -117,7 +117,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | [simple-inference](#simple-inference) | 24 | 18 | 41 |
 | [softmax](#softmax) | 20 | 10 | 53 |
 | [softmax-attention](#softmax-attention) | 22 | 13 | 48 |
-| [softmax-attention-backward](#softmax-attention-backward) | 22 | 13 | 48 |
+| [softmax-attention-backward](#softmax-attention-backward) | 21 | 14 | 48 |
 | [sparse-matrix-vector-multiplication](#sparse-matrix-vector-multiplication) | 15 | 12 | 56 |
 | [speculative-decoding-verification](#speculative-decoding-verification) | 22 | 13 | 48 |
 | [ssm-selective-scan](#ssm-selective-scan) | 16 | 11 | 56 |
@@ -137,11 +137,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### 1d-convolution
 
-**16 implemented · 15 evaluated-no-win · 52 not applicable**
+**14 implemented · 17 evaluated-no-win · 52 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | OPT — conv-family measured verdict (compute-bound, L1-resident reuse) |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -151,7 +151,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G08 | Y — scalar tail fallback |
 | G09 | NA — layout fixed by problem |
 | G10 | NA — single pass |
-| G11 | Y — halo/kernel staging where measured to win |
+| G11 | OPT — halo tiling implemented and measured slower on GB10 (0.80x-0.98x) — compute-bound, L1-resident reuse; direct kernel wins |
 | G12 | NA |
 | G13 | OPT — no smem tiles in the winning design |
 | G14 | OPT — measured, no win |
@@ -947,11 +947,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### batched-matrix-multiplication
 
-**25 implemented · 17 evaluated-no-win · 41 not applicable**
+**24 implemented · 18 evaluated-no-win · 41 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y — float4/half2 global loads |
+| G01 | OPT — regblock+smem in place; load width second-order at batch sizes |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -2027,11 +2027,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### fused-qkv-rope-kv-cache-update
 
-**22 implemented · 13 evaluated-no-win · 48 not applicable**
+**21 implemented · 14 evaluated-no-win · 48 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | OPT — per-element RoPE pair rotation; launch-bound at harness sizes |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -3017,11 +3017,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### histogramming
 
-**17 implemented · 11 evaluated-no-win · 55 not applicable**
+**16 implemented · 12 evaluated-no-win · 55 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | OPT — data-dependent smem bins (4 atomics regardless); reads already DRAM-class |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -3197,11 +3197,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### int8-kv-cache-attention
 
-**22 implemented · 13 evaluated-no-win · 48 not applicable**
+**21 implemented · 14 evaluated-no-win · 48 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | OPT — chunked-PV structure is the measured bottleneck-winner (5.9x); load width second-order |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -5447,11 +5447,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### reduction
 
-**17 implemented · 11 evaluated-no-win · 55 not applicable**
+**16 implemented · 12 evaluated-no-win · 55 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | OPT — two-per-thread tree already at DRAM peak (249 GB/s); no headroom for wider loads |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -6617,11 +6617,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### softmax-attention-backward
 
-**22 implemented · 13 evaluated-no-win · 48 not applicable**
+**21 implemented · 14 evaluated-no-win · 48 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | OPT — regblock-GEMM-bound; M*N materialization inherent to backward semantics |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
