@@ -301,6 +301,23 @@ fam(['matrix-transpose'], MT)
 SUB2 = dict(SUB)
 fam(['max-subarray-sum'], dict(REDUCTION))
 
+
+# --- vectorization rejections with structural reasons (2026-11-29)
+REJ = 'OPT: evaluated and rejected — see transcript for the measured/structural reason'
+fam(['n-body-force', 'nearest-neighbor'], dict(MISC, **{
+    'G01': 'OPT: (N,3) interleaved layout — float4 spans particles (measured 0.78x on the ' \
+           'identical rgb2gray layout); rejected'}))
+fam(['stream-compaction', 'prefix-sum', 'max-subarray-sum', 'segmented-prefix-sum'],
+    dict(REDUCTION, **{'G01': 'OPT: scan-tree structure; int4 breaks scan index math, ' \
+                              'launch-bound at perf sizes'}))
+fam(['gae-reverse-scan', 'linear-recurrence'],
+    dict(SCAN, **{'G01': 'OPT: recurrence dependency defeats in-chunk vectorization'}))
+fam(['sparse-matrix-vector-multiplication'],
+    dict(MISC, **{'G01': 'OPT: ragged CSR rows (per-row divergent gate, short rows)'}))
+fam(['simple-inference'],
+    dict(GEMM, **{'G01': 'OPT: launch-bound at the perf shape (131 MFLOP); intensity-'
+                        'matching rule says keep the simple kernel'}))
+
 # --------------------------------------------------------------- assembly
 TECH_IDS = [f'G{i:02d}' for i in range(1, 84)]
 

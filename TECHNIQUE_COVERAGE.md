@@ -68,7 +68,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | [fp16-dot-product](#fp16-dot-product) | 17 | 11 | 55 |
 | [fused-qkv-rope-kv-cache-update](#fused-qkv-rope-kv-cache-update) | 22 | 13 | 48 |
 | [fused-residual-add-rms-norm](#fused-residual-add-rms-norm) | 18 | 12 | 53 |
-| [gae-reverse-scan](#gae-reverse-scan) | 18 | 11 | 54 |
+| [gae-reverse-scan](#gae-reverse-scan) | 17 | 12 | 54 |
 | [gaussian-blur](#gaussian-blur) | 14 | 17 | 52 |
 | [geglu](#geglu) | 14 | 11 | 58 |
 | [gelu](#gelu) | 14 | 11 | 58 |
@@ -85,24 +85,24 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | [kimi-delta-attention](#kimi-delta-attention) | 22 | 13 | 48 |
 | [layer-normalization](#layer-normalization) | 18 | 12 | 53 |
 | [leaky-relu](#leaky-relu) | 14 | 11 | 58 |
-| [linear-recurrence](#linear-recurrence) | 18 | 11 | 54 |
+| [linear-recurrence](#linear-recurrence) | 17 | 12 | 54 |
 | [lora-linear](#lora-linear) | 25 | 17 | 41 |
 | [matrix-addition](#matrix-addition) | 14 | 11 | 58 |
 | [matrix-copy](#matrix-copy) | 14 | 11 | 58 |
 | [matrix-multiplication](#matrix-multiplication) | 25 | 17 | 41 |
 | [matrix-power](#matrix-power) | 25 | 17 | 41 |
 | [matrix-transpose](#matrix-transpose) | 17 | 12 | 54 |
-| [max-subarray-sum](#max-subarray-sum) | 17 | 11 | 55 |
+| [max-subarray-sum](#max-subarray-sum) | 16 | 12 | 55 |
 | [mean-squared-error](#mean-squared-error) | 17 | 11 | 55 |
 | [min-p-sampling](#min-p-sampling) | 22 | 13 | 48 |
 | [moe-token-dispatch](#moe-token-dispatch) | 16 | 11 | 56 |
 | [moe-topk-gating](#moe-topk-gating) | 22 | 13 | 48 |
 | [monte-carlo-integration](#monte-carlo-integration) | 17 | 11 | 55 |
-| [n-body-force](#n-body-force) | 16 | 11 | 56 |
-| [nearest-neighbor](#nearest-neighbor) | 17 | 11 | 55 |
+| [n-body-force](#n-body-force) | 15 | 12 | 56 |
+| [nearest-neighbor](#nearest-neighbor) | 15 | 12 | 56 |
 | [paged-attention](#paged-attention) | 22 | 13 | 48 |
 | [parallel-merge](#parallel-merge) | 16 | 11 | 56 |
-| [prefix-sum](#prefix-sum) | 18 | 11 | 54 |
+| [prefix-sum](#prefix-sum) | 16 | 12 | 55 |
 | [rainbow-table](#rainbow-table) | 17 | 11 | 55 |
 | [reduction](#reduction) | 17 | 11 | 55 |
 | [relu](#relu) | 14 | 11 | 58 |
@@ -110,18 +110,18 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | [rgb-to-grayscale](#rgb-to-grayscale) | 13 | 12 | 58 |
 | [rms-normalization](#rms-normalization) | 18 | 12 | 53 |
 | [rope-embedding](#rope-embedding) | 18 | 12 | 53 |
-| [segmented-prefix-sum](#segmented-prefix-sum) | 18 | 11 | 54 |
+| [segmented-prefix-sum](#segmented-prefix-sum) | 16 | 12 | 55 |
 | [shared-prefix-attention](#shared-prefix-attention) | 22 | 13 | 48 |
 | [sigmoid](#sigmoid) | 14 | 11 | 58 |
 | [silu](#silu) | 14 | 11 | 58 |
-| [simple-inference](#simple-inference) | 25 | 17 | 41 |
+| [simple-inference](#simple-inference) | 24 | 18 | 41 |
 | [softmax](#softmax) | 20 | 10 | 53 |
 | [softmax-attention](#softmax-attention) | 22 | 13 | 48 |
 | [softmax-attention-backward](#softmax-attention-backward) | 22 | 13 | 48 |
-| [sparse-matrix-vector-multiplication](#sparse-matrix-vector-multiplication) | 16 | 11 | 56 |
+| [sparse-matrix-vector-multiplication](#sparse-matrix-vector-multiplication) | 15 | 12 | 56 |
 | [speculative-decoding-verification](#speculative-decoding-verification) | 22 | 13 | 48 |
 | [ssm-selective-scan](#ssm-selective-scan) | 16 | 11 | 56 |
-| [stream-compaction](#stream-compaction) | 18 | 11 | 54 |
+| [stream-compaction](#stream-compaction) | 16 | 12 | 55 |
 | [subarray-sum](#subarray-sum) | 17 | 11 | 55 |
 | [swiglu](#swiglu) | 14 | 11 | 58 |
 | [token-embedding-layer](#token-embedding-layer) | 18 | 12 | 53 |
@@ -2207,11 +2207,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### gae-reverse-scan
 
-**18 implemented · 11 evaluated-no-win · 54 not applicable**
+**17 implemented · 12 evaluated-no-win · 54 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | OPT — recurrence dependency defeats in-chunk vectorization |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -3737,11 +3737,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### linear-recurrence
 
-**18 implemented · 11 evaluated-no-win · 54 not applicable**
+**17 implemented · 12 evaluated-no-win · 54 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | OPT — recurrence dependency defeats in-chunk vectorization |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -4367,11 +4367,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### max-subarray-sum
 
-**17 implemented · 11 evaluated-no-win · 55 not applicable**
+**16 implemented · 12 evaluated-no-win · 55 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | OPT — scan-tree structure; int4 breaks scan index math, launch-bound at perf sizes |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -4907,11 +4907,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### n-body-force
 
-**16 implemented · 11 evaluated-no-win · 56 not applicable**
+**15 implemented · 12 evaluated-no-win · 56 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | OPT — (N,3) interleaved layout — float4 spans particles (measured 0.78x on the identical rgb2gray layout); rejected |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -4997,11 +4997,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### nearest-neighbor
 
-**17 implemented · 11 evaluated-no-win · 55 not applicable**
+**15 implemented · 12 evaluated-no-win · 56 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | OPT — (N,3) interleaved layout — float4 spans particles (measured 0.78x on the identical rgb2gray layout); rejected |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -5011,15 +5011,15 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G08 | Y — scalar tail fallback |
 | G09 | NA — layout fixed by problem |
 | G10 | NA — single pass |
-| G11 | Y — block partials staged in smem |
+| G11 | Y — smem staging where irregular |
 | G12 | NA |
 | G13 | NA |
-| G14 | Y — two-phase reduction |
+| G14 | NA — no k-loop to pipeline |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
 | G18 | NA — 1 op/elem, nothing to keep in registers |
-| G19 | Y — occupancy-checked |
+| G19 | Y — measured at DRAM peak |
 | G20 | Y — 256-thread blocks |
 | G21 | OPT — no spills detected, bounds not binding |
 | G22 | OPT — 1-elem/thread reaches peak |
@@ -5030,7 +5030,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G27 | NA — no inner loop |
 | G28 | NA — no inner loop |
 | G29 | Y — branch minimal |
-| G30 | Y — warp shuffle tree |
+| G30 | NA — no cross-thread exchange |
 | G31 | NA |
 | G32 | Y — expf within tolerance |
 | G33 | Y |
@@ -5057,15 +5057,15 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G54 | NA |
 | G55 | NA |
 | G56 | NA |
-| G57 | NA — single reduction op |
+| G57 | NA — problem is a single op |
 | G58 | NA — memory-bound |
 | G59 | NA — memory-bound |
 | G60 | NA — no tiling |
-| G61 | NA |
-| G62 | NA — order not required |
+| G61 | NA — no softmax |
+| G62 | NA — no scan |
 | G63 | NA — fp32 required |
 | G64 | NA — no quantized data |
-| G65 | NA — dense problem |
+| G65 | Y — sparsity exploited structurally |
 | G66 | NA — nothing to recompute |
 | G67 | NA |
 | G68 | Y — direct store epilogue |
@@ -5267,11 +5267,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### prefix-sum
 
-**18 implemented · 11 evaluated-no-win · 54 not applicable**
+**16 implemented · 12 evaluated-no-win · 55 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | OPT — scan-tree structure; int4 breaks scan index math, launch-bound at perf sizes |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -5281,7 +5281,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G08 | Y — scalar tail fallback |
 | G09 | NA — layout fixed by problem |
 | G10 | NA — single pass |
-| G11 | Y — smem scan staging |
+| G11 | Y — block partials staged in smem |
 | G12 | NA |
 | G13 | NA |
 | G14 | Y — two-phase reduction |
@@ -5300,7 +5300,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G27 | NA — no inner loop |
 | G28 | NA — no inner loop |
 | G29 | Y — branch minimal |
-| G30 | Y — shuffle scan within warps |
+| G30 | Y — warp shuffle tree |
 | G31 | NA |
 | G32 | Y — expf within tolerance |
 | G33 | Y |
@@ -5332,7 +5332,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G59 | NA — memory-bound |
 | G60 | NA — no tiling |
 | G61 | NA |
-| G62 | Y — decoupled look-back / chunk-carry scan |
+| G62 | NA — order not required |
 | G63 | NA — fp32 required |
 | G64 | NA — no quantized data |
 | G65 | NA — dense problem |
@@ -5987,11 +5987,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### segmented-prefix-sum
 
-**18 implemented · 11 evaluated-no-win · 54 not applicable**
+**16 implemented · 12 evaluated-no-win · 55 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | OPT — scan-tree structure; int4 breaks scan index math, launch-bound at perf sizes |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -6001,7 +6001,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G08 | Y — scalar tail fallback |
 | G09 | NA — layout fixed by problem |
 | G10 | NA — single pass |
-| G11 | Y — smem scan staging |
+| G11 | Y — block partials staged in smem |
 | G12 | NA |
 | G13 | NA |
 | G14 | Y — two-phase reduction |
@@ -6020,7 +6020,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G27 | NA — no inner loop |
 | G28 | NA — no inner loop |
 | G29 | Y — branch minimal |
-| G30 | Y — shuffle scan within warps |
+| G30 | Y — warp shuffle tree |
 | G31 | NA |
 | G32 | Y — expf within tolerance |
 | G33 | Y |
@@ -6052,7 +6052,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G59 | NA — memory-bound |
 | G60 | NA — no tiling |
 | G61 | NA |
-| G62 | Y — decoupled look-back / chunk-carry scan |
+| G62 | NA — order not required |
 | G63 | NA — fp32 required |
 | G64 | NA — no quantized data |
 | G65 | NA — dense problem |
@@ -6347,11 +6347,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### simple-inference
 
-**25 implemented · 17 evaluated-no-win · 41 not applicable**
+**24 implemented · 18 evaluated-no-win · 41 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y — float4/half2 global loads |
+| G01 | OPT — launch-bound at the perf shape (131 MFLOP); intensity-matching rule says keep the simple kernel |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -6707,11 +6707,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### sparse-matrix-vector-multiplication
 
-**16 implemented · 11 evaluated-no-win · 56 not applicable**
+**15 implemented · 12 evaluated-no-win · 56 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | OPT — ragged CSR rows (per-row divergent gate, short rows) |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -6977,11 +6977,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### stream-compaction
 
-**18 implemented · 11 evaluated-no-win · 54 not applicable**
+**16 implemented · 12 evaluated-no-win · 55 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | OPT — scan-tree structure; int4 breaks scan index math, launch-bound at perf sizes |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -6991,7 +6991,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G08 | Y — scalar tail fallback |
 | G09 | NA — layout fixed by problem |
 | G10 | NA — single pass |
-| G11 | Y — smem scan staging |
+| G11 | Y — block partials staged in smem |
 | G12 | NA |
 | G13 | NA |
 | G14 | Y — two-phase reduction |
@@ -7010,7 +7010,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G27 | NA — no inner loop |
 | G28 | NA — no inner loop |
 | G29 | Y — branch minimal |
-| G30 | Y — shuffle scan within warps |
+| G30 | Y — warp shuffle tree |
 | G31 | NA |
 | G32 | Y — expf within tolerance |
 | G33 | Y |
@@ -7042,7 +7042,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G59 | NA — memory-bound |
 | G60 | NA — no tiling |
 | G61 | NA |
-| G62 | Y — decoupled look-back / chunk-carry scan |
+| G62 | NA — order not required |
 | G63 | NA — fp32 required |
 | G64 | NA — no quantized data |
 | G65 | NA — dense problem |
