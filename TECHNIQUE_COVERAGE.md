@@ -964,7 +964,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G11 | Y — k-chunked smem tiling |
 | G12 | OPT — bank conflicts avoided by padding |
 | G13 | Y — padded smem layout |
-| G14 | Y — k-chunk pipelining |
+| G14 | Y — cp.async double-buffered K-pipeline behind WMMA (measured 2.70x on 2048^3 fp16) |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
@@ -1864,7 +1864,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G11 | Y — k-chunked smem tiling |
 | G12 | OPT — bank conflicts avoided by padding |
 | G13 | Y — padded smem layout |
-| G14 | Y — k-chunk pipelining |
+| G14 | Y — cp.async double-buffered K-pipeline behind WMMA (measured 2.70x on 2048^3 fp16) |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
@@ -2584,7 +2584,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G11 | Y — k-chunked smem tiling |
 | G12 | OPT — bank conflicts avoided by padding |
 | G13 | Y — padded smem layout |
-| G14 | Y — k-chunk pipelining |
+| G14 | Y — cp.async double-buffered K-pipeline behind WMMA (measured 2.70x on 2048^3 fp16) |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
@@ -2764,7 +2764,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G11 | Y — k-chunked smem tiling |
 | G12 | OPT — bank conflicts avoided by padding |
 | G13 | Y — padded smem layout |
-| G14 | Y — k-chunk pipelining |
+| G14 | Y — cp.async double-buffered K-pipeline behind WMMA (measured 2.70x on 2048^3 fp16) |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
@@ -3124,7 +3124,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G11 | Y — k-chunked smem tiling |
 | G12 | OPT — bank conflicts avoided by padding |
 | G13 | Y — padded smem layout |
-| G14 | Y — k-chunk pipelining |
+| G14 | Y — cp.async double-buffered K-pipeline behind WMMA (measured 2.70x on 2048^3 fp16) |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
@@ -3844,7 +3844,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G11 | Y — k-chunked smem tiling |
 | G12 | OPT — bank conflicts avoided by padding |
 | G13 | Y — padded smem layout |
-| G14 | Y — k-chunk pipelining |
+| G14 | Y — cp.async double-buffered K-pipeline behind WMMA (measured 2.70x on 2048^3 fp16) |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
@@ -4114,7 +4114,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G11 | Y — k-chunked smem tiling |
 | G12 | OPT — bank conflicts avoided by padding |
 | G13 | Y — padded smem layout |
-| G14 | Y — k-chunk pipelining |
+| G14 | Y — cp.async double-buffered K-pipeline behind WMMA (measured 2.70x on 2048^3 fp16) |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
@@ -4204,7 +4204,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G11 | Y — k-chunked smem tiling |
 | G12 | OPT — bank conflicts avoided by padding |
 | G13 | Y — padded smem layout |
-| G14 | Y — k-chunk pipelining |
+| G14 | Y — cp.async double-buffered K-pipeline behind WMMA (measured 2.70x on 2048^3 fp16) |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
@@ -6364,7 +6364,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G11 | Y — k-chunked smem tiling |
 | G12 | OPT — bank conflicts avoided by padding |
 | G13 | Y — padded smem layout |
-| G14 | Y — k-chunk pipelining |
+| G14 | Y — cp.async double-buffered K-pipeline behind WMMA (measured 2.70x on 2048^3 fp16) |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
@@ -7804,7 +7804,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G11 | Y — k-chunked smem tiling |
 | G12 | OPT — bank conflicts avoided by padding |
 | G13 | Y — padded smem layout |
-| G14 | Y — k-chunk pipelining |
+| G14 | Y — cp.async double-buffered K-pipeline behind WMMA (measured 2.70x on 2048^3 fp16) |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
@@ -7894,7 +7894,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G11 | Y — k-chunked smem tiling |
 | G12 | OPT — bank conflicts avoided by padding |
 | G13 | Y — padded smem layout |
-| G14 | Y — k-chunk pipelining |
+| G14 | Y — cp.async double-buffered K-pipeline behind WMMA (measured 2.70x on 2048^3 fp16) |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |

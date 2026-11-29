@@ -149,3 +149,20 @@ sm_100 (B200) compile-only: `nvcc -O2 -arch=sm_100 -c solution.cu` — OK.
   wgmma (sm_90) and tcgen05+TMEM (sm_100) variants should be revisited per G36-G38.
 - STATUS: sm90/sm100 files compile-verified (-arch=sm_90 / sm_100); runtime verification on
   those architectures pending hardware access. GB10 runtime is the sm121 file.
+
+## Pipelined WMMA variant (Modular-digest audit 2026-11-29)
+
+- **M13 applied on sm121**: cp.async double-buffered K-staging (BK=32, 2 stages) behind the
+  WMMA tensor-core path, 64x64 block tile (2x2 warps x 2x2 WMMA 16x16 tiles each), smem
+  fragments instead of direct global fragment loads. Dispatch: pipelined path when
+  M%64==0 && N%64==0 && K%32==0; the unpipelined 32x32 WMMA path handles ragged shapes.
+- **Bench** (2048^3 fp16, 20 iters, GB10): unpipelined WMMA **1.649 ms** (10.4 TFLOPS) →
+  pipelined **0.611 ms** (28.1 TFLOPS) — **2.70x**. Confirms Modular's "pipelining is the
+  jump over unpipelined tensor cores" (their 4x on B200; 2.7x here at the 64x64-tile scale
+  the GB10 smem budget allows).
+- **Development bug (found by harness)**: the epilogue used ONE shared staging buffer for
+  all 4 warps — warp-to-warp race between store_matrix_sync and the read-back (wrong
+  results at 64x64x64). Fixed with per-warp staging `sc[4][256]` + `__syncwarp()` (each
+  warp owns its buffer; no cross-warp sync needed in the epilogue).
+- **Checklist updates**: M13 multi-stage pipeline ✓ (cp.async x2 stages); M02 cp.async ✓;
+  M09 fragment model ✓ (pre-existing); tensor cores ✓ (WMMA, pre-existing).
