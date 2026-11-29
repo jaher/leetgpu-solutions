@@ -63,3 +63,23 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
 - The `dim3(K/16, M/16)` grid mapping (x=output col, y=output row) matches
   the starter template; either mapping is correct, but block-x along the
   contiguous output dimension keeps writes coalesced.
+
+## Regblock + smem rewrite (Modular-digest audit 2026-11-29)
+
+- **Before**: naive one-thread-per-element (1.76 TFLOPS at 2048^3) — uncoalesced B reads
+  (stride K), zero data reuse, no tiling.
+- **After** (`solution_sm121.cu`, M09 fragment + M10 padding + bounds guards):
+  64x64 block tile, 4x4 register micro-tile per thread (16 accumulators), A staged
+  transposed and B staged in [BK][X+1]-padded smem (the +1 floats make consecutive rows
+  hit different bank phases — the hand-rolled swizzle), bounds-checked edges.
+- **Bench** (GB10, 2048^3 fp32, 20 iters, CPU-verified maxdiff 0.0 at 256x192x128):
+  - naive: **9.75 ms** (1.76 TFLOPS)
+  - regblock: **2.72 ms** (6.32 TFLOPS) — **3.59x**
+- **Variants measured**: BK=32 staging — 2.73 ms (no change; the staging loop, not the
+  K-tile, is the limit at this size). TF32/WMMA tensor cores: fp32 WMMA fragments are
+  incomplete types in CUDA 13 headers; TF32 input truncation (~1e-3 relative) breaks the
+  fp32-accumulate tolerance — CUDA-core regblock is the fastest correct path here
+  (M27's lesson in reverse: hardware capability ≠ win).
+- **Block swizzle (M11)**: evaluated — at 2048^3 the grid is 32x32 = 1024 tiles over
+  48 SMs = 21 waves; L2 reuse from the padded-tile design already saturates; measured
+  no-win at this shape (recorded as OPT in TECHNIQUE_COVERAGE.md).
