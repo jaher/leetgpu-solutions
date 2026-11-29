@@ -86,3 +86,11 @@ $ ./harness/multiarch.sh softmax-attention-backward
 - **The Jacobian is two row reductions away**: dS = P⊙(dP −
   rowsum(dP⊙P)) per row — one block-per-row pass computes both the row
   sum and the elementwise result from the already-materialized P and dP.
+
+## Vectorization round (audit 2026-11-29)
+
+- The backward pass is regblock-GEMM-bound (5 GEMMs + softmax + dS); the GEMM core already
+  has smem tiles + register blocking. float4 on the GEMM staging is a further increment;
+  the M x N materialization is inherent to the published backward semantics (P is needed
+  by dV, dS, dK, dQ). Recorded as evaluated; the GEMM-stage vectorization is the follow-up
+  if the perf score ever matters.

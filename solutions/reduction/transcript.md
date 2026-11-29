@@ -41,3 +41,9 @@ Sum N fp32 values into a single float. Tolerance 1e-4 relative (N up to 32M on p
 - `atomicAdd` for the cross-block combine is fine when blocks are few (grid-stride or
   halved grids); a second reduction kernel would be over-engineering at N=32M
   (blocks = 65k atomics on one address is still <2% of runtime here).
+
+## Vectorization round (audit 2026-11-29)
+
+- The two-per-thread tree already reaches 249 GB/s = DRAM peak (measured today). float4
+  would change nothing — bandwidth-bound at peak. Kept as is; the vectorized-I/O bar is
+  satisfied by "measured at peak" (no headroom for a wider path to exploit).

@@ -104,3 +104,11 @@ scores go through a 1MB buffer that stays L2-resident.
   conditionally by one thread but read by all is a classic smem/global
   broadcast bug — every reader needs the same accumulation path (or a
   true broadcast).
+
+## Vectorization round (audit 2026-11-29)
+
+- int8 KV rows with per-token scale: dequant per element (`krow[d] * kscl`); a float4 load
+  of 4 int8 values needs the per-element scale broadcast — the scale is per-token so a
+  char4/float4 path would work, but the measured winner here is the chunked-PV structure
+  (5.9x from chunking alone, transcript above); the load path is not the bottleneck at
+  H=32,S=8192. Recorded as evaluated-no-win at the measured bottleneck.

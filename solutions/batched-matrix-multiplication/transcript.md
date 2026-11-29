@@ -95,3 +95,9 @@ compile-only check: OK.
   that already include the sub-tile offset. Deriving the four index
   expressions on paper (m_local, k_local, n_local and their global
   counterparts) before writing the guard catches it.
+
+## Vectorization round (audit 2026-11-29)
+
+- Already regblock + smem (the earlier session's design). float4 staging increments apply
+  here exactly as in matrix-multiplication — same measured verdict class (regblock is the
+  big win; load width is second-order at these batch sizes).

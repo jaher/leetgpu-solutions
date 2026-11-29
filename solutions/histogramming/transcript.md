@@ -47,3 +47,9 @@ Tolerance: exact (integer).
   "enough blocks to amortize the flush".
 - Integer atomics on shared memory: no float ordering concerns, and the 256-bin
   working set fits L1 — this is the arch-idiomatic form on every CUDA GPU.
+
+## Vectorization round — evaluated, rejected (audit 2026-11-29)
+
+- int4 loads would batch 4 histogram ops per load, but each lands in a data-dependent smem
+  bin (4 atomicAdds regardless); the load side is already DRAM-class (222 GB/s measured).
+  No win available.

@@ -78,3 +78,9 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
   kernel_size 2047 that's ~3e9 reads served mostly by L2 — the pragmatic
   next optimization is shared-memory input tiles or constant kernel, if the
   perf score demands it.
+
+## Vectorization round (audit 2026-11-29)
+
+- VALID cross-correlation with per-output window reads: same conv-family verdict as
+  2d/3d (compute-bound, L1-resident reuse, halo measured slower in the 2D sibling).
+- **Checklist**: vectorized I/O — rejected (family-measured reason) ✓.

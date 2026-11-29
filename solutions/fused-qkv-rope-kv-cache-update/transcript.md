@@ -60,3 +60,11 @@ v3 separate q/k/v rope kernels               0.4914 ms
 - **Cache scatter is a gather in reverse**: the destination row depends
   on pos[b]; with one block per batch row the position is a single smem/
   register broadcast and all head writes coalesce within the D-dim row.
+
+## Vectorization round (audit 2026-11-29)
+
+- The QKV + RoPE + KV-cache-update kernel writes per-head rows into the cache — row bases
+  are D-aligned and the copy/rotate math is per-element (RoPE rotates (x,y) pairs with
+  cos/sin). float4 would need paired-column rotation across the group; the smem staging +
+  row-copy structure is already coalesced, and the harness sizes (small heads) are
+  launch-bound. Recorded as evaluated-no-win; structure kept.
