@@ -147,7 +147,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 140 | FP8 Block-Scaled GEMM | Hard | fp8-block-scaled-gemm | done-verified | yes | sm_90 ok | sm_100 ok |
 | 141 | Flash Decoding Attention | Hard | flash-decoding-attention | pending | | sm_90 ok | sm_100 ok |
 | 142 | RMS Norm Backward | Medium | rms-norm-backward | done-verified | yes | sm_90 ok | sm_100 ok |
-| 143 | Fused Residual Add and LayerNorm with Saved Statistics | Hard | fused-residual-add-layernorm | pending | | sm_90 ok | sm_100 ok |
+| 143 | Fused Residual Add and LayerNorm with Saved Statistics | Hard | fused-residual-add-layernorm | done-verified | yes | sm_90 ok | sm_100 ok |
 | 144 | Layer Norm Backward | Medium | layer-norm-backward | done-verified | yes | sm_90 ok | sm_100 ok |
 | 145 | Paged Chunked Prefill Attention | Hard | paged-chunked-prefill-attention | pending | | sm_90 ok | sm_100 ok |
 | 146 | Fused Gate-Up Projection with SiLU | Hard | fused-gate-up-silu | done-verified | yes | sm_90 ok | sm_100 ok |
