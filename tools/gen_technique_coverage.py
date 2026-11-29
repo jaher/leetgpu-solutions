@@ -438,6 +438,14 @@ fam(['fused-gate-up-silu'],
         'G19': 'Y: 107.20ms at 4096x4096x11008 (6.89 TFLOPS — best regblock figure)',
         'G63': 'Y: SiLU-mul fused epilogue; fp32 accumulation mandated and verified',
     }))
+fam(['flash-decoding-attention'],
+    dict(STREAM_EW, **{
+        'G01': 'Y: K+V streamed once (2.15GB in 9.32ms = 230 GB/s, 99% of DRAM peak)',
+        'G02': 'Y: grid (chunks, T*H) partials + block-per-(t,h) merge',
+        'G11': 'Y: per-row scores in smem; broadcast consumption; feature-per-lane accs',
+        'G55': 'Y: split-KV (m,L,acc) partials rescaled in merge (flash-decoding combine)',
+        'G63': 'Y: lane-owns-features pass 2 (each feature written once — no warp collision)',
+    }))
 fam(['multi-head-latent-attention'],
     dict(STREAM_EW, **{
         'G01': 'Y: latent cache streams once per kernel; no per-head K/V materialization',
@@ -838,7 +846,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 139 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 140 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
