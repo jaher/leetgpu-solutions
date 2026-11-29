@@ -349,6 +349,16 @@ fam(['adder-transformer'],
         'G19': 'Y: 5.62ms at batch=100k (42-position decode per element, 44 MB logits out)',
         'G61': 'NA: softmax over <=42 positions per step, numerically safe by max-subtraction',
     }))
+fam(['sparse-matrix-dense-matmul'],
+    dict(STREAM_EW, **{
+        'G01': 'NA: dense operand reads; no vector-width lever beyond the regblock',
+        'G11': 'Y: regblock smem tiles',
+        'G13': 'Y: [BK][X+1] smem pad',
+        'G18': 'Y: 4x4 register micro-tile accumulators',
+        'G19': 'Y: 1.36ms at 4096x2048x512 (6.35 TFLOPS dense; 5.2x over best sparse-aware)',
+        'G67': 'OPT: sparsity exploitation built twice (block-rank-1 7.09ms, warp-ballot 39ms) '
+               'and rejected — at 33% density the dense pipeline wins; format-building eats the gain',
+    }))
 fam(['fp8-block-scaled-gemm'],
     dict(STREAM_EW, **{
         'G01': 'NA: fp8 byte loads coalesce as 16-byte runs; wider vectors need mma paths',
@@ -514,7 +524,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 103 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 104 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')

@@ -87,7 +87,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 72 | Stream Compaction | Medium | stream-compaction | done-verified | yes | sm_90 ok | sm_100 ok |
 | 73 | All-Pairs Shortest Paths | Hard | all-pairs-shortest-paths | pending | | sm_90 ok | sm_100 ok |
 | 74 | GPT-2 Transformer Block | Hard | gpt2-block | pending | | sm_90 ok | sm_100 ok |
-| 75 | Sparse Matrix-Dense Matrix Multiplication | Medium | sparse-matrix-dense-matmul | pending | | sm_90 ok | sm_100 ok |
+| 75 | Sparse Matrix-Dense Matrix Multiplication | Medium | sparse-matrix-dense-matmul | done-verified | yes | sm_90 ok | sm_100 ok |
 | 76 | Adder Transformer Inference | Medium | adder-transformer | done-verified | yes | sm_90 ok | sm_100 ok |
 | 77 | Integral Image | Medium | integral-image | done-verified | yes | sm_90 ok | sm_100 ok |
 | 78 | 2D FFT | Medium | 2d-fft | done-verified | yes | sm_90 ok | sm_100 ok |
