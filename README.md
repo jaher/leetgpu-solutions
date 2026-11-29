@@ -83,7 +83,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 63 | Interleave Arrays | Easy | interleave | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 64 | Weight Dequantization | Medium | weight-dequantization | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 65 | Gaussian Error Gated Linear Unit (GEGLU) | Easy | geglu | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
-| 66 | RGB to Grayscale | Easy | rgb-to-grayscale | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 66 | RGB to Grayscale | Easy | rgb-to-grayscale | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 67 | MoE Top-K Gating | Medium | moe-topk-gating | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 68 | Sigmoid Activation | Easy | sigmoid | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 69 | 2D Jacobi Stencil | Medium | jacobi-stencil-2d | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
