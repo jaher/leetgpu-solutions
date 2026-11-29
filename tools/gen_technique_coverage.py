@@ -182,6 +182,8 @@ SUB = dict(REDUCTION)
 SUB['G01'] = 'Y: int4 row-slice path, gated on span%4 + row-stride%4 + alignment'
 fam(['subarray-sum', '2d-subarray-sum', '3d-subarray-sum'], SUB)
 
+
+
 # fused-residual-add-rms-norm: float4 gated on C%4
 FRN = dict(NORM)
 FRN['G01'] = 'Y: float4 gated on C%4 (row bases 16B-aligned; vectors never span rows)'
@@ -266,6 +268,31 @@ MISC.update({
 })
 fam(['sparse-matrix-vector-multiplication', 'n-body-force', 'parallel-merge',
      'matrix-transpose', 'hadamard-transform', 'ssm-selective-scan', 'vector-addition'], MISC)
+
+# --- vectorization audit batch 3 (2026-11-29)
+CCE = dict(REDUCTION)
+CCE['G01'] = 'Y: float4 row reads (max + exp-sum passes), C%4 gate — measured 1.12x ' \
+             '(223 -> 249 GB/s, reaches DRAM peak)'
+fam(['categorical-cross-entropy-loss'], CCE)
+
+MOED = dict(MISC)
+MOED['G01'] = 'Y: float4 row copies in the scatter (D%4 gate)'
+fam(['moe-token-dispatch'], MOED)
+
+TOK = dict(NORM)
+TOK['G01'] = 'Y: float4 gather of embedding rows (D%4 gate)'
+fam(['token-embedding-layer'], TOK)
+
+MT = dict(MISC)
+MT['G01'] = 'OPT: float4 transpose evaluated — output-column component split needed, ' \
+            'and 16x16 padded tile already at DRAM peak (209 GB/s); 32x32 tile measured ' \
+            'slower (201 GB/s). Rejected.'
+MT['G10'] = 'Y: smem round-trip makes both sides coalesced'
+MT['G12'] = 'Y: +1 padding kills the transposed bank conflict'
+fam(['matrix-transpose'], MT)
+
+SUB2 = dict(SUB)
+fam(['max-subarray-sum'], dict(REDUCTION))
 
 # --------------------------------------------------------------- assembly
 TECH_IDS = [f'G{i:02d}' for i in range(1, 84)]

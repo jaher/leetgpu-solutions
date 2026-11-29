@@ -83,11 +83,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | [matrix-copy](#matrix-copy) | 14 | 11 | 58 |
 | [matrix-multiplication](#matrix-multiplication) | 25 | 17 | 41 |
 | [matrix-power](#matrix-power) | 25 | 17 | 41 |
-| [matrix-transpose](#matrix-transpose) | 16 | 11 | 56 |
+| [matrix-transpose](#matrix-transpose) | 17 | 12 | 54 |
 | [max-subarray-sum](#max-subarray-sum) | 17 | 11 | 55 |
 | [mean-squared-error](#mean-squared-error) | 17 | 11 | 55 |
 | [min-p-sampling](#min-p-sampling) | 22 | 13 | 48 |
-| [moe-token-dispatch](#moe-token-dispatch) | 22 | 13 | 48 |
+| [moe-token-dispatch](#moe-token-dispatch) | 16 | 11 | 56 |
 | [moe-topk-gating](#moe-topk-gating) | 22 | 13 | 48 |
 | [monte-carlo-integration](#monte-carlo-integration) | 17 | 11 | 55 |
 | [n-body-force](#n-body-force) | 16 | 11 | 56 |
@@ -1123,7 +1123,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | Y — float4 row reads (max + exp-sum passes), C%4 gate — measured 1.12x (223 -> 249 GB/s, reaches DRAM peak) |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -4269,11 +4269,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### matrix-transpose
 
-**16 implemented · 11 evaluated-no-win · 56 not applicable**
+**17 implemented · 12 evaluated-no-win · 54 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | OPT — float4 transpose evaluated — output-column component split needed, and 16x16 padded tile already at DRAM peak (209 GB/s); 32x32 tile measured slower (201 GB/s). Rejected. |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -4282,9 +4282,9 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G07 | NA — zero data reuse |
 | G08 | Y — scalar tail fallback |
 | G09 | NA — layout fixed by problem |
-| G10 | NA — single pass |
+| G10 | Y — smem round-trip makes both sides coalesced |
 | G11 | Y — smem staging where irregular |
-| G12 | NA |
+| G12 | Y — +1 padding kills the transposed bank conflict |
 | G13 | NA |
 | G14 | NA — no k-loop to pipeline |
 | G15 | NA — no smem use |
@@ -4629,11 +4629,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### moe-token-dispatch
 
-**22 implemented · 13 evaluated-no-win · 48 not applicable**
+**16 implemented · 11 evaluated-no-win · 56 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | Y — float4 row copies in the scatter (D%4 gate) |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -4643,10 +4643,10 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G08 | Y — scalar tail fallback |
 | G09 | NA — layout fixed by problem |
 | G10 | NA — single pass |
-| G11 | Y — smem staging of K/V tiles |
+| G11 | Y — smem staging where irregular |
 | G12 | NA |
-| G13 | Y — padded smem to kill bank conflicts |
-| G14 | Y — K/V double-buffered where smem allows |
+| G13 | NA |
+| G14 | NA — no k-loop to pipeline |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
@@ -4658,17 +4658,17 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G23 | OPT — grid covers size exactly |
 | G24 | OPT — guarded grid equal to size |
 | G25 | NA |
-| G26 | Y — dynamic smem sized to head dim |
+| G26 | NA — no smem |
 | G27 | NA — no inner loop |
 | G28 | NA — no inner loop |
 | G29 | Y — branch minimal |
-| G30 | Y — warp-shuffle reductions |
+| G30 | NA — no cross-thread exchange |
 | G31 | NA |
-| G32 | Y — expf/rsqrtf |
+| G32 | Y — expf within tolerance |
 | G33 | Y |
 | G34 | NA — fp32 data |
 | G35 | Y — branch uniform per element |
-| G36 | OPT — fp32 WMMA incomplete in CUDA 13; fp16 breaks 1e-4 tolerance |
+| G36 | NA — no matmul |
 | G37 | NA — no matmul |
 | G38 | NA — no matmul |
 | G39 | NA — no matmul |
@@ -4689,15 +4689,15 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G54 | NA |
 | G55 | NA |
 | G56 | NA |
-| G57 | Y — score+softmax+PV fused where possible |
+| G57 | NA — problem is a single op |
 | G58 | NA — memory-bound |
 | G59 | NA — memory-bound |
 | G60 | NA — no tiling |
-| G61 | Y — online softmax (FlashAttention) |
+| G61 | NA — no softmax |
 | G62 | NA — no scan |
-| G63 | OPT — fp16 breaks tolerance |
-| G64 | Y — int8/fp8 variants dequantize in-kernel |
-| G65 | NA — dense problem |
+| G63 | NA — fp32 required |
+| G64 | NA — no quantized data |
+| G65 | Y — sparsity exploited structurally |
 | G66 | NA — nothing to recompute |
 | G67 | NA |
 | G68 | Y — direct store epilogue |
@@ -7243,7 +7243,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | Y — float4 gather of embedding rows (D%4 gate) |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
