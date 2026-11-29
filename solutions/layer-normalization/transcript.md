@@ -56,3 +56,9 @@ v1 vs v4 max diff: 1.43e-06
   stage/store phases.
 - **C=1 edge**: variance is 0, so the output is bias-only (x−mean = 0);
   eps keeps rsqrtf finite — the 1×1 case exercises exactly this.
+
+## Vectorization round (audit 2026-11-29)
+
+- Already vectorized: float4 row loads/stores (`D%4==0` gate — row bases 16B-aligned),
+  warp-shuffle mean/var reductions, rsqrtf. Scalar fallback for ragged D.
+- **Checklist**: vectorized I/O ✓ (float4, D%4 gate); warp shuffles ✓; rsqrtf ✓.

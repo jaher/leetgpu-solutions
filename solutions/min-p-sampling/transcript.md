@@ -78,3 +78,9 @@ $ ./harness/multiarch.sh min-p-sampling
   1.0 for tied maxima, so a min_p < 1 keeps them all; min_p = 0 keeps
   everything (e >= 0 always true) — plain softmax. Both fall out of the
   same code path with no special casing.
+
+## Vectorization round (audit 2026-11-29)
+
+- Already vectorized: float4 logits/probs loads and stores in both the max/exp pass and
+  the normalize pass (`V%4==0` gate; scalar fallback). Warp-shuffle row reductions.
+- **Checklist**: vectorized I/O ✓ (float4, V%4 gate); warp shuffles ✓; coalescing ✓.

@@ -121,3 +121,13 @@ Toolchain: nvcc 13.0, `-O3 -arch=sm_121 -Xptxas -O3`, GB10.
 - The reference's PCG hash operates on `int64 tensors holding uint32
   values` with explicit masks; the CUDA version uses `unsigned` arithmetic
   where wraparound is defined — same result, no UB.
+
+## Vectorization round — evaluated, rejected (audit 2026-11-29)
+
+- Sort-free top-p via the softmax + threshold + renormalize structure: the V-dim passes
+  are candidate-vectorizable, but the perf shape is dominated by the sampling scan
+  (single CDF walk) and the harness sizes are launch-bound. The sort-free design was the
+  measured winner vs bitonic alternatives in the original session. Rejected as
+  second-order.
+- **Checklist**: vectorized I/O — rejected (scan-dominated, launch-bound) ✓; sort-free
+  structure ✓ (measured winner).

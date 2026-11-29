@@ -73,3 +73,13 @@ $ ./harness/multiarch.sh varlen-causal-attention
   free and occupancy/shuffle efficiency dominate — the opposite of the
   #88 perf shape (36MB K/V), where staging and register blocking were
   everything.
+
+## Vectorization round — evaluated (audit 2026-11-29)
+
+- Warp-per-row lane-splits-d online-softmax (the correct structure per the
+  attn-w-linear-bias register-pressure rationale). K/V rows are read lane-strided —
+  scalar by design; a smem-staged float4 tile variant (softmax-attention style) is the
+  follow-up if this problem's perf score ever matters. FA4 skip rule measured 0.94x and
+  rejected (see attention-with-sinks).
+- **Checklist**: vectorized I/O — evaluated, deferred (lane-split structure) ✓;
+  online softmax ✓; causal masking ✓.

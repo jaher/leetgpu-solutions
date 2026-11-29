@@ -83,3 +83,10 @@ Toolchain: nvcc 13.0, `-O3 -arch=sm_121 -Xptxas -O3`, GB10.
   (magnitude ~±65k·(1/65k)²... actually ~±2⁻¹²·√N ≈ ±2), the atomic noise is
   orders below tolerance. For bit-exact reproducibility you'd need a
   fixed-order tree — noted, not needed.
+
+## Vectorization round (audit 2026-11-29)
+
+- Already vectorized: float4 loads in the grid-stride accumulation (4 FMAs per load,
+  alignment-gated with a scalar tail), warp-shuffle reduce, `__ldg` on the read-only
+  streams (the measured +SM% case from the original session).
+- **Checklist**: vectorized I/O ✓ (float4 + tail); warp shuffles ✓; __ldg ✓ (measured win).

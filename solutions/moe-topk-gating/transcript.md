@@ -60,3 +60,13 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
   wrong rule — the harness's stable_sort reference encodes it.
 - Register top-k per thread + thread-0 merge is the same two-phase pattern
   as top-k-selection (#29) at k≤8 scale, where the merge cost is negligible.
+
+## Vectorization round — evaluated, rejected (audit 2026-11-29)
+
+- Top-k routing over E=8 experts per token: the per-token work is a tiny insertion-sorted
+  list (the book ladder's small-k case where sync overhead dominates and plain insertion
+  wins). float4 on the 8-float gate row: 8 floats = 2 float4s — marginal on a kernel whose
+  perf shape is launch-bound; the top-2 selection logic is comparison-driven. Rejected as
+  second-order.
+- **Checklist**: vectorized I/O — rejected (launch-bound small-k) ✓; insertion top-k ✓
+  (book-recommended for small k).

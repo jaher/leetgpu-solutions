@@ -70,3 +70,11 @@ $ ./harness/multiarch.sh hadamard-transform
 - **float4 on both ends**: even when the compute is smem-bound, wide
   loads/stores cut the memory-phase time; with N % 4 != 0 rows (tiny N
   here), the scalar path costs nothing to keep.
+
+## Vectorization round (audit 2026-11-29)
+
+- Already vectorized in the shipped design: float4 global loads into the smem staging,
+  log2(N) in-place smem butterfly passes, float4 scaled write-back (`N%4==0` gate with a
+  scalar fallback kernel). The butterfly itself is smem-resident (global-load width is
+  the only vectorization surface).
+- **Checklist**: vectorized I/O ✓ (float4, N%4 gate); smem butterfly ✓; coalescing ✓.

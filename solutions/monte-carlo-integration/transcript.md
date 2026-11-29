@@ -52,3 +52,10 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
 - Skeleton reuse: third problem (dot-product → MSE → this) using the same
   benchmarked reduction; each reuse is recorded in its transcript with the
   cross-reference rather than a redundant re-bench.
+
+## Vectorization round (audit 2026-11-29)
+
+- Already vectorized: float4 loads in the mean-reduction kernel (`N4 = N/4` path with a
+  scalar tail kernel for the ragged remainder) + warp-shuffle reduce + warp-leader
+  atomicAdd — the standard reduction skeleton.
+- **Checklist**: vectorized I/O ✓ (float4 + tail); warp shuffles ✓; coalescing ✓.

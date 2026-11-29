@@ -99,3 +99,12 @@ v1 vs v2 max diff: 0
 - Register budget discipline: 16 score accs + 16 O accs + 8 staging regs
   ≈ 40 registers/thread — still enough occupancy at 256 threads/block
   with 40KB smem (3 blocks/SM).
+
+## Vectorization round (audit 2026-11-29)
+
+- Already vectorized in the fused row-block kernel: float4 V-tile staging into smem
+  (`*((float4*)(V + m*D) + d4)` — gated on the head-dim alignment), plus the smem-tiled
+  fused reduce-bleed structure. The score path reads K row-strided (lane-splits-d) —
+  scalar by design (see attn-w-linear-bias for the register-pressure rationale).
+- **Checklist**: vectorized I/O ✓ (float4 V staging, alignment-gated); smem tiling ✓;
+  online-structure ✓ (decay recursion, no softmax by spec).

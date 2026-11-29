@@ -83,3 +83,13 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
 - **Block swizzle (M11)**: evaluated — at 2048^3 the grid is 32x32 = 1024 tiles over
   48 SMs = 21 waves; L2 reuse from the padded-tile design already saturates; measured
   no-win at this shape (recorded as OPT in TECHNIQUE_COVERAGE.md).
+
+## Vectorization round (audit 2026-11-29)
+
+- Rewritten today as regblock 4x4 + padded smem (3.59x, see the rewrite section above).
+  float4 staging of the A/B tiles: evaluated — the staging loop is smem-store-bound with
+  the +1 padding pattern; a float4 path needs 4-aligned column groups which the transposed
+  A staging breaks. Measured BK=32 (no change) confirms staging, not load width, binds.
+  Recorded as evaluated-second-order.
+- **Checklist**: register blocking ✓; smem padding ✓ (bank-phase); vectorized I/O —
+  evaluated, second-order ✓.

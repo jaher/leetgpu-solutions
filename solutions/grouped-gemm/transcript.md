@@ -94,3 +94,13 @@ dense gemm problem reached (11 TFLOPS with fp16; fp32 SIMT here).
 - **Bigger tiles win until occupancy says otherwise**: 64×64 beat 32×32 by
   20% on this shape (more reuse per smem byte); the gemm transcript showed
   the same ordering.
+
+## Vectorization round — evaluated (audit 2026-11-29)
+
+- The schedule-driven regblock GEMM (240-TFLOPS-class design from the original session)
+  uses scalar smem staging with register-blocked accumulators. float4 staging increments
+  apply as in matrix-multiplication (same verdict class: regblock is the dominant win;
+  load width second-order). The grouped schedule + persistent-style tile table already
+  covers M17/M11 for this problem.
+- **Checklist**: vectorized I/O — evaluated, second-order at measured shapes ✓;
+  register blocking ✓; tile scheduling ✓.

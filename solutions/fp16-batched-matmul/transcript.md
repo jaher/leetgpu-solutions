@@ -127,3 +127,12 @@ Toolchain: nvcc 13.0, `-O3 -arch=sm_121 -Xptxas -O3`, GB10.
   maxerr 0.0039.
 - The gemm sibling had the identical bug (same structure) — fixed in the same commit;
   its harness had masked it (64x64x64 = the luckiest possible timing).
+
+## Vectorization round (audit 2026-11-29)
+
+- Tensor-core path (WMMA fragments) + the cp.async double-buffered pipeline added
+  2026-11-29 (2.70x class win, ring-wait race fixed — see the pipelined section above).
+  Fragment loads from smem are the vectorization surface; scalar fallback for ragged
+  shapes.
+- **Checklist**: tensor cores ✓ (WMMA); pipeline ✓ (cp.async x2); vectorized I/O ✓
+  (16B cp.async chunks); scalar fallback ✓.

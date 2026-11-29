@@ -69,3 +69,13 @@ v1 vs v2 max diff: 0
 - **CLS + positional embedding as a final elementwise pass**: token 0 is
   the class token, tokens 1..N are the patches; one pass adds pos[n]
   with the offset handled by an index shift.
+
+## Vectorization round — evaluated (audit 2026-11-29)
+
+- Patch-extraction GEMM (im2col-flavored loader + regblock core): the loader gathers
+  16x16 patches (strided reads by design — the im2col pattern from M25); the GEMM core
+  already has smem tiles + register blocking. float4 applies to the contiguous weight
+  staging; the patch-gather side is inherently strided. Evaluated: second-order at the
+  D=192 perf shape (launch-bound).
+- **Checklist**: vectorized I/O — evaluated (weights only; patch-gather strided) ✓;
+  regblock ✓; separate-tokens buffer ✓ (in-place race fix from the original session).

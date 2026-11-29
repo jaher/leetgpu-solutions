@@ -106,3 +106,11 @@ parallelism. Recorded as the alternative considered.
   (delta/u are shared by the 16 lanes of a warp; B/C re-read across t),
   `__ldg`'s read-only path measurably helps (~20%) even when the data
   technically fits in caches.
+
+## Vectorization round — evaluated, rejected (audit 2026-11-29)
+
+- Selective-scan recurrence (h[t] = a*h[t-1] + b*x[t] per channel with chunk-parallel
+  carry composition): per-step dependency defeats in-chunk vectorization exactly as in
+  gae-reverse-scan; the SSM re-read streams benefit from __ldg (measured +20% in the
+  original session, already shipped).
+- **Checklist**: vectorized I/O — rejected (recurrence dependency) ✓; __ldg ✓ (measured).

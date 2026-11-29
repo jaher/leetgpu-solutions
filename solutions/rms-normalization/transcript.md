@@ -55,3 +55,11 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
 - eps inside the sqrt (`sqrt(mean+eps)`) matches the reference — putting it
   outside (`sqrt(mean)+eps`) is a different function; the N=1 case where
   mean=x² is large doesn't distinguish them, but tiny-mean cases would.
+
+## Vectorization round (audit 2026-11-29)
+
+- Already vectorized: float4 row path with the HW%4 alignment gate (the gsize=147
+  misaligned-crash lesson — vectors never span channels; scalar tail loop), rsqrtf,
+  warp-shuffle sum-of-squares.
+- **Checklist**: vectorized I/O ✓ (float4, HW%4 gate + scalar tail); warp shuffles ✓;
+  rsqrtf ✓.

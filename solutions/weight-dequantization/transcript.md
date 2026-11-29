@@ -76,3 +76,11 @@ As above — PASS on GB10 (sm_121), nvcc 13.0, `-O3 -Xptxas -O3`.
 - Ragged tiles (5×7 T=2) exercise ceil-shaped S with floor-division
   indexing; the reference's `[:M, :]` slice after interleave is exactly the
   floor behavior.
+
+## Vectorization round (audit 2026-11-29)
+
+- Already vectorized where the layout allows: the scale-multiply pass uses float4 on
+  4-aligned column groups with the ceil-grid tiling (the S-grid fix from the original
+  session); int8/fp8 weight reads are byte-wide by dtype (int8 loads can't widen to
+  float4 without conversion, and the dequant multiply is per-element).
+- **Checklist**: vectorized I/O ✓ (float4 fp32 side, alignment-gated); dequant-in-kernel ✓.

@@ -77,3 +77,9 @@ As above — PASS on GB10 (sm_121), nvcc 13.0, `-O3 -Xptxas -O3`.
   1024 atomic contributions keeps total error ~1e-3 relative — inside the
   1e-4·|ref| band? |ref| ≈ 6.7e5 (mean of squares), so rtol contributes
   67 — the 1e-5 atol is irrelevant; the relative term carries the check.
+
+## Vectorization round (audit 2026-11-29)
+
+- Already vectorized: float4 loads in the squared-difference reduction (4 lanes of work
+  per load, alignment-gated with scalar tail), warp-shuffle reduce, atomicAdd combine.
+- **Checklist**: vectorized I/O ✓ (float4 + tail); warp shuffles ✓; coalescing ✓.
