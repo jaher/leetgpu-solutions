@@ -51,7 +51,8 @@ smem: 16·65·3 floats = 12.5 KB — far under the limit even at this width.
 
 | variant | time | throughput |
 |---|---|---|
-| fused two-B-tile regblock + SiLU epilogue | **107.20 ms** | 6.89 TFLOPS |
+| fused two-B-tile regblock + SiLU epilogue | 107.20 ms | 6.89 TFLOPS |
+| + W11 Hilbert-curve tile order | **85.98 ms** | **8.59 TFLOPS** |
 
 **The best regblock throughput in the repo** — 738 GFLOP at 6.89 TFLOPS
 (vs ~5.5 TFLOPS typical). Why: the M=4096 × I=11008 output grid is 64×172
@@ -63,6 +64,21 @@ compute-bound with L2 absorbing much of the B re-read (each W row-block
 serves all M row-blocks in waves). The statement's fusion requirement
 (2I intermediate never in HBM) is satisfied by construction — output is
 the only M×I tensor written.
+
+## W-technique pass (wafer-techniques.md)
+
+- **W11 Hilbert-curve rasterization: APPLIED, +25%.** The W matrix is 360 MB
+  (32× the 24 MB L2); strip-order waves of ~192 CTAs span 172 column tiles ×
+  1 row — each wave re-reads its B tiles from DRAM. The Hilbert order makes
+  concurrent CTAs 2D-local, so a wave covers a square-ish region and its B
+  tiles stay L2-resident across the row dimension. Host-precomputed tile
+  order (cached per grid shape, d2xy on the covering 2^s square), one int
+  read per CTA. 107.20 → 85.98 ms (6.89 → 8.59 TFLOPS).
+- W01/W02/W03/W04/W05/W06/W07/W08/W09/W12: not applicable — the spec fixes
+  the dtype/semantics (fp32 accumulate mandated, no KV cache, no sparse
+  pattern, no batch-dependent reduction order: each output tile's full K
+  reduction is inside one CTA already — the kernel is batch-invariant by
+  construction).
 
 ## Teaching pass
 

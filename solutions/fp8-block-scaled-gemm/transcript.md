@@ -44,13 +44,25 @@ The regblock SGEMM with E4M3 decode folded into staging:
 ## Benchmarks (GB10, 2026-11-29, M=2048 N=4096 K=4096, best of 5)
 - global LUT + per-element scales: 29.48 ms (1.17 TFLOPS)
 - + smem LUT + hoisted scales: 17.67 ms (1.95)
-- + coalesced byte staging (shipped): **10.70 ms** — **3.21 TFLOPS**, 2.75x cumulative
+- + coalesced byte staging: 10.70 ms (3.21 TFLOPS)
+- + W11 Hilbert-curve tile order (shipped): **8.93 ms** — **3.85 TFLOPS**, 3.3x cumulative
   over the first correct cut.
 - **Checklist**: regblock fp32 GEMM ✓; smem LUT ✓; per-row scale hoisting ✓; coalesced
   byte loads ✓; tensor-core fp8 MMA — evaluated: CUDA 13 exposes mma.sync e4m3 on
   sm_121 and would be the next big step, deferred as an arch specialization; smem
   swizzle — the decode LUT occupies 1 KB and the tiles are already padded, bank
   conflicts on the transposed write remain a minor cost.
+
+## W-technique pass (wafer-techniques.md)
+
+- **W11 Hilbert-curve rasterization: APPLIED, +20%.** Weights 16.8 MB + inputs
+  16.8 MB = 33.6 MB ≈ 1.4× the 24 MB L2; the Hilbert order keeps a wave's tile
+  set 2D-local. 10.70 → 8.93 ms (3.21 → 3.85 TFLOPS).
+- W05 FP8 stochastic rounding: rejected — the spec's scales and reference fix
+  round-to-nearest semantics; stochastic rounding would change the declared
+  numerics (and the harness tolerance passes without it). W04: the spec fixes
+  the E4M3 payload layout — a Hadamard rotation would change what the scales
+  mean. W01: one CTA per output tile — batch-invariant by construction.
 
 ## Teaching pass
 - Block-scaled quantized GEMM = a decode pass fused into the GEMM's staging. The three

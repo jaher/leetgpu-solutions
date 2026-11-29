@@ -70,7 +70,8 @@ The #140 fp8-block-scaled-gemm structure generalized to two LUTs and a
 
 | variant | time | throughput |
 |---|---|---|
-| dual-LUT regblock, BK=16 = scale block | **29.60 ms** | **7.84 TFLOPS** |
+| dual-LUT regblock, BK=16 = scale block | 29.60 ms | 7.84 TFLOPS |
+| + W11 Hilbert-curve tile order | **26.80 ms** | **8.65 TFLOPS** |
 
 **The best GEMM throughput in the repo** (vs 6.89 for #146's two-B-tile
 fp32 regblock, 3.21 for #140's fp8). Why fp4 beats fp8 on the same
@@ -88,6 +89,17 @@ link); benches had been compiled manually. Now it links
 `solution_sm121.cu`/`solution.cu` the same way `test.sh` selects them —
 verified against the recorded fp8 (10.92 vs 10.70 ms) and
 gated-attention (40.08 vs 39.75 ms) numbers.
+
+## W-technique pass (wafer-techniques.md)
+
+- **W11 Hilbert-curve rasterization: APPLIED, +10%.** Weights 37.7 MB ≈ 1.6×
+  the 24 MB L2 — strip waves spill B tiles; the Hilbert order keeps a wave's
+  working set 2D-local. 29.60 → 26.80 ms (7.84 → 8.65 TFLOPS).
+- W03 KIVI / W04 QuaRot / W05 stochastic rounding: not applicable — the spec
+  fixes the NVFP4 format and E4M3 scales (the cache IS already 4-bit with
+  block scales); outlier rotation would change the declared quantization.
+  W01: each output tile's reduction is inside one CTA — already
+  batch-invariant. Others: no KV cache, no sparse pattern in the spec.
 
 ## Teaching pass
 

@@ -11,6 +11,7 @@
 // the same row of blocks, so no second pass over A is needed.
 #include <cuda_runtime.h>
 #include <math_constants.h>
+#include <vector>
 
 #define WB 64
 #define WN 64
@@ -19,15 +20,22 @@
 
 __global__ void __launch_bounds__(256)
 fgu_kernel(const float* __restrict__ x, const float* __restrict__ W,
-           float* __restrict__ out, int M, int H, int I) {
+           float* __restrict__ out, int M, int H, int I,
+           const int* __restrict__ tile_order) {
     __shared__ float As[WK][WB + 1];
     __shared__ float Bgs[WK][WN + 1];
     __shared__ float Bus[WK][WN + 1];
     const int tx = threadIdx.x, ty = threadIdx.y;
     const int tid = tx + ty * blockDim.x;
     const int nth = blockDim.x * blockDim.y;
-    const int row0 = blockIdx.y * WB;
-    const int col0 = blockIdx.x * WN;
+    // W11 Hilbert rasterization: the host precomputed the tile order along a
+    // Hilbert space-filling curve over the (M/WB x I/WN) grid — concurrent CTAs
+    // share both A-row and B-column tiles in L2 (24 MB on GB10), where strip
+    // order shares only one axis.
+    const int linear = tile_order ? tile_order[blockIdx.x + blockIdx.y * gridDim.x]
+                                  : (blockIdx.x + blockIdx.y * gridDim.x);
+    const int row0 = (linear / gridDim.x) * WB;
+    const int col0 = (linear % gridDim.x) * WN;
     float accg[WR][WR], accu[WR][WR];
     #pragma unroll
     for (int i = 0; i < WR; i++)
@@ -79,11 +87,58 @@ fgu_kernel(const float* __restrict__ x, const float* __restrict__ W,
     }
 }
 
+// Hilbert d2xy: map a distance along the Hilbert curve of a 2^s x 2^s grid to
+// (x, y). Standard bit-twiddling version (Warren, Hacker's Delight ch. 7-2).
+static void hilbert_d2xy(int s, unsigned d, int* xp, int* yp) {
+    int rx, ry, t = d;
+    *xp = *yp = 0;
+    for (int i = 0; i < s; i++) {
+        rx = 1 & (t / 2);
+        ry = 1 & (t ^ rx);
+        // rotate
+        if (ry == 0) {
+            if (rx == 1) { *xp = (1 << i) - 1 - *xp; *yp = (1 << i) - 1 - *yp; }
+            int tmp = *xp; *xp = *yp; *yp = tmp;
+        }
+        *xp += (1 << i) * rx;
+        *yp += (1 << i) * ry;
+        t /= 4;
+    }
+}
+
+// Build a Hilbert tile order for a (gx, gy) grid: walk the Hilbert curve of
+// the smallest 2^s square covering the grid, keeping only in-range tiles.
+static int g_order_gx = 0, g_order_gy = 0;
+static int* g_order = nullptr;
+static size_t g_order_cap = 0;
+
+static void ensure_hilbert_order(int gx, int gy) {
+    if (gx == g_order_gx && gy == g_order_gy && g_order) return;
+    int side = 1, s = 0;
+    while (side < gx || side < gy) { side <<= 1; s++; }
+    size_t need = (size_t)gx * gy;
+    if (need > g_order_cap) {
+        if (g_order) cudaFree(g_order);
+        g_order_cap = need + need / 2;
+        cudaMalloc(&g_order, g_order_cap * 4);
+    }
+    std::vector<int> h_order;
+    h_order.reserve(need);
+    for (unsigned d = 0; d < (unsigned)side * side && (int)h_order.size() < (int)need; d++) {
+        int x, y;
+        hilbert_d2xy(s, d, &x, &y);
+        if (x < gx && y < gy) h_order.push_back(y * gx + x);   // row-major index: y = row (M), x = col (I)
+    }
+    cudaMemcpy(g_order, h_order.data(), need * 4, cudaMemcpyHostToDevice);
+    g_order_gx = gx; g_order_gy = gy;
+}
+
 // x, W_gate_up, output are device pointers
 extern "C" void solve(const float* x, const float* W_gate_up, float* output,
                       int M, int H, int I) {
     dim3 tblk(16, 16);
     dim3 grid((I + WN - 1) / WN, (M + WB - 1) / WB);
-    fgu_kernel<<<grid, tblk>>>(x, W_gate_up, output, M, H, I);
+    ensure_hilbert_order(grid.x, grid.y);
+    fgu_kernel<<<grid, tblk>>>(x, W_gate_up, output, M, H, I, g_order);
     cudaDeviceSynchronize();
 }

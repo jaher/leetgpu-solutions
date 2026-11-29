@@ -15,6 +15,7 @@
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
 #include <math_constants.h>
+#include <vector>
 #include <stdint.h>
 
 #define FBM 64
@@ -42,12 +43,55 @@ __global__ void build_lut_kernel() {
     e4m3_lut[b] = sign ? -v : v;
 }
 
+
+// W11 Hilbert d2xy (Warren, Hacker's Delight 7-2) + cached tile-order table:
+// concurrent CTAs share both A-row and B-column tiles in L2 (24 MB on GB10).
+static void hilbert_d2xy(int s, unsigned d, int* xp, int* yp) {
+    int rx, ry, t = d;
+    *xp = *yp = 0;
+    for (int i = 0; i < s; i++) {
+        rx = 1 & (t / 2);
+        ry = 1 & (t ^ rx);
+        if (ry == 0) {
+            if (rx == 1) { *xp = (1 << i) - 1 - *xp; *yp = (1 << i) - 1 - *yp; }
+            int tmp = *xp; *xp = *yp; *yp = tmp;
+        }
+        *xp += (1 << i) * rx;
+        *yp += (1 << i) * ry;
+        t /= 4;
+    }
+}
+static int g_hb_gx = 0, g_hb_gy = 0;
+static int* g_hb = nullptr;
+static size_t g_hb_cap = 0;
+static void ensure_hilbert_order(int gx, int gy) {
+    if (gx == g_hb_gx && gy == g_hb_gy && g_hb) return;
+    int side = 1, s = 0;
+    while (side < gx || side < gy) { side <<= 1; s++; }
+    size_t need = (size_t)gx * gy;
+    if (need > g_hb_cap) {
+        if (g_hb) cudaFree(g_hb);
+        g_hb_cap = need + need / 2;
+        cudaMalloc(&g_hb, g_hb_cap * 4);
+    }
+    std::vector<int> ho;
+    ho.reserve(need);
+    for (unsigned d = 0; d < (unsigned)side * side && (int)ho.size() < (int)need; d++) {
+        int x, y;
+        hilbert_d2xy(s, d, &x, &y);
+        if (x < gx && y < gy) ho.push_back(y * gx + x);
+    }
+    cudaMemcpy(g_hb, ho.data(), need * 4, cudaMemcpyHostToDevice);
+    g_hb_gx = gx; g_hb_gy = gy;
+}
+
 // y[m][n] = sum_k x(m,k)*w(n,k); x M x K fp8, w N x K fp8 (both row-major, reduction
 // over K — the B operand is the N x K matrix read transposed)
 __global__ void __launch_bounds__(256)
 fp8_gemm_kernel(const uint8_t* __restrict__ x_q, const float* __restrict__ x_scales,
                 const uint8_t* __restrict__ w_q, const float* __restrict__ w_scales,
-                __half* __restrict__ y, int M, int N, int K) {
+                __half* __restrict__ y, int M, int N, int K,
+                const int* __restrict__ tile_order) {
     __shared__ float As[FBK][FBM + 1];   // As[k][m] = x-value of token row0+m at k0+k
     __shared__ float Bs[FBK][FBN + 1];   // Bs[k][n] = w-value of out-row col0+n at k0+k
     __shared__ float s_lut[256];         // smem copy of the decode LUT
@@ -55,8 +99,10 @@ fp8_gemm_kernel(const uint8_t* __restrict__ x_q, const float* __restrict__ x_sca
     const int tx = threadIdx.x, ty = threadIdx.y;
     const int tid = threadIdx.x + threadIdx.y * blockDim.x;
     const int nth = blockDim.x * blockDim.y;
-    const int row0 = blockIdx.y * FBM;
-    const int col0 = blockIdx.x * FBN;
+    const int linear = tile_order ? tile_order[blockIdx.x + blockIdx.y * gridDim.x]
+                                  : (blockIdx.x + blockIdx.y * gridDim.x);
+    const int row0 = (linear / gridDim.x) * FBM;
+    const int col0 = (linear % gridDim.x) * FBN;
     for (int i = tid; i < 256; i += nth) s_lut[i] = e4m3_lut[i];
     __syncthreads();
     float acc[FRT][FRT];
@@ -135,6 +181,7 @@ extern "C" void solve(const uint8_t* x_q, const float* x_scales, const uint8_t* 
     }
     dim3 block(16, 16);
     dim3 grid((N + FBN - 1) / FBN, (M + FBM - 1) / FBM);
-    fp8_gemm_kernel<<<grid, block>>>(x_q, x_scales, w_q, w_scales, y, M, N, K);
+    ensure_hilbert_order(grid.x, grid.y);
+    fp8_gemm_kernel<<<grid, block>>>(x_q, x_scales, w_q, w_scales, y, M, N, K, g_hb);
     cudaDeviceSynchronize();
 }
