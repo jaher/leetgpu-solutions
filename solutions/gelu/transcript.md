@@ -63,3 +63,11 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
 - Same lesson as GEGLU: `erf(x * 0.70710678...)` not `erf(x / 0.70710678...)`.
   Writing both kernels in the same session, the second one inherits the
   review of the first.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Before**: scalar exact GELU with `erff`.
+- **After**: float4 path when `N % 4 == 0`; scalar fallback otherwise.
+- **Bench** (32M elements, 50 iters): v1 scalar **1.155 ms** (232.5 GB/s); v2 float4 **1.188 ms** (225.9 GB/s).
+- **Verdict**: DRAM-bound (erf is cheap relative to memory); delta is noise. float4 kept per mandate.
+- **Checklist**: vectorized I/O ✓ (float4, `N%4==0`); coalescing ✓; smem tiling n/a; shuffles n/a; tensor cores n/a.

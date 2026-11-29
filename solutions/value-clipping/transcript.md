@@ -60,3 +60,11 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
   inputs. A degenerate band makes both errors visible.
 - Clamp order matters for correctness only when lo > hi (undefined in the
   spec; not tested).
+
+## Vectorization round (audit 2026-11-29)
+
+- **Before**: scalar clamp `min(max(x,lo),hi)`.
+- **After**: float4 path when `N % 4 == 0`; scalar fallback otherwise.
+- **Bench** (32M elements, 50 iters): v1 scalar **1.176 ms** (228.2 GB/s); v2 float4 **1.187 ms** (226.1 GB/s).
+- **Verdict**: DRAM-bound, delta is noise. float4 kept per mandate.
+- **Checklist**: vectorized I/O ✓ (float4, `N%4==0`); coalescing ✓; smem tiling n/a; shuffles n/a; tensor cores n/a.

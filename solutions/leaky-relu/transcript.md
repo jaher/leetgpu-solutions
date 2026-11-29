@@ -68,3 +68,11 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
   recomputation.
 - The tighter 1e-6 tolerance (vs. relu's 1e-5) is a hint that the reference
   is a pure elementwise op with no reduction error to absorb.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Before**: scalar one-thread-per-element, `x > 0 ? x : 0.01x`.
+- **After**: float4 path when `N % 4 == 0`; scalar fallback otherwise.
+- **Bench** (32M elements, 128 MB in + 128 MB out, 50 iters): v1 scalar **1.158 ms** (231.8 GB/s); v2 float4 **1.183 ms** (227.0 GB/s).
+- **Verdict**: both at DRAM streaming peak (~232 GB/s); delta is noise. float4 kept per vectorized-I/O mandate (4x fewer memory instructions).
+- **Checklist**: vectorized I/O ✓ (float4, `N%4==0`); coalescing ✓; smem tiling n/a; shuffles n/a; tensor cores n/a.

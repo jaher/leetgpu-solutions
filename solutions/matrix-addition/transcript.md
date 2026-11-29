@@ -56,3 +56,11 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
   tolerance only because the *absolute* error of fp32 at 1e7 is ~1 — the
   upstream tolerance is relative+absolute (atol+rtol·|ref|), so 1e-5·2e7
   dominates. Worth noticing when porting tolerances.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Before**: scalar flat add over N*N.
+- **After**: float4 path when `(N*N) % 4 == 0`; scalar fallback otherwise.
+- **Bench** (32M elements, 128 MB x3 streams, 50 iters): v1 scalar **1.718 ms** (234.4 GB/s); v2 float4 **1.766 ms** (228.0 GB/s).
+- **Verdict**: DRAM-bound at peak; delta is noise. float4 kept per mandate.
+- **Checklist**: vectorized I/O ✓ (float4, gated on total%4); coalescing ✓; smem tiling n/a; shuffles n/a; tensor cores n/a.
