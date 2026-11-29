@@ -129,3 +129,23 @@ sm_100 (B200) compile-only: `nvcc -O2 -arch=sm_100 -c solution.cu` — OK.
   scaled add, fp16 write) — the accumulator fragment is fp32 either way, and
   this keeps the alpha/beta semantics bit-compatible with the fp32-compute
   reference.
+
+## Per-arch variants (one-file-per-arch audit 2026-11-29)
+
+- `solution_sm121.cu`: WMMA 16x16x16 (11 TFLOPS on GB10, runtime-verified) — unchanged.
+- `solution_sm90.cu` (H100/H200): mma.sync m16n8k16 f16 tensor cores, 128x128 block tile
+  (Hopper 228 KB smem), double-buffered cp.async K-pipeline, 4 warps x 64x64 chunks,
+  fp32 accum, alpha/beta epilogue.
+- `solution_sm100.cu` (B200): same tensor-core core with cp.async.bulk (1-D TMA) +
+  mbarrier-tracked stage loads.
+- **Toolchain finding (verified on this box, 2026-11-29)**: CUDA 13.0's ptxas removed the
+  arch-specific targets `sm_90a` and `sm_100a`. wgmma.mma_async/commit_group/wait_group are
+  rejected with "not supported on .target 'sm_90'" and tcgen05.* with "not supported on
+  .target 'sm_100'", for every -arch flag (sm_90a/compute_90a/sm_100a all map to base
+  targets). wgmma and tcgen05 are therefore NOT implementable under the installed CUDA 13.0;
+  mma.sync compiles on sm_90, sm_100 and sm_121 and is the supported tensor-core path on all
+  three. cp.async and cp.async.bulk+mbarrier DO compile on all three targets and are used in
+  the sm90/sm100 variants. If a CUDA 12.x toolchain (or a fixed 13.x) becomes available,
+  wgmma (sm_90) and tcgen05+TMEM (sm_100) variants should be revisited per G36-G38.
+- STATUS: sm90/sm100 files compile-verified (-arch=sm_90 / sm_100); runtime verification on
+  those architectures pending hardware access. GB10 runtime is the sm121 file.
