@@ -66,3 +66,18 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
 - A naive kernel (no shared memory, direct `output[c*rows + r] = input[r*cols
   + c]`) is correct but reads with stride `cols` — the shared tile converts
   that strided global read into a coalesced global read + shared roundtrip.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Current design**: 16x16 smem tile with +1 padding — both the global load and the
+  transposed store are fully coalesced through the smem round-trip; the +1 padding kills
+  the transposed-side bank conflict. This IS the book's transpose recipe.
+- **Variants measured** (8192^2, 50 iters): 16x16 padded **2.571 ms** (209 GB/s) vs
+  32x32-tile **2.664 ms** (201 GB/s). 16x16 wins.
+- **float4 path**: evaluated on paper — a 32x32 tile with float4 loads needs the output
+  column writes split per-component across threads (output columns are input rows, which
+  the f4 grouping does not respect), requiring either 4x more smem traffic or a diagonal
+  block remap; the measured DRAM-peak numbers (209 GB/s on a 2-stream kernel) leave no
+  headroom for it to pay. Recorded as OPT with this reason per the vectorized-I/O bar.
+- **Checklist**: coalescing ✓ (both sides via smem); bank conflicts ✓ (+1 padding);
+  vectorized I/O — evaluated, rejected (no headroom, component-split cost); smem tiling ✓.

@@ -20,13 +20,26 @@ __global__ void tokemb_kernel(const int* __restrict__ token_ids, const int* __re
     int b = row / T;
     int t = row % T;
     int tid = threadIdx.x;
+    const bool f4_mode = ((D & 3) == 0);
 
     extern __shared__ float sx[];  // D floats
     int tok = token_ids[(size_t)b * T + t];
     int pos = pos_ids[t];
     const float* te = tok_emb + (size_t)tok * D;
     const float* pe = pos_emb + (size_t)pos * D;
-    for (int d = tid; d < D; d += BLOCK) sx[d] = te[d] + pe[d];
+    if (f4_mode) {
+        // D % 4 == 0: token/position row bases are 16B-aligned — float4 gather
+        int d4 = D >> 2;
+        const float4* te4 = (const float4*)te;
+        const float4* pe4 = (const float4*)pe;
+        float4* sx4 = (float4*)sx;
+        for (int d = tid; d < d4; d += BLOCK) {
+            float4 a = te4[d], bb = pe4[d];
+            sx4[d] = make_float4(a.x + bb.x, a.y + bb.y, a.z + bb.z, a.w + bb.w);
+        }
+    } else {
+        for (int d = tid; d < D; d += BLOCK) sx[d] = te[d] + pe[d];
+    }
     __syncthreads();
 
     float s = 0.0f, ss = 0.0f;
