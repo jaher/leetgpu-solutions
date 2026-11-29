@@ -60,7 +60,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 40 | Batch Normalization | Medium | batch-normalization | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 41 | Simple Inference | Easy | simple-inference | done-verified (CUDA-equivalent; site submission is PyTorch track) | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 42 | 2D Max Pooling | Medium | 2d-max-pooling | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
-| 43 | Count Array Element | Medium | count-array-element | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 43 | Count Array Element | Medium | count-array-element | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 44 | Count 2D Array Element | Medium | count-2d-array-element | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 45 | Count 3D Array Element | Medium | count-3d-array-element | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 46 | BFS Shortest Path | Hard | bfs-shortest-path | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
