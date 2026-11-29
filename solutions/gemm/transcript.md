@@ -166,3 +166,16 @@ sm_100 (B200) compile-only: `nvcc -O2 -arch=sm_100 -c solution.cu` — OK.
   warp owns its buffer; no cross-warp sync needed in the epilogue).
 - **Checklist updates**: M13 multi-stage pipeline ✓ (cp.async x2 stages); M02 cp.async ✓;
   M09 fragment model ✓ (pre-existing); tensor cores ✓ (WMMA, pre-existing).
+
+## Ring-wait race fix (2026-11-29, post-commit verification)
+
+- The pipelined WMMA epilogue initially PASSED the harness but a deeper standalone
+  correctness sweep at other shapes exposed a **cp.async ring-wait race**: the
+  `wait_group 1` sat AFTER the fragment loads, so the final ring iteration read a stage
+  whose cp.asyncs were still in flight (with nstages=2 the window is the whole second
+  tile — errors up to 3.5 at BATCH=32 64^3 in the sibling bmm kernel).
+- **Fix**: issue the prefetch, then `wait_group 1` (or 0 when nothing was issued on the
+  last iteration) BEFORE the fragment loads; `__syncthreads` after. Verified: harness PASS
+  both gemm and fp16-batched-matmul; standalone maxerr 0.0039 (fp16 rounding level) at
+  the 32x256x256x256 perf shape.
+- Perf unchanged: 2.69x over unpipelined WMMA (1.656 -> 0.616 ms at 2048^3).

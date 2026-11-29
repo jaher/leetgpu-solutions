@@ -107,7 +107,18 @@ gemm_wmma_pipe_kernel(const half* __restrict__ A, const half* __restrict__ B, ha
     int nstages = K / GBK;
     for (int t = 0; t < nstages; t++) {
         int s = t & 1;
-        if (t + 1 < nstages) stage(s ^ 1, (t + 1) * GBK);
+        bool prefetched = (t + 1 < nstages);
+        if (prefetched) stage(s ^ 1, (t + 1) * GBK);
+        // stage s was loaded by a group committed at an earlier iteration; the only
+        // group allowed in flight is the one just issued for s^1 (consumed next
+        // iteration). On the last iteration nothing was issued -> drain all.
+        // This wait MUST sit before the fragment loads below or the last-ring
+        // iteration reads a stage whose cp.asyncs are still in flight.
+        if (prefetched)
+            asm volatile("cp.async.wait_group 1;\n");
+        else
+            asm volatile("cp.async.wait_group 0;\n");
+        __syncthreads();
         #pragma unroll
         for (int mi = 0; mi < 2; mi++) {
             #pragma unroll
@@ -122,7 +133,6 @@ gemm_wmma_pipe_kernel(const half* __restrict__ A, const half* __restrict__ B, ha
                 }
             }
         }
-        asm volatile("cp.async.wait_group 1;\n");
         __syncthreads();
     }
     // per-warp staging (all 4 warps store concurrently — a single shared buffer

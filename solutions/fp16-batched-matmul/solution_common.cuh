@@ -88,9 +88,106 @@ __global__ void bmm_scalar_kernel(const half* A, const half* B, half* C, int BAT
 }
 
 // A, B, C are device pointers
+
+// ---- Pipelined variant (per batch): cp.async double-buffered 64x64 tile ----
+#define PBM 64
+#define PBN 64
+#define PBK 32
+
+__global__ void __launch_bounds__(128)
+bmm_pipe_kernel(const half* __restrict__ A, const half* __restrict__ B, half* __restrict__ C,
+                int BATCH, int M, int N, int K) {
+    int batch = blockIdx.x;
+    extern __shared__ half sm[];
+    half* sA[2] = { sm, sm + PBM * PBK };
+    half* sB[2] = { sm + 2 * PBM * PBK, sm + 2 * PBM * PBK + PBK * PBN };
+    int tid = threadIdx.x;
+    int warp = tid >> 5, wm = warp >> 1, wn = warp & 1;
+    int tm = blockIdx.y * PBM + wm * 32;
+    int tn = blockIdx.z * PBN + wn * 32;
+
+    const half* Ab = A + (size_t)batch * M * K;
+    const half* Bb = B + (size_t)batch * K * N;
+    half* Cb = C + (size_t)batch * M * N;
+
+    wmma::fragment<wmma::accumulator, 16, 16, 16, float> c[4];
+    #pragma unroll
+    for (int i = 0; i < 4; i++) wmma::fill_fragment(c[i], 0.0f);
+
+    auto cp16 = [&](void* sp, const void* gp) {
+        unsigned ss = (unsigned)__cvta_generic_to_shared(sp);
+        asm volatile("cp.async.cg.shared.global [%0], [%1], 16;\n" :: "r"(ss), "l"(gp));
+    };
+    auto stage = [&](int s, int k0) {
+        for (int idx = tid * 8; idx < PBM * PBK; idx += 128 * 8) {
+            int r = idx / PBK, cc = idx % PBK;
+            cp16(sA[s] + r * PBK + cc, Ab + (size_t)(blockIdx.y * PBM + r) * K + k0 + cc);
+        }
+        for (int idx = tid * 8; idx < PBK * PBN; idx += 128 * 8) {
+            int r = idx / PBN, cc = idx % PBN;
+            cp16(sB[s] + r * PBN + cc, Bb + (size_t)(k0 + r) * N + blockIdx.z * PBN + cc);
+        }
+        asm volatile("cp.async.commit_group;\n");
+    };
+    stage(0, 0);
+    asm volatile("cp.async.wait_group 0;\n");
+    __syncthreads();
+
+    int nstages = K / PBK;
+    for (int t = 0; t < nstages; t++) {
+        int s = t & 1;
+        bool prefetched = (t + 1 < nstages);
+        if (prefetched) stage(s ^ 1, (t + 1) * PBK);
+        // stage s was loaded by a group committed at an earlier iteration; the only
+        // group allowed in flight is the one just issued for s^1 (consumed next
+        // iteration). On the last iteration nothing was issued -> drain all.
+        // This wait MUST sit before the fragment loads below or the last-ring
+        // iteration reads a stage whose cp.asyncs are still in flight.
+        if (prefetched)
+            asm volatile("cp.async.wait_group 1;\n");
+        else
+            asm volatile("cp.async.wait_group 0;\n");
+        __syncthreads();
+        #pragma unroll
+        for (int mi = 0; mi < 2; mi++) {
+            #pragma unroll
+            for (int ni = 0; ni < 2; ni++) {
+                #pragma unroll
+                for (int kk = 0; kk < PBK; kk += 16) {
+                    wmma::fragment<wmma::matrix_a, 16, 16, 16, half, wmma::row_major> a;
+                    wmma::fragment<wmma::matrix_b, 16, 16, 16, half, wmma::row_major> b;
+                    wmma::load_matrix_sync(a, sA[s] + (wm * 32 + mi * 16) * PBK + kk, PBK);
+                    wmma::load_matrix_sync(b, sB[s] + kk * PBN + wn * 32 + ni * 16, PBN);
+                    wmma::mma_sync(c[mi * 2 + ni], a, b, c[mi * 2 + ni]);
+                }
+            }
+        }
+        __syncthreads();
+    }
+    __shared__ float sc[4][16 * 16];   // per-warp staging (no cross-warp race)
+    #pragma unroll
+    for (int mi = 0; mi < 2; mi++) {
+        #pragma unroll
+        for (int ni = 0; ni < 2; ni++) {
+            wmma::store_matrix_sync(sc[warp], c[mi * 2 + ni], 16, wmma::mem_row_major);
+            __syncwarp();
+            for (int idx = threadIdx.x & 31; idx < 256; idx += 32) {
+                int r = tm + mi * 16 + idx / 16, cc = tn + ni * 16 + idx % 16;
+                Cb[(size_t)r * N + cc] = __float2half(sc[warp][idx]);
+            }
+        }
+    }
+}
+
 extern "C" void solve(const half* A, const half* B, half* C, int BATCH, int M, int N, int K) {
-    bool wmma_ok = (M % 16 == 0) && (N % 16 == 0) && (K % 16 == 0);
-    if (wmma_ok) {
+    bool pipe_ok = (M % PBM == 0) && (N % PBN == 0) && (K % PBK == 0);
+    if (pipe_ok) {
+        // fast path: cp.async double-buffered pipelined WMMA (64x64 tiles per batch)
+        int smem = 2 * (PBM * PBK + PBK * PBN) * 2;
+        cudaFuncSetAttribute(bmm_pipe_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, smem);
+        dim3 pgrid(BATCH, M / PBM, N / PBN);
+        bmm_pipe_kernel<<<pgrid, 128, smem>>>(A, B, C, BATCH, M, N, K);
+    } else if ((M % 16 == 0) && (N % 16 == 0) && (K % 16 == 0)) {
         dim3 grid(BATCH, (M + 16 * WARP_M - 1) / (16 * WARP_M),
                   (N + 16 * WARP_N - 1) / (16 * WARP_N));
         bmm_wmma_kernel<<<grid, 32 * WARP_M * WARP_N>>>(A, B, C, BATCH, M, N, K);

@@ -113,3 +113,17 @@ Toolchain: nvcc 13.0, `-O3 -arch=sm_121 -Xptxas -O3`, GB10.
   WGMMA (sm_90) and tcgen05 (sm_100) are per-arch ceilings that change the
   memory plumbing (TMA descriptors, mbarriers) more than the math. The
   solution keeps one portable kernel and notes the per-arch upgrade path.
+
+## Pipelined WMMA variant + ring-wait race fix (2026-11-29)
+
+- **M13 applied**: cp.async double-buffered 64x64 tile per batch (BK=32, 2 stages), 2x2
+  warps x 2x2 WMMA tiles, per-warp fp32 staging in the epilogue. Dispatch: pipe path when
+  M%64==0 && N%64==0 && K%32==0; WMMA 32x32 path for other 16-multiples; scalar for
+  ragged shapes.
+- **Race found and fixed**: the ring `wait_group 1` originally sat after the fragment
+  loads — the last ring iteration read a stage still being written by cp.async (batch-32
+  standalone showed errors up to 3.5). Fixed by waiting before the loads (wait_group 1
+  with a prefetch in flight, 0 on the final iteration). Verified at the perf shape:
+  maxerr 0.0039.
+- The gemm sibling had the identical bug (same structure) — fixed in the same commit;
+  its harness had masked it (64x64x64 = the luckiest possible timing).
