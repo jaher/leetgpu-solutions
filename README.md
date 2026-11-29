@@ -150,7 +150,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 143 | Fused Residual Add and LayerNorm with Saved Statistics | Hard | fused-residual-add-layernorm | pending | | sm_90 ok | sm_100 ok |
 | 144 | Layer Norm Backward | Medium | layer-norm-backward | done-verified | yes | sm_90 ok | sm_100 ok |
 | 145 | Paged Chunked Prefill Attention | Hard | paged-chunked-prefill-attention | pending | | sm_90 ok | sm_100 ok |
-| 146 | Fused Gate-Up Projection with SiLU | Hard | fused-gate-up-silu | pending | | sm_90 ok | sm_100 ok |
+| 146 | Fused Gate-Up Projection with SiLU | Hard | fused-gate-up-silu | done-verified | yes | sm_90 ok | sm_100 ok |
 | 147 | Gated Attention | Hard | gated-attention | pending | | sm_90 ok | sm_100 ok |
 | 148 | Differential Attention | Hard | differential-attention | pending | | sm_90 ok | sm_100 ok |
 | 149 | Fused RMSNorm and W8A8 Linear | Hard | rmsnorm-w8a8-linear | done-verified | yes | sm_90 ok | sm_100 ok |

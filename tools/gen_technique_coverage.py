@@ -412,6 +412,14 @@ fam(['fp8-block-scaled-gemm'],
         'G36': 'OPT: fp8 mma.sync m16n8k32 available on sm_121 — next step, deferred',
         'G63': 'Y: fp8 decode via smem LUT fused into GEMM staging; fp16 output',
     }))
+fam(['fused-gate-up-silu'],
+    dict(STREAM_EW, **{
+        'G01': 'Y: W (360MB) streams per A-row-block; output-only HBM writes (2I fused away)',
+        'G11': 'Y: two-B-tile regblock (gate+up share one staged A), 12.5KB smem',
+        'G18': 'Y: dual 4x4 register micro-tile accumulator sets',
+        'G19': 'Y: 107.20ms at 4096x4096x11008 (6.89 TFLOPS — best regblock figure)',
+        'G63': 'Y: SiLU-mul fused epilogue; fp32 accumulation mandated and verified',
+    }))
 fam(['dit-block'],
     dict(STREAM_EW, **{
         'G01': 'Y: LN-mod/residual passes stream tokens; GEMMs regblock; flash KV staged',
@@ -770,7 +778,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 131 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 132 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
