@@ -120,3 +120,11 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
 - GEGLU vs. SwiGLU: gelu on the **second** half, silu on the **first**. The
   two kernels otherwise share the half-split structure; keeping them
   side-by-side in the codebase makes the asymmetry obvious.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Before**: scalar gate × gelu(gate-input) with two scalar loads per thread.
+- **After**: float4 path when `halfN % 4 == 0` (both halves 16B-aligned; each thread loads one float4 from each half, writes one float4); scalar fallback otherwise.
+- **Bench** (8M output elems: 64 MB read + 32 MB write, 50 iters): v1 scalar **0.442 ms** (227.8 GB/s); v2 float4 **0.469 ms** (214.8 GB/s).
+- **Verdict**: DRAM-bound; delta is noise-to-slightly-worse. float4 kept per mandate (half the memory instructions).
+- **Checklist**: vectorized I/O ✓ (float4, `halfN%4==0`); coalescing ✓; smem tiling n/a (no reuse); shuffles n/a; tensor cores n/a.

@@ -58,3 +58,11 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
 - The output index arithmetic `2i`/`2i+1` is the only failure point; the
   harness's odd-N cases (1, 3, 255) catch an off-by-one in the second
   stream.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Before**: each thread wrote 2 scattered floats (out[2i], out[2i+1]) — 2 store instructions per thread, though still fully coalesced at warp level (consecutive threads write consecutive pairs).
+- **After**: float4 path when `N % 4 == 0`: each thread loads A[i]/B[i] as float4 and writes two consecutive float4s holding the interleaved pairs (a.x,b.x,a.y,b.y | a.z,b.z,a.w,b.w); scalar fallback otherwise.
+- **Bench** (32M elems/array: 256 MB read + 256 MB write, 50 iters): v1 scalar **2.387 ms** (224.9 GB/s); v2 float4 **2.378 ms** (225.7 GB/s).
+- **Verdict**: tie at DRAM peak; float4 kept per mandate (4x fewer issued instructions; identical throughput).
+- **Checklist**: vectorized I/O ✓ (float4, `N%4==0`); coalescing ✓ (both paths); smem tiling n/a; shuffles n/a; tensor cores n/a.

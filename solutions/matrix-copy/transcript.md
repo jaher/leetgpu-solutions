@@ -53,3 +53,11 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
 - When a challenge's kernel does no computation, ask whether a library call
   (`cudaMemcpy`) would do — here the answer is yes, but the pedagogical
   contract of the challenge (write a kernel) favors the kernel.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Before**: scalar flat copy over N*N.
+- **After**: float4 path when `(N*N) % 4 == 0`; scalar fallback otherwise.
+- **Bench** (32M elems, 128 MB read + 128 MB write, 50 iters): v1 scalar **1.155 ms** (232.5 GB/s); v2 float4 **1.220 ms** (220.0 GB/s).
+- **Verdict**: DRAM-bound; delta noise. float4 kept per mandate.
+- **Checklist**: vectorized I/O ✓ (float4, total%4 gate); coalescing ✓; smem tiling n/a (no reuse); shuffles n/a; tensor cores n/a.

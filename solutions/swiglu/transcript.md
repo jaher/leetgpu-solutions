@@ -65,3 +65,11 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
 - With inputs to ±100, silu(x1) saturates to x1 (positive) or ~0 (negative);
   the product then ranges to ±1e4·... — the 1e-4 absolute + 1e-5 relative
   tolerance accommodates fp32 exp drift at these magnitudes.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Before**: scalar silu(a) * b with two scalar loads per thread.
+- **After**: float4 path when `halfN % 4 == 0`; scalar fallback otherwise.
+- **Bench** (8M output elems, 50 iters): v1 scalar **0.441 ms** (228.5 GB/s); v2 float4 **0.474 ms** (212.4 GB/s).
+- **Verdict**: DRAM-bound; delta noise. float4 kept per mandate.
+- **Checklist**: vectorized I/O ✓ (float4, `halfN%4==0`); coalescing ✓; smem tiling n/a; shuffles n/a; tensor cores n/a.

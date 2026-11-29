@@ -59,3 +59,11 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
 - This is bandwidth-trivial (each element read+written once) and the swap is
   the only race-free pattern that needs no synchronization: disjoint pairs,
   no ordering requirements.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Before**: scalar pairwise swap `input[i] <-> input[N-1-i]`.
+- **After** (`N % 4 == 0`): view array as n4 float4 blocks; thread i swaps block i with block n4-1-i with all four components reversed (element order flips correctly), plus in-place component reversal for the odd middle block; scalar fallback otherwise.
+- **Bug found and fixed during development**: at n4==1 (N=4), i==j for the single block and the swap guard skipped it entirely → N=4 case returned unreversed. Added the `i == j` middle-block branch.
+- **Bench** (32M elems in place, 50 iters): v1 scalar **1.285 ms** (209.0 GB/s); v2 float4 **1.239 ms** (216.7 GB/s) — float4 ~4% faster (fewer instructions, reverse-adjacent access pattern stress is identical).
+- **Checklist**: vectorized I/O ✓ (float4 with component reversal, `N%4==0`); coalescing ✓ (two streams, start/end); smem tiling n/a; shuffles n/a; tensor cores n/a.
