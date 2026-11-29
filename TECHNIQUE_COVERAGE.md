@@ -45,7 +45,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | [3d-subarray-sum](#3d-subarray-sum) | 17 | 11 | 55 |
 | [attention-with-sinks](#attention-with-sinks) | 22 | 13 | 48 |
 | [attn-w-linear-bias](#attn-w-linear-bias) | 22 | 13 | 48 |
-| [batch-normalization](#batch-normalization) | 18 | 12 | 53 |
+| [batch-normalization](#batch-normalization) | 17 | 13 | 53 |
 | [batched-matrix-multiplication](#batched-matrix-multiplication) | 25 | 17 | 41 |
 | [beam-search-step](#beam-search-step) | 22 | 13 | 48 |
 | [categorical-cross-entropy-loss](#categorical-cross-entropy-loss) | 17 | 11 | 55 |
@@ -99,7 +99,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | [reduction](#reduction) | 17 | 11 | 55 |
 | [relu](#relu) | 14 | 11 | 58 |
 | [reverse-array](#reverse-array) | 14 | 11 | 58 |
-| [rgb-to-grayscale](#rgb-to-grayscale) | 17 | 11 | 55 |
+| [rgb-to-grayscale](#rgb-to-grayscale) | 13 | 12 | 58 |
 | [rms-normalization](#rms-normalization) | 18 | 12 | 53 |
 | [rope-embedding](#rope-embedding) | 18 | 12 | 53 |
 | [segmented-prefix-sum](#segmented-prefix-sum) | 18 | 11 | 54 |
@@ -403,7 +403,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | Y — int4 row-slice path, gated on span%4 + row-stride%4 + alignment |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -583,7 +583,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | Y — int4 row-slice path, gated on span%4 + row-stride%4 + alignment |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -849,11 +849,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### batch-normalization
 
-**18 implemented · 12 evaluated-no-win · 53 not applicable**
+**17 implemented · 13 evaluated-no-win · 53 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | OPT — float4 apply attempted, reverted — 4-element groups straddle channel boundaries for general C (per-element idx%C defeats vectorization) |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -1303,14 +1303,14 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | Y — uint4 16B/pixel — measured 1.44x (byte path 153 -> 221 GB/s) |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
 | G05 | NA — streaming, nothing to evict |
 | G06 | NA — fp32 mandated by problem |
 | G07 | NA — zero data reuse |
-| G08 | Y — scalar tail fallback |
+| G08 | Y — alignment + npix%4 gates with scalar fallback |
 | G09 | NA — layout fixed by problem |
 | G10 | NA — single pass |
 | G11 | NA — no reuse to stage in smem |
@@ -1393,7 +1393,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | Y — int4 compare path (4 compares/load), alignment-gated |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -1483,7 +1483,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | Y — int4 compare path (4 compares/load), alignment-gated |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -1573,7 +1573,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | Y — int4 compare path (4 compares/load), alignment-gated |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -2113,7 +2113,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | Y — float4 gated on C%4 (row bases 16B-aligned; vectors never span rows) |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -5709,11 +5709,11 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 ### rgb-to-grayscale
 
-**17 implemented · 11 evaluated-no-win · 55 not applicable**
+**13 implemented · 12 evaluated-no-win · 58 not applicable**
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | OPT — float4 attempted, measured 0.78x (pixel-strided (H,W,3) layout breaks 16B sectors; scalar already at DRAM peak 242 GB/s) — rejected, kept scalar |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
@@ -5723,15 +5723,15 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G08 | Y — scalar tail fallback |
 | G09 | NA — layout fixed by problem |
 | G10 | NA — single pass |
-| G11 | Y — block partials staged in smem |
+| G11 | NA — no reuse to stage in smem |
 | G12 | NA |
 | G13 | NA |
-| G14 | Y — two-phase reduction |
+| G14 | NA — no k-loop to pipeline |
 | G15 | NA — no smem use |
 | G16 | NA |
 | G17 | NA — low register count |
 | G18 | NA — 1 op/elem, nothing to keep in registers |
-| G19 | Y — occupancy-checked |
+| G19 | Y — measured at DRAM peak |
 | G20 | Y — 256-thread blocks |
 | G21 | OPT — no spills detected, bounds not binding |
 | G22 | OPT — 1-elem/thread reaches peak |
@@ -5742,7 +5742,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G27 | NA — no inner loop |
 | G28 | NA — no inner loop |
 | G29 | Y — branch minimal |
-| G30 | Y — warp shuffle tree |
+| G30 | NA — no cross-thread exchange |
 | G31 | NA |
 | G32 | Y — expf within tolerance |
 | G33 | Y |
@@ -5769,12 +5769,12 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 | G54 | NA |
 | G55 | NA |
 | G56 | NA |
-| G57 | NA — single reduction op |
+| G57 | NA — problem is a single op |
 | G58 | NA — memory-bound |
 | G59 | NA — memory-bound |
 | G60 | NA — no tiling |
-| G61 | NA |
-| G62 | NA — order not required |
+| G61 | NA — no softmax |
+| G62 | NA — no scan |
 | G63 | NA — fp32 required |
 | G64 | NA — no quantized data |
 | G65 | NA — dense problem |
@@ -7063,7 +7063,7 @@ implemented and benchmarked before the table is regenerated (see transcripts).
 
 | Technique | Verdict |
 |---|---|
-| G01 | Y |
+| G01 | Y — int4 row-slice path, gated on span%4 + row-stride%4 + alignment |
 | G02 | Y |
 | G03 | OPT — __ldg hurts L2-resident streams |
 | G04 | NA — no reuse window to pin |
