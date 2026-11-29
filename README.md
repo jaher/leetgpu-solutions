@@ -65,7 +65,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 50 | RMS Normalization | Medium | rms-normalization | done-verified | yes | sm_90 ok | sm_100 ok |
 | 51 | Max Subarray Sum | Medium | max-subarray-sum | done-verified | yes | sm_90 ok | sm_100 ok |
 | 52 | Sigmoid Linear Unit (SiLU) | Easy | silu | done-verified | yes | sm_90 ok | sm_100 ok |
-| 53 | Causal Self-Attention | Hard | causal-attention | pending | | sm_90 ok | sm_100 ok |
+| 53 | Causal Self-Attention | Hard | causal-attention | done-verified | yes | sm_90 ok | sm_100 ok |
 | 54 | Swish-Gated Linear Unit (SwiGLU) | Easy | swiglu | done-verified | yes | sm_90 ok | sm_100 ok |
 | 55 | Attention with Linear Biases | Medium | attn-w-linear-bias | done-verified | yes | sm_90 ok | sm_100 ok |
 | 56 | Linear Self-Attention | Hard | linear-attention | pending | | sm_90 ok | sm_100 ok |

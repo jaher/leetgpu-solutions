@@ -412,6 +412,15 @@ fam(['fp8-block-scaled-gemm'],
         'G36': 'OPT: fp8 mma.sync m16n8k32 available on sm_121 — next step, deferred',
         'G63': 'Y: fp8 decode via smem LUT fused into GEMM staging; fp16 output',
     }))
+fam(['causal-attention'],
+    dict(STREAM_EW, **{
+        'G01': 'Y: QK/PV regblocks stream Q/K/V; score matrix 100MB DRAM-resident',
+        'G02': 'Y: 2D regblock grids (QK, PV) + block-per-row softmax',
+        'G11': 'Y: regblock tiles; softmax block row in smem partials',
+        'G19': 'Y: 8.68ms at M=5000,d=128 (0.74 TFLOPS; flash 32.7ms rejected — no head amortization)',
+        'G48': 'Y: causal mask in QK epilogue (-inf) + softmax zeros future keys for PV',
+        'G55': 'Y: materialized S=QK^T -> softmax -> SV pipeline (flash worst case is single-head)',
+    }))
 fam(['multi-head-cross-attention'],
     dict(STREAM_EW, **{
         'G01': 'Y: flash KV staging streams K/V per head (H*D stride)',
@@ -734,7 +743,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 127 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 128 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
