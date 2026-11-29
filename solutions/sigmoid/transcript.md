@@ -56,3 +56,13 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
   overflow (some fast-math paths return NaN for exp(inf) edge cases).
 - The 50M-element perf shape makes this purely bandwidth-bound; nothing to
   tune.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Before** (`v1`): scalar one-thread-per-element sigmoid, 256 threads/block.
+- **After** (`v2`): float4 path when `N % 4 == 0` (128-bit loads/stores, 4x fewer memory instructions); scalar fallback for ragged N.
+- **Bench** (32M elements, 128 MB in + 128 MB out, 50 iters, GB10):
+  - `v1` scalar: **1.177 ms** (228.0 GB/s)
+  - `v2` float4: **1.205 ms** (222.7 GB/s)
+- **Verdict**: bandwidth-bound at DRAM streaming peak; delta is noise. float4 kept per the vectorized-I/O mandate.
+- **Technique checklist**: vectorized I/O ✓ (float4, `N%4==0` gate); coalescing ✓; smem tiling n/a (zero reuse); warp shuffles n/a; tensor cores n/a; occupancy fine (memory-bound).

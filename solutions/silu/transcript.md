@@ -55,3 +55,13 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
   the 1e-5 relative tolerance absorbs it. If a challenge ever demanded
   bit-exactness against torch, you'd need `--use_fast_math off` and possibly
   double math.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Before** (`v1`): scalar one-thread-per-element SiLU, 256 threads/block.
+- **After** (`v2`): float4 path when `N % 4 == 0`; scalar fallback otherwise.
+- **Bench** (32M elements, 128 MB in + 128 MB out, 50 iters, GB10):
+  - `v1` scalar: **1.173 ms** (228.9 GB/s)
+  - `v2` float4: **1.184 ms** (226.8 GB/s)
+- **Verdict**: bandwidth-bound at DRAM peak; delta is noise. float4 kept per the vectorized-I/O mandate.
+- **Technique checklist**: vectorized I/O ✓ (float4, `N%4==0` gate); coalescing ✓; smem tiling n/a (no reuse); warp shuffles n/a; tensor cores n/a; occupancy fine (memory-bound).

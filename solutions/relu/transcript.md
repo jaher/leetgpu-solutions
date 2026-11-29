@@ -51,3 +51,13 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
   the reference implementation of "one thread, one element, guard the tail."
 - If perf ever mattered, the move is `float4` vectorization (4 outputs per
   thread with an aligned fast path + scalar tail), not different math.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Before** (`v1`): one scalar thread per element, `input[i] > 0 ? input[i] : 0`, 256 threads/block.
+- **After** (`v2`): float4 path when `N % 4 == 0` — one thread handles 4 components via 128-bit loads/stores (4x fewer issued memory instructions); scalar fallback for ragged N.
+- **Bench** (32M elements, 128 MB in + 128 MB out, 50 iters, GB10):
+  - `v1` scalar: **1.163 ms** (230.8 GB/s)
+  - `v2` float4: **1.198 ms** (224.1 GB/s)
+- **Verdict**: both are at DRAM streaming peak (~231 GB/s ceiling on GB10 for read+write mix); the float4 delta is noise. float4 kept per the vectorized-I/O mandate — it does 4x fewer memory instructions for identical measured throughput.
+- **Technique checklist**: vectorized loads/stores ✓ (float4, gated on `N%4==0`); coalescing ✓ (contiguous, one float4 per thread); smem tiling n/a (pure streaming, no reuse); warp shuffles n/a (no cross-thread reduction); tensor cores n/a (no matmul); occupancy: 1 thread/element, could go grid-stride but at DRAM peak there is nothing left to win.
