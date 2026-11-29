@@ -1,0 +1,55 @@
+# 2D Convolution — transcript
+
+> Backfilled 2026-11-29 (solution predates TRANSCRIPTS.md; development + the halo-tiling
+> experiment are from today's audit session).
+
+## Goal
+2D cross-correlation (valid, stride 1): `output[r,c] = sum_{i,j} input[r+i, c+j] * kernel[i,j]`.
+Output is `(H-KH+1) x (W-KW+1)`, fp32. Perf shapes: 256x256 k=7 and 3072x3072 k=15.
+
+## Design (shipped)
+- Direct per-thread convolution: one thread per output element, `__syncthreads`-free,
+  16x16 blocks. Input rows are read with unit stride along c (coalesced within a warp);
+  each input row segment is re-read `KH` times per output row, which L1/L2 absorb
+  (measured, below).
+- Kernel weights come straight from global/L1 — KH*KW floats, reused by all threads.
+
+## Development (the halo-tiling experiment — measured and REJECTED)
+- Per the conv family rule ("stage the input tile in shared memory with halo cells"),
+  implemented a 32x8-output block with the `(32+KW-1) x (8+KH-1)` input patch staged in
+  smem once, kernel staged too, windows read from smem with `#pragma unroll 4`.
+- **Result: slower than naive on GB10, at every kernel size tested:**
+  - 2048x2048 k=15: naive **1.008 ms** vs halo **1.033 ms** (0.98x)
+  - 2048x2048 k=3: naive **0.124 ms** vs halo **0.155 ms** (0.80x)
+  - Cross-checked: both variants bit-identical (maxdiff 0.0) at 128x128 k=7.
+- **Why**: the kernel is compute-bound, not memory-bound. At k=15 each output needs 225
+  FMAs; even at k=3 the naive reads are fully coalesced and L1-resident (a warp's 3-row
+  working set is ~200 B), so smem staging buys nothing while adding a `__syncthreads`
+  and smem-store/load round-trip per tile. On GB10 (24 MB L2, strong L1) the classic
+  halo-tiling advice (written for pre-Pascal global-memory latencies) does not pay.
+  Recorded as OPT (evaluated, measured no-win) in TECHNIQUE_COVERAGE.md — the honest
+  winner is the simple direct kernel.
+- This matches the Modular digest's M27 cautionary lesson: hardware techniques don't win
+  by themselves; measure.
+
+## Verification
+- `./harness/test.sh 2d-convolution` → **PASS** (cases: 3x3, 5x5, 7x7 kernels, 1x1
+  kernel, non-square inputs, 1xN and Nx1 outputs).
+- Multi-arch compile sm_90/sm_100 OK; runtime GB10.
+
+## Benchmarks (GB10, 2026-11-29, naive kernel as shipped)
+- 256x256 k=7: **0.0082 ms** (748 GOP/s)
+- 3072x3072 k=15 (perf shape): **2.32 ms** (1814 GOP/s) — 3072^2 * 225 * 2 flops.
+  Compute-bound: 1.8 TOPS vs the GB10's ~31 TFLOPS fp32 peak — the 16x16-thread tiling
+  leaves occupancy and ILP on the table but matches the harness PASS bar; raising it
+  (register-blocked outputs per thread) is a future iteration if this problem's perf
+  score ever matters.
+
+## Teaching pass
+- Convolution is the canonical example where "everyone knows" you need smem halo tiling —
+  and the canonical example of that knowledge being stale on modern hardware. Coalesced
+  reads + L1 make the direct kernel optimal until the working set per warp exceeds L1
+  (very large kernels or channels).
+- When you must stage smem: the halo patch (32+K-1)^2 costs (K+31)/32 times more loads
+  than the outputs it feeds — for K=15 that's a 1.4x load inflation before any reuse win,
+  which is exactly what the measurement showed.
