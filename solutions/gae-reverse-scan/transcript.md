@@ -88,3 +88,11 @@ shape (64, 4096).
 - **Fold + apply re-reads the inputs**: both passes walk the chunk and
   recompute deltas; for this arithmetic density (3 flops per element)
   recompute is cheaper than staging deltas.
+
+## Vectorization round — evaluated, rejected (audit 2026-11-29)
+
+- Reverse recurrence with chunk-parallel carry composition (X[c] = B[c+1] + A[c+1]·X[c+1]):
+  the per-chunk sequential dependency is the structure; loads inside a chunk are dependent
+  (each step needs the previous X). int4 would only help the elementwise (A,B) pre-reads —
+  measured bandwidth at these sizes is already DRAM-class.
+- **Checklist**: vectorized I/O — rejected (recurrence dependency) ✓; chunk-parallel scan ✓.

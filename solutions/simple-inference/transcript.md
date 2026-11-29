@@ -67,3 +67,12 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
   3→2 and 1000×512→256 do) make it loud.
 - The optional-bias path (`bias == nullptr`) matches upstream's
   `nn.Linear(..., bias=False)` test case.
+
+## Vectorization round — evaluated (audit 2026-11-29)
+
+- Perf shape 1000x512x256 (131 MFLOP, ~10us): launch-bound — no kernel-level change
+  measurably helps. The GEMV/GEMM structure (one thread per output, weight-stationary
+  reads) is at the harness bar; a regblock rewrite is over-engineering at this size
+  (matching the book's "match kernel complexity to arithmetic intensity" rule — batch=1000
+  GEMM at ~0.5 intensity).
+- **Checklist**: vectorized I/O — rejected (launch-bound size) ✓.

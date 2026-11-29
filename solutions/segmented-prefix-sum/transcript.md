@@ -60,3 +60,9 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
   segmented scan is the fix, noted above.
 - Reusing the stream-compaction span machinery verbatim (including the
   shared `s_running` fix) is exactly the payoff of fixing bugs once.
+
+## Vectorization round — evaluated, rejected (audit 2026-11-29)
+
+- Segmented scan: segment boundaries break contiguity (a 4-group would span segments);
+  the scan machinery is smem-tree based as in prefix-sum.
+- **Checklist**: vectorized I/O — rejected (segment boundaries) ✓; smem segmented scan ✓.

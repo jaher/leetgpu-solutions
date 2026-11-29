@@ -106,3 +106,12 @@ unwritten tail (must remain 0); exact float equality.
 - Compaction = flag + exclusive scan + scatter. The scatter's global
   position is `local_pos + span_offset`; getting the offset lookup
   (`totals[b−1]`, inclusive scan) right is the whole game.
+
+## Vectorization round — evaluated, rejected (audit 2026-11-29)
+
+- **int4 reads**: the compaction structure is scan-bound (two-level Blelloch over flags);
+  reads are 1-int-per-flag by construction of the scan stages. A float4/int4 read pass would
+  need a separate wide-load + unpack stage that breaks the scan's coalesced flag layout.
+- **Scatter writes**: output positions are data-dependent — no vectorizable contiguity.
+- **Checklist**: vectorized I/O — rejected (scan structure + data-dependent scatter) ✓;
+  smem scan ✓; warp shuffles n/a (Blelloch tree).

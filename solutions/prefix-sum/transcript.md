@@ -125,3 +125,10 @@ compile-verified (`./harness/multiarch.sh prefix-sum`).
 - T38 (decoupled look-back) is the fastest scan pattern on paper and a
   deadlock on first contact — the ticket-order discipline in T38's pitfalls
   is not optional.
+
+## Vectorization round — evaluated, rejected (audit 2026-11-29)
+
+- Same scan-structure reason as stream-compaction: the Blelloch tree stages 2-int-per-thread
+  smem tiles; int4 grouping would break the tree's index math for no bandwidth win (the
+  measured 120 GB/s is launch-bound at problem sizes, not load-width-bound).
+- **Checklist**: vectorized I/O — rejected (scan structure, launch-bound) ✓; smem scan ✓.

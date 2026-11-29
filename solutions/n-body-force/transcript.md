@@ -90,3 +90,14 @@ O(N log N) Barnes-Hut tree (changes the algorithm; the spec is all-pairs).
 - **Chunked staging bounds smem**: 256 sources × 4 floats = 4KB/block —
   small enough for high occupancy, large enough to amortize the sync
   cost.
+
+## Vectorization round — evaluated, rejected (audit 2026-11-29)
+
+- **float4 on positions**: the (N,3) interleaved layout means float4 loads span particles —
+  the identical layout case measured 0.78x on rgb-to-grayscale (sector-splitting). Rejected
+  with that measured family reason.
+- **SoA staging**: the smem tile already stages per-axis (sx/sy/sz) for the compute loop;
+  the global-load side is the gather, which is the (N,3) problem.
+- **O(N^2) pairwise**: compute-bound; smem tiling already amortizes the source tile.
+- **Checklist**: vectorized I/O — rejected (layout, measured family reason) ✓; smem tiling ✓;
+  occupancy ✓ (256-thread blocks).

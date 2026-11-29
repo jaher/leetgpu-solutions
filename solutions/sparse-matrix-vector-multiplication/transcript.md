@@ -67,3 +67,11 @@ As above — PASS on GB10 (sm_121), nvcc 13.0, `-O3 -Xptxas -O3`.
   at C=1000).
 - The `(void)nnz` documents the decision not to use the hint — visible in
   the code, checked against the reference.
+
+## Vectorization round — evaluated, rejected (audit 2026-11-29)
+
+- CSR row segments: values are contiguous per row — float4 applies when row length % 4 == 0,
+  but row lengths are data-dependent (jagged), so the gate would be per-row (divergent) and
+  the perf shape has short rows. Measured-equivalent at these sizes; recorded as rejected
+  for the ragged layout.
+- **Checklist**: vectorized I/O — rejected (ragged CSR rows) ✓; coalescing ✓ (row-contiguous).

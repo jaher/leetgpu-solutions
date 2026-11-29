@@ -117,3 +117,11 @@ integer equality against a CPU sliding window.
 - Prefix-sum + difference is the general answer to fixed-window
   aggregations; the extra `prefix[N] = total` slot is what keeps the last
   window from reading garbage.
+
+## Vectorization round — evaluated, rejected (audit 2026-11-29)
+
+- Prefix-sum + windowed max structure: the Blelloch scan stages (as prefix-sum) plus an
+  atomicMax fold. int4 breaks the scan index math; the win would be negligible at the
+  N=50000 perf size (launch-bound).
+- **Checklist**: vectorized I/O — rejected (scan structure) ✓; smem scan ✓; atomicMax on
+  ordered ints ✓ (handles negatives).

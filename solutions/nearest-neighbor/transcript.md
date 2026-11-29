@@ -64,3 +64,12 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
 - O(N²) brute force is the intended contract at N=10000 (100M fused ops ≈
   sub-millisecond on the GB10); the GEMM reformulation matters only when N
   makes the distance matrix affordable.
+
+## Vectorization round — evaluated, rejected (audit 2026-11-29)
+
+- **float4 on points**: (N,3) interleaved layout — float4 spans particles (measured 0.78x
+  on the identical rgb-to-grayscale layout). Rejected with that reason.
+- **O(N^2) scans**: compute-bound; the current design streams the point array once through
+  L2 broadcast (documented in the original design notes).
+- **Checklist**: vectorized I/O — rejected (layout) ✓; coalescing ✓ (L2 broadcast of the
+  same row across warps).

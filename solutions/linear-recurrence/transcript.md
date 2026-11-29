@@ -58,3 +58,9 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
   unused here.
 - a∈[0,1) keeps |carry| bounded; a>1 would explode the fp32 carry (the
   upstream generator's range is the numerical contract).
+
+## Vectorization round — evaluated, rejected (audit 2026-11-29)
+
+- Same reverse-recurrence structure as gae-reverse-scan (chunk-parallel carry composition);
+  per-step dependency defeats in-chunk vectorization.
+- **Checklist**: vectorized I/O — rejected (recurrence dependency) ✓.
