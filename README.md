@@ -68,7 +68,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 53 | Causal Self-Attention | Hard | causal-attention | done-verified | yes | sm_90 ok | sm_100 ok |
 | 54 | Swish-Gated Linear Unit (SwiGLU) | Easy | swiglu | done-verified | yes | sm_90 ok | sm_100 ok |
 | 55 | Attention with Linear Biases | Medium | attn-w-linear-bias | done-verified | yes | sm_90 ok | sm_100 ok |
-| 56 | Linear Self-Attention | Hard | linear-attention | pending | | sm_90 ok | sm_100 ok |
+| 56 | Linear Self-Attention | Hard | linear-attention | done-verified | yes | sm_90 ok | sm_100 ok |
 | 57 | FP16 Batched Matrix Multiplication | Medium | fp16-batched-matmul | done-verified | yes | sm_90 ok | sm_100 ok |
 | 58 | FP16 Dot Product | Medium | fp16-dot-product | done-verified | yes | sm_90 ok | sm_100 ok |
 | 59 | Sliding Window Self-Attention | Hard | sliding-window-attn | pending | | sm_90 ok | sm_100 ok |
