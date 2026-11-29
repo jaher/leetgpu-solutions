@@ -1,22 +1,6 @@
-#include <cuda_runtime.h>
-
-// gray = 0.299*R + 0.587*G + 0.114*B, input packed as (height, width, 3)
-__global__ void rgb_to_grayscale_kernel(const float* input, float* output, int width,
-                                        int height) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < width * height) {
-        int base = i * 3;
-        output[i] = 0.299f * input[base + 0] + 0.587f * input[base + 1] +
-                    0.114f * input[base + 2];
-    }
-}
-
-// input, output are device pointers
-extern "C" void solve(const float* input, float* output, int width, int height) {
-    int total_pixels = width * height;
-    int threadsPerBlock = 256;
-    int blocksPerGrid = (total_pixels + threadsPerBlock - 1) / threadsPerBlock;
-
-    rgb_to_grayscale_kernel<<<blocksPerGrid, threadsPerBlock>>>(input, output, width, height);
-    cudaDeviceSynchronize();
-}
+// Thin forwarder: harness compiles this with -arch=sm_121; the GB10
+// implementation lives in solution_sm121.cu. Per-arch files:
+//   solution_sm90.cu  — H100/H200 variant
+//   solution_sm100.cu — B200 variant
+//   solution_sm121.cu — GB10 variant (what harness/test.sh runs)
+#include "solution_sm121.cu"

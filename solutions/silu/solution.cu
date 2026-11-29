@@ -1,30 +1,6 @@
-#include <cuda_runtime.h>
-#include <math.h>
-
-// SiLU (LeetGPU #52): output = x * sigmoid(x) = x / (1 + exp(-x)).
-// Vectorized: float4 when N % 4 == 0; scalar fallback otherwise.
-__global__ void silu_f4_kernel(const float4* __restrict__ input, float4* __restrict__ output,
-                               int n4) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n4) {
-        float4 v = input[i];
-        output[i] = make_float4(v.x / (1.0f + expf(-v.x)), v.y / (1.0f + expf(-v.y)),
-                                v.z / (1.0f + expf(-v.z)), v.w / (1.0f + expf(-v.w)));
-    }
-}
-
-__global__ void silu_kernel(const float* __restrict__ input, float* __restrict__ output, int N) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < N) output[i] = input[i] / (1.0f + expf(-input[i]));
-}
-
-// input, output are device pointers (i.e. pointers to memory on the GPU)
-extern "C" void solve(const float* input, float* output, int N) {
-    if (N % 4 == 0) {
-        int n4 = N / 4;
-        silu_f4_kernel<<<(n4 + 255) / 256, 256>>>((const float4*)input, (float4*)output, n4);
-    } else {
-        silu_kernel<<<(N + 255) / 256, 256>>>(input, output, N);
-    }
-    cudaDeviceSynchronize();
-}
+// Thin forwarder: harness compiles this with -arch=sm_121; the GB10
+// implementation lives in solution_sm121.cu. Per-arch files:
+//   solution_sm90.cu  — H100/H200 variant
+//   solution_sm100.cu — B200 variant
+//   solution_sm121.cu — GB10 variant (what harness/test.sh runs)
+#include "solution_sm121.cu"

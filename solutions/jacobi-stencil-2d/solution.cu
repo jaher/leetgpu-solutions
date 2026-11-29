@@ -1,30 +1,6 @@
-#include <cuda_runtime.h>
-
-// 2D Jacobi stencil (LeetGPU #69): one iteration of the 5-point stencil on
-// the interior; boundary cells copied unchanged.
-//   out[i,j] = 0.25 * (in[i-1,j] + in[i+1,j] + in[i,j-1] + in[i,j+1])
-// Perf: 8192×8192. Structure: 16x16 blocks with the input row cached in
-// registers via __ldg; boundary threads copy through.
-__global__ void jacobi_kernel(const float* __restrict__ input, float* __restrict__ output,
-                              int rows, int cols) {
-    int c = blockIdx.x * blockDim.x + threadIdx.x;
-    int r = blockIdx.y * blockDim.y + threadIdx.y;
-    if (r >= rows || c >= cols) return;
-
-    if (r == 0 || r == rows - 1 || c == 0 || c == cols - 1) {
-        output[(size_t)r * cols + c] = input[(size_t)r * cols + c];
-        return;
-    }
-    const float* row = input + (size_t)r * cols;
-    float sum = __ldg(row + c - 1) + __ldg(row + c + 1) + __ldg(row - cols + c) +
-                __ldg(row + cols + c);
-    output[(size_t)r * cols + c] = 0.25f * sum;
-}
-
-// input, output are device pointers
-extern "C" void solve(const float* input, float* output, int rows, int cols) {
-    dim3 block(16, 16);
-    dim3 grid((cols + 15) / 16, (rows + 15) / 16);
-    jacobi_kernel<<<grid, block>>>(input, output, rows, cols);
-    cudaDeviceSynchronize();
-}
+// Thin forwarder: harness compiles this with -arch=sm_121; the GB10
+// implementation lives in solution_sm121.cu. Per-arch files:
+//   solution_sm90.cu  — H100/H200 variant
+//   solution_sm100.cu — B200 variant
+//   solution_sm121.cu — GB10 variant (what harness/test.sh runs)
+#include "solution_sm121.cu"

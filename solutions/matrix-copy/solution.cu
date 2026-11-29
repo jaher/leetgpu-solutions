@@ -1,25 +1,6 @@
-#include <cuda_runtime.h>
-
-// Copy an N x N matrix (row-major, contiguous = flat N*N).
-// Vectorized: float4 when total % 4 == 0; scalar fallback otherwise.
-__global__ void copy_matrix_f4(const float4* __restrict__ A, float4* __restrict__ B, int n4) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n4) B[i] = A[i];
-}
-
-__global__ void copy_matrix_kernel(const float* __restrict__ A, float* __restrict__ B, int total) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < total) B[i] = A[i];
-}
-
-// A, B are device pointers (i.e. pointers to memory on the GPU)
-extern "C" void solve(const float* A, float* B, int N) {
-    int total = N * N;
-    if (total % 4 == 0) {
-        int n4 = total / 4;
-        copy_matrix_f4<<<(n4 + 255) / 256, 256>>>((const float4*)A, (float4*)B, n4);
-    } else {
-        copy_matrix_kernel<<<(total + 255) / 256, 256>>>(A, B, total);
-    }
-    cudaDeviceSynchronize();
-}
+// Thin forwarder: harness compiles this with -arch=sm_121; the GB10
+// implementation lives in solution_sm121.cu. Per-arch files:
+//   solution_sm90.cu  — H100/H200 variant
+//   solution_sm100.cu — B200 variant
+//   solution_sm121.cu — GB10 variant (what harness/test.sh runs)
+#include "solution_sm121.cu"

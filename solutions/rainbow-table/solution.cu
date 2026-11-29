@@ -1,34 +1,6 @@
-#include <cuda_runtime.h>
-
-__device__ unsigned int fnv1a_hash(unsigned int input) {
-    const unsigned int FNV_PRIME = 16777619;
-    const unsigned int OFFSET_BASIS = 2166136261;
-
-    unsigned int hash = OFFSET_BASIS;
-
-    for (int byte_pos = 0; byte_pos < 4; byte_pos++) {
-        unsigned char byte = (input >> (byte_pos * 8)) & 0xFFu;
-        hash = (hash ^ byte) * FNV_PRIME;
-    }
-
-    return hash;
-}
-
-// Apply FNV-1a hash R times to each element (wrapping 32-bit arithmetic).
-__global__ void fnv1a_hash_kernel(const int* input, unsigned int* output, int N, int R) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < N) {
-        unsigned int h = (unsigned int)input[i];
-        for (int r = 0; r < R; r++) h = fnv1a_hash(h);
-        output[i] = h;
-    }
-}
-
-// input, output are device pointers (i.e. pointers to memory on the GPU)
-extern "C" void solve(const int* input, unsigned int* output, int N, int R) {
-    int threadsPerBlock = 256;
-    int blocksPerGrid = (N + threadsPerBlock - 1) / threadsPerBlock;
-
-    fnv1a_hash_kernel<<<blocksPerGrid, threadsPerBlock>>>(input, output, N, R);
-    cudaDeviceSynchronize();
-}
+// Thin forwarder: harness compiles this with -arch=sm_121; the GB10
+// implementation lives in solution_sm121.cu. Per-arch files:
+//   solution_sm90.cu  — H100/H200 variant
+//   solution_sm100.cu — B200 variant
+//   solution_sm121.cu — GB10 variant (what harness/test.sh runs)
+#include "solution_sm121.cu"
