@@ -438,6 +438,14 @@ fam(['fused-gate-up-silu'],
         'G19': 'Y: 107.20ms at 4096x4096x11008 (6.89 TFLOPS — best regblock figure)',
         'G63': 'Y: SiLU-mul fused epilogue; fp32 accumulation mandated and verified',
     }))
+fam(['block-sparse-kv-selection'],
+    dict(STREAM_EW, **{
+        'G01': 'Y: pool reads K once (0.13GB @ 222 GB/s); attention reads only selected 2/32',
+        'G02': 'Y: block-per-(summary,head) pool; block-per-head select and attention',
+        'G11': 'Y: smem score arrays + block argmax rounds; cached workspace (malloc was 1.6ms)',
+        'G19': 'Y: 1.00ms at H=32,S=8192,d=128,bs=64,sel=32 (2.5x over first cut, all overhead)',
+        'G48': 'Y: leftmost-wins argmax rounds = deterministic ties-toward-smaller-index',
+    }))
 fam(['differential-attention'],
     dict(STREAM_EW, **{
         'G01': 'Y: flash KV staging streams K/V per head; no score materialization',
@@ -823,7 +831,7 @@ def main():
     ap('macros anywhere — architecture selection happens purely at build time by choosing the')
     ap('file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).')
     ap('')
-    ap('**Coverage state (2026-11-29):** all 137 solved problems have all three per-arch files.')
+    ap('**Coverage state (2026-11-29):** all 138 solved problems have all three per-arch files.')
     ap('For arch-neutral problems (no tensor-core or pipeline path applies) the implementation')
     ap('lives in `solution_common.cuh` included by all three per-arch files — the header is')
     ap('verified arch-independent (no arch branches, no arch intrinsics). Arch-specific')
