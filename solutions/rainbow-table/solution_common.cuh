@@ -4,6 +4,7 @@
 // file includes this header and is compiled only for its own target.
 // (Any future arch-specific optimization goes in the per-arch file, not here.)
 #include <cuda_runtime.h>
+#include <stdint.h>
 
 __device__ unsigned int fnv1a_hash(unsigned int input) {
     const unsigned int FNV_PRIME = 16777619;
@@ -20,7 +21,27 @@ __device__ unsigned int fnv1a_hash(unsigned int input) {
 }
 
 // Apply FNV-1a hash R times to each element (wrapping 32-bit arithmetic).
-__global__ void fnv1a_hash_kernel(const int* input, unsigned int* output, int N, int R) {
+// Vectorized: uint4 (4 elements per load/store) when N % 4 == 0 and aligned —
+// the 4 hash chains are independent, giving 4x ILP on the dependent-multiply chain;
+// scalar fallback otherwise.
+__global__ void fnv1a_f4_kernel(const uint4* __restrict__ in4, uint4* __restrict__ out4,
+                                int n4, int R) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n4) {
+        uint4 v = in4[i];
+        unsigned int h0 = v.x, h1 = v.y, h2 = v.z, h3 = v.w;
+        for (int r = 0; r < R; r++) {
+            h0 = fnv1a_hash(h0);
+            h1 = fnv1a_hash(h1);
+            h2 = fnv1a_hash(h2);
+            h3 = fnv1a_hash(h3);
+        }
+        out4[i] = make_uint4(h0, h1, h2, h3);
+    }
+}
+
+__global__ void fnv1a_hash_kernel(const int* __restrict__ input, unsigned int* __restrict__ output,
+                                  int N, int R) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < N) {
         unsigned int h = (unsigned int)input[i];
@@ -32,8 +53,14 @@ __global__ void fnv1a_hash_kernel(const int* input, unsigned int* output, int N,
 // input, output are device pointers (i.e. pointers to memory on the GPU)
 extern "C" void solve(const int* input, unsigned int* output, int N, int R) {
     int threadsPerBlock = 256;
-    int blocksPerGrid = (N + threadsPerBlock - 1) / threadsPerBlock;
-
-    fnv1a_hash_kernel<<<blocksPerGrid, threadsPerBlock>>>(input, output, N, R);
+    bool aligned = ((((uintptr_t)input) % 16) == 0) && ((((uintptr_t)output) % 16) == 0);
+    if (N % 4 == 0 && aligned) {
+        int n4 = N / 4;
+        fnv1a_f4_kernel<<<(n4 + threadsPerBlock - 1) / threadsPerBlock, threadsPerBlock>>>(
+            (const uint4*)input, (uint4*)output, n4, R);
+    } else {
+        int blocksPerGrid = (N + threadsPerBlock - 1) / threadsPerBlock;
+        fnv1a_hash_kernel<<<blocksPerGrid, threadsPerBlock>>>(input, output, N, R);
+    }
     cudaDeviceSynchronize();
 }

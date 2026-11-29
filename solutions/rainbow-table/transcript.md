@@ -70,3 +70,15 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
 - Iterated hashing is trivially parallel (per-element independence) but
   serial within an element: R=10 rounds × 4 bytes = 40 dependent
   multiply-xor steps per thread.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Before**: one element per thread, R sequential FNV rounds (dependent-multiply chain,
+  ILP=1).
+- **After**: uint4 path when `N % 4 == 0` and buffers aligned — 4 independent hash chains
+  per thread (4x ILP on the dependent chain); scalar fallback.
+- **Bench** (N=32M, R=1000, 10 iters): scalar **27.761 ms** → uint4 **26.765 ms** — **1.04x**.
+  Small win: the kernel is ALU-bound on the multiply chain (1.04x ≈ the 4x-ILP / 4x-multiply
+  tradeoff at ~equal issue width), not bandwidth-bound.
+- **Checklist**: vectorized I/O ✓ (uint4, alignment-gated); ILP ✓ (4 independent chains);
+  smem/shuffles/tensor cores n/a.
