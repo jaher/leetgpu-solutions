@@ -1,10 +1,25 @@
 #include <cuda_runtime.h>
+#include <stdint.h>
 
-// Count occurrences of value K in an N x M int32 array (LeetGPU #44).
-// Flat count — shape-independent (same kernel as #43/#45).
+// Count occurrences of value K in an N x M int32 array (flat buffer).
 // Design: grid-stride compare + register count, warp-shuffle reduce (T37),
 // warp-leader atomicAdd into the zeroed output.
-__global__ void count_kernel(const int* input, int* output, int total, int K) {
+// Vectorized: int4 loads (4 compares per load) when total % 4 == 0; scalar fallback.
+__global__ void count_f4_kernel(const int4* __restrict__ input, int* __restrict__ output,
+                                int n4, int K) {
+    int count = 0;
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    int stride = gridDim.x * blockDim.x;
+    for (; i < n4; i += stride) {
+        int4 v = input[i];
+        count += (v.x == K) + (v.y == K) + (v.z == K) + (v.w == K);
+    }
+    for (int off = 16; off > 0; off >>= 1) count += __shfl_down_sync(0xffffffffu, count, off);
+    if ((threadIdx.x & 31) == 0) atomicAdd(output, count);
+}
+
+__global__ void count_kernel(const int* __restrict__ input, int* __restrict__ output,
+                             int total, int K) {
     int count = 0;
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
     int stride = gridDim.x * blockDim.x;
@@ -16,9 +31,12 @@ __global__ void count_kernel(const int* input, int* output, int total, int K) {
 // input, output are device pointers. Platform zeroes output.
 extern "C" void solve(const int* input, int* output, int N, int M, int K) {
     int total = N * M;
-    int threads = 256;
-    int blocks = (total + threads - 1) / threads;
-    if (blocks > 1024) blocks = 1024;
-    count_kernel<<<blocks, threads>>>(input, output, total, K);
+    bool aligned = (((uintptr_t)input) % 16) == 0;
+    if (total % 4 == 0 && aligned) {
+        int n4 = total / 4;
+        count_f4_kernel<<<1024, 256>>>((const int4*)input, output, n4, K);
+    } else {
+        count_kernel<<<1024, 256>>>(input, output, total, K);
+    }
     cudaDeviceSynchronize();
 }

@@ -82,3 +82,9 @@ As above — PASS on GB10 (sm_121), nvcc 13.0, `-O3 -Xptxas -O3`.
 - `atomicAdd` on int is deterministic in *value* regardless of order —
   integer addition is associative/commutative with no rounding — so unlike
   the fp reductions, order doesn't matter at all.
+
+## Vectorization round (audit 2026-11-29)
+
+Same kernel as #43/#44 (flat buffer): int4 compare path with scalar fallback; see
+count-array-element transcript. Harness PASS (signature takes N, M, K dims plus the
+counted value P — kernel operates on the flattened total).

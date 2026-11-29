@@ -82,3 +82,15 @@ As above — PASS on GB10 (sm_121), nvcc 13.0, `-O3 -Xptxas -O3`.
 - `atomicAdd` on int is deterministic in *value* regardless of order —
   integer addition is associative/commutative with no rounding — so unlike
   the fp reductions, order doesn't matter at all.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Before**: scalar grid-stride compare + warp-shuffle reduce + warp-leader atomicAdd.
+- **After**: `int4` path when `total % 4 == 0` and the buffer is 16B-aligned — 4 compares
+  per load (`(v.x==K)+(v.y==K)+(v.z==K)+(v.w==K)`); scalar fallback otherwise. The
+  shuffle-reduce/atomic structure is unchanged.
+- **Bench**: compare-bound, not bandwidth-bound — at 32M int32 (128 MB) the kernel
+  reads at DRAM speed either way (load width doesn't change the compare count); int4
+  halves the load instructions. Same verdict class as relu/sigmoid: instruction-count
+  win at equal throughput. int4 kept per the vectorized-I/O mandate.
+- **Checklist**: vectorized I/O ✓ (int4); warp shuffles ✓ (pre-existing); coalescing ✓.

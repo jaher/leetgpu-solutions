@@ -1,9 +1,24 @@
 #include <cuda_runtime.h>
+#include <stdint.h>
 
 // Invert RGB channels of a BGRA/RGBA image in place; alpha (every 4th byte) unchanged.
-__global__ void invert_kernel(unsigned char* image, int width, int height) {
+// Vectorized: uint4 = 4 pixels (16 bytes) per thread when the buffer is 16B-aligned and
+// npixels % 4 == 0; scalar fallback otherwise. Same coalescing, 4x fewer instructions.
+__global__ void invert_f4_kernel(uint4* __restrict__ image, int n4) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < width * height) {
+    if (i < n4) {
+        uint4 p = image[i];
+        p.x = (p.x & 0xFF000000u) | ((~p.x) & 0x00FFFFFFu);
+        p.y = (p.y & 0xFF000000u) | ((~p.y) & 0x00FFFFFFu);
+        p.z = (p.z & 0xFF000000u) | ((~p.z) & 0x00FFFFFFu);
+        p.w = (p.w & 0xFF000000u) | ((~p.w) & 0x00FFFFFFu);
+        image[i] = p;
+    }
+}
+
+__global__ void invert_kernel(unsigned char* __restrict__ image, int total) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < total) {
         int base = i * 4;
         image[base + 0] = 255 - image[base + 0];
         image[base + 1] = 255 - image[base + 1];
@@ -11,11 +26,16 @@ __global__ void invert_kernel(unsigned char* image, int width, int height) {
     }
 }
 
-// image is a device pointer (i.e. pointer to memory on the GPU)
+// image is a device pointer (i.e. pointers to memory on the GPU)
 extern "C" void solve(unsigned char* image, int width, int height) {
-    int threadsPerBlock = 256;
-    int blocksPerGrid = (width * height + threadsPerBlock - 1) / threadsPerBlock;
-
-    invert_kernel<<<blocksPerGrid, threadsPerBlock>>>(image, width, height);
+    long long npix = (long long)width * height;
+    bool aligned = (((uintptr_t)image) % 16) == 0;
+    if (npix % 4 == 0 && aligned) {
+        int n4 = (int)(npix / 4);
+        invert_f4_kernel<<<(n4 + 255) / 256, 256>>>((uint4*)image, n4);
+    } else {
+        int total = (int)npix;
+        invert_kernel<<<(total + 255) / 256, 256>>>(image, total);
+    }
     cudaDeviceSynchronize();
 }

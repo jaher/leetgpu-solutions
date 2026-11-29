@@ -62,3 +62,17 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
 - One-thread-per-pixel vs. one-thread-per-byte: per-byte would need
   `if (i % 4 != 3)` divergence; per-pixel keeps threads uniform and does
   3 bytes of work each — the better shape even for this trivial task.
+
+## Vectorization round (audit 2026-11-29)
+
+- **Before**: one thread per pixel, 4 separate byte loads/stores (4-byte touched per
+  thread, 3 modified).
+- **After**: `uint4` path — 16 bytes (4 pixels) per load/store with in-register channel
+  masking (`(v & 0xFF000000) | (~v & 0x00FFFFFF)` keeps alpha, inverts RGB), gated on
+  `npix % 4 == 0` and 16B pointer alignment; scalar fallback otherwise.
+- **Bench** (32M pixels, 128 MB in-place traffic, 50 iters): byte-path **1.755 ms**
+  (153 GB/s) → uint4 **1.217 ms** (221 GB/s) — **1.44x**. The byte path was NOT at DRAM
+  peak (153 vs 221 GB/s ceiling): 4-byte accesses per thread underutilize the LSU; 16B
+  accesses fix it. This is the clearest vectorization win in the elementwise family.
+- **Checklist**: vectorized I/O ✓ (uint4); coalescing ✓; alignment gate ✓ (uintptr check);
+  smem/shuffles/tensor cores n/a (pure streaming).
