@@ -1,0 +1,93 @@
+New technique source: Modular's GPU optimization blog posts — Blackwell matmul
+Parts 1-4, Structured Mojo Kernels Parts 1-4, Software Pipelining Part 1,
+TileTensor Part 1, Puzzle 33. Full digest with mechanisms and per-arch
+translations: leetgpu-tricks/modular-blog-techniques.md (techniques M01-M27).
+The posts are in Mojo; everything below is already translated to CUDA. Apply
+per problem family, backfill solved problems where a technique beats the
+current implementation, benchmark before/after in each transcript, commit as
+you go, and keep TECHNIQUE_COVERAGE.md updated.
+
+Headline number first. Modular's measured GEMM ladder on B200, 4096^3 BF16
+(cuBLAS 1763 TFLOPs): naive 5.6, +tensor cores 155, +swizzle 296, +TMA
+store/stmatrix 294, +2SM MMA 360, +pipelining 1430, +double-buffered output
+1493, +CLC persistent kernel 1773 TFLOPs (100.6% of cuBLAS). The lesson:
+tensor cores alone are ~9% of cuBLAS. Pipelining is the 4x jump. Any solution
+with tensor cores but no pipeline is leaving most of the performance on the
+floor.
+
+"Sizzling" = swizzling. There is no "sizzling" topic; it means shared-memory
+swizzle. Swizzle<3,4,3> (128B) XORs row bits into column offsets so a warp's
+smem accesses hit distinct banks. Unswizzled, a 64-wide BF16 tile has an
+8-way bank conflict per core matrix and runs at about half speed; swizzle
+alone was +87% (155 -> 288 TFLOPs). In CUDA: CuTe Swizzle<3,4,3> composed
+into the smem layout, or CU_TENSOR_MAP_SWIZZLE_128B in the TMA descriptor.
+Audit every solved problem: any smem tile without a swizzle gets one,
+benchmarked before/after. This applies on all three archs and is the
+highest-value technique on sm_121, which has no TMA/TMEM to hide behind.
+
+Per-arch rules (same as GPU_TECHNIQUES.md). sm_100 (B200): everything — TMA,
+TMEM/tcgen05, 2SM, CLC. sm_90 (H100/H200): TMA + WGMMA (accumulators in
+registers) + mbarrier + clusters; no TMEM, no tcgen05, no 2SM, no CLC.
+sm_121 (GB10): NO TMA, NO WGMMA/tcgen05, NO TMEM, NO clusters; tensor path
+is mma.sync, loads are cp.async / float4. Warp specialization, pipelining,
+swizzle, block swizzle and persistent kernels still apply on sm_121 — only
+the primitives change. Never lower everything to the weakest arch: one
+skeleton per problem, primitives selected per arch.
+
+GEMM family (matmul, grouped-gemm, block-scaled, vit-patch-embedding): build
+the ladder in order. (1) TMA bulk loads on sm_90/sm_100 (one leader thread
+issuing, mbarrier with expected-bytes) or cp.async on sm_121. (2) Tensor
+cores: tcgen05 into TMEM on sm_100, WGMMA on sm_90, mma.sync on sm_121.
+(3) Swizzle every smem tile. (4) stmatrix + TMA-store epilogue on
+sm_90/sm_100, with fence.proxy.async before the store. (5) Warp
+specialization: producer warp loads, consumer warpgroup does MMA, epilogue
+warp writes out, communicating only via mbarrier full/empty pairs — no
+__syncthreads between roles. (6) Multi-stage ring buffer, 5-7 stages, stage
+count swept per problem against the smem budget. (7) Double-buffer the
+output (two TMEM halves on sm_100, two smem staging buffers elsewhere) so
+write-out overlaps next-tile MMA. (8) Persistent kernel: grid = SM count,
+atomic work queue handing out tiles, plus block swizzle (zig-zag tile
+order, panel size swept) for L2 reuse. (9) On sm_100 only: CLC hardware
+scheduling and 2SM MMA. (10) Autotune tile shape per problem so CTA count
+lands on an SM-count multiple.
+
+Attention family (varlen-causal, attention-with-sinks,
+softmax-attention-backward, fused-qkv-rope-kv-cache-update,
+decaying-causal): online softmax with running max/sum and rescale, plus
+FA4's skip rule (rescale only when new_max > m + 8). Q stays in smem, K/V
+stream through the ring buffer. Two-level pipelining: the producer warpgroup
+loads while the consumer runs MMA, and inside the consumer, CUDA-core
+softmax/rescale from the previous tile overlaps the current async MMA
+(commit_group/wait_group placement follows the dependency graph — draw the
+graph first; FA3 is 8 ops / 13 edges, FA4 is 14 ops / 5 units / 28 edges).
+GQA: one KV head serves 4 Q heads, load the KV tile once; on sm_100 run two
+Q tiles against the same KV stream with independent accumulators.
+
+Composition: keep the loader separable from the math. Conv2d is the matmul
+core with an im2col loader; block-scaled (MXFP8) matmul is the matmul core
+with a scale-tile load plus epilogue scaling. New variants should cost a
+loader, not a new kernel.
+
+Structure: split every complex kernel into Loader / Pipeline / MathOp with
+narrow interfaces (the TileIO/TilePipeline/TileOp split), use RAII guards so
+acquire/commit pairs cannot be forgotten (a forgotten commit is a silent
+hang — compute-sanitizer racecheck does NOT catch TMA/WGMMA races), and
+centralize layout math in one swizzle-aware smem index function per tensor
+(CuTe layouts where used).
+
+Caution from Puzzle 33: a naive tensor-core matmul profiled at 13.9 ms vs
+1.62 ms for the plain tiled version (8.6x slower) — 72.5% DRAM throughput,
+26% occupancy, 29.7% L2 hit. Tensor cores do not win by themselves. For
+every variant record duration, SM active %, DRAM throughput %, occupancy %,
+L2 hit rate, regs/thread in the transcript; if the tensor-core variant is
+slower, the metrics name the bottleneck — fix that, don't add more tensor
+cores.
+
+Backfill order for already-solved problems: (1) swizzle audit on all smem
+tiles; (2) warp-specialized + pipelined variant for every GEMM/attention
+solution still written as a single-role __syncthreads loop; (3) TMA
+load/store paths on sm_90/sm_100 where thread loads are still used;
+(4) persistent-kernel + block-swizzle variant for grouped-gemm;
+(5) online-softmax + two-level pipeline for the attention problems.
+Benchmark before/after in each transcript, update TECHNIQUE_COVERAGE.md,
+commit per problem.
