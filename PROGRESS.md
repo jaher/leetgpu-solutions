@@ -115,7 +115,7 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 86 | Paged KV-Cache Attention | M | 2026-11-28 22:00 · P2 30/11 05:25 | done-verified |
 | 87 | Speculative Decoding Verification | M | 2026-11-28 22:20 · P2 30/11 05:52 | done-verified |
 | 88 | Shared-Prefix Cascade Attention | M | 2026-11-28 23:43 · P2 30/11 08:09 | done-verified |
-| 90 | Causal Depthwise Conv1d | M | 2026-11-28 23:46 | done-verified |
+| 90 | Causal Depthwise Conv1d | M | 2026-11-28 23:46 · P2 30/11 08:28 | done-verified |
 | 91 | MoE Token Dispatch | M | 2026-11-28 22:06 | done-verified |
 | 92 | Decaying Causal Attention | M | 2026-11-28 23:51 | done-verified |
 | 94 | SSM Selective Scan | M | 2026-11-28 23:54 | done-verified |
