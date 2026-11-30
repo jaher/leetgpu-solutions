@@ -147,7 +147,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 124 | GELU Activation | Easy | gelu | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 125 | Scatter Add | Medium | scatter-add | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 126 | Row-wise Argmax | Medium | row-argmax | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 127 | Fused AdamW | Medium | fused-adamw | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 127 | Fused AdamW | Medium | fused-adamw | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 128 | Split-KV Attention Reduction | Medium | split-kv-attention-reduction | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 129 | Fused Linear Cross Entropy | Hard | fused-linear-cross-entropy | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 130 | Fused MoE SwiGLU Layer | Hard | fused-moe-swiglu | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
