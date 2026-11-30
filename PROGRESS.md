@@ -25,7 +25,7 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 68 | Sigmoid Activation | E | 2026-11-28 19:49 · P2 29/11 17:53 | done-verified |
 | 124 | GELU Activation | E | 2026-11-28 19:49 · P2 29/11 17:42 | done-verified |
 | 12 | Multi-Head Attention | H | 2026-11-29 06:34 · P2 30/11 11:42 | done-verified |
-| 14 | Multi-Agent Simulation | H | 2026-11-29 10:48 | done-verified |
+| 14 | Multi-Agent Simulation | H | 2026-11-29 10:48 · P2 30/11 11:54 | done-verified |
 | 15 | Sorting | H | 2026-11-29 11:47 | done-verified |
 | 20 | K-Means Clustering | H | 2026-11-29 10:38 | done-verified |
 | 26 | Multi-Head Cross-Attention | H | 2026-11-29 12:06 | done-verified |
