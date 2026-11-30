@@ -117,7 +117,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 93 | Llama Transformer Block | Hard | llama-transformer-block | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 94 | SSM Selective Scan | Medium | ssm-selective-scan | done-verified | PASS (11 cases), 2.52 ms | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 95 | TurboQuant KV Cache Attention | Hard | turboquant-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 96 | INT8 KV-Cache Attention | Medium | int8-kv-cache-attention | done-verified | PASS (11 cases), 0.39 ms | sm_90 ok | sm_100 ok | — | — | — |
+| 96 | INT8 KV-Cache Attention | Medium | int8-kv-cache-attention | done-verified | PASS (11 cases), 0.39 ms | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 97 | (upstream 97 — none) | | | | | sm_90 ok | sm_100 ok |
 | 98 | Beam Search Step | Medium | beam-search-step | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 99 | Grouped GEMM | Medium | grouped-gemm | done-verified | PASS (10 cases), 6437 GFLOPS | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
