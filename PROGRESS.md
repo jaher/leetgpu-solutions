@@ -45,7 +45,7 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 117 | Non-Maximum Suppression | H | 2026-11-29 07:16 · P2 30/11 17:46 | done-verified |
 | 119 | Block-Sparse KV Selection Attention | H | 2026-11-29 14:56 · P2 30/11 18:50 | done-verified |
 | 123 | Multi-Scale Deformable Attention | H | 2026-11-29 15:59 · P2 30/11 19:10 | done-verified |
-| 129 | Fused Linear Cross Entropy | H | 2026-11-29 07:03 | done-verified |
+| 129 | Fused Linear Cross Entropy | H | 2026-11-29 07:03 · P2 30/11 19:12 | done-verified |
 | 130 | Fused MoE SwiGLU Layer | H | 2026-11-29 07:11 | done-verified |
 | 132 | Speculative Tree Attention | H | 2026-11-29 16:15 | done-verified |
 | 140 | FP8 Block-Scaled GEMM | H | 2026-11-29 06:17 · P2 30/11 19:03 | done-verified |
