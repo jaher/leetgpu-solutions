@@ -102,11 +102,11 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 71 | Parallel Merge | M | 2026-11-28 21:50 · P2 30/11 00:29 | done-verified |
 | 72 | Stream Compaction | M | 2026-11-28 21:48 · P2 30/11 00:34 | done-verified |
 | 75 | Sparse Matrix-Dense Matrix Multiplication | M | 2026-11-29 06:22 · P2 30/11 00:39 | done-verified |
-| 76 | Adder Transformer Inference | M | 2026-11-29 05:48 | done-verified |
+| 76 | Adder Transformer Inference | M | 2026-11-29 05:48 · P2 30/11 03:21 | done-verified |
 | 77 | Integral Image | M | 2026-11-29 04:10 · P2 30/11 01:55 | done-verified |
-| 78 | 2D FFT | M | 2026-11-29 04:26 | done-verified |
-| 79 | Connected Components | M | 2026-11-29 04:12 | done-verified |
-| 80 | Grouped Query Attention | M | 2026-11-28 21:54 | done-verified |
+| 78 | 2D FFT | M | 2026-11-29 04:26 · P2 30/11 03:26 | done-verified |
+| 79 | Connected Components | M | 2026-11-29 04:12 · P2 30/11 03:29 | done-verified |
+| 80 | Grouped Query Attention | M | 2026-11-28 21:54 · P2 30/11 03:36 | done-verified |
 | 81 | INT4 Weight-Only Quantized MatMul | M | 2026-11-28 21:54 | done-verified |
 | 82 | Linear Recurrence | M | 2026-11-28 21:54 | done-verified |
 | 83 | Fused Residual Add and RMS Norm | M | 2026-11-28 22:00 | done-verified |
