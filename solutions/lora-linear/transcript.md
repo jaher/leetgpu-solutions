@@ -63,3 +63,17 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
 - The alpha/beta epilogue (C = α·A·Bᵀ + β·C) makes the accumulation
   kernel reusable — the third call does `output += lora_scale·(...)` with
   β=1 in place.
+
+## Deep optimization round (audit 2026-11-30)
+
+Perf shape batch=256, d_in=d_out=4096, rank=64 (8.9 GFLOP). Baseline
+(three 32x32-tile regblock GEMMs): **2.263 ms (3.91 TFLOPS)** — bench.cu
+added.
+
+Variants: 64x64-tile regblock (BK=8) 6.92 ms, BK=32 5.12 ms — both slower
+than the shipped 32x32 form (quarter the block parallelism at M=256 and the
+Bt^T strided B-side reads dominate; the shipped cooperative preload has the
+same pattern with better occupancy). Rejected; the shipped kernel stands.
+
+Phase-2 languages verified unchanged (fp32 sweep already touched them where
+the 1e-3 spec tolerance admits).
