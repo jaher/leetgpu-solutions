@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LeetGPU — 147 challenges on GB10, progress</title>
+<style>
+  :root { --green:#33ff66; --dim:#1fae4a; --bg:#050805; --panel:#0a0f0a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--green);
+         font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .wrap { max-width: 1020px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; font-weight: 700; }
+  .sub { color: var(--dim); font-size: 13px; margin-bottom: 16px; line-height:1.5; }
+  .term { background:#000; border:1px solid #14532d; border-radius:8px;
+          box-shadow: 0 0 24px rgba(51,255,102,.12), inset 0 0 60px rgba(51,255,102,.04);
+          padding: 16px; margin: 14px 0; }
+  svg { width: 100%; height: auto; display:block; }
+  .stat { display:flex; flex-wrap:wrap; gap:10px; margin:10px 0 2px; }
+  .cell { background:var(--panel); border:1px solid #14532d; border-radius:6px; padding:8px 14px; }
+  .cell .v { font-size:20px; font-weight:700; }
+  .cell .k { color:var(--dim); font-size:11px; }
+  .lg { color:#b6ffc7; font-size:12px; margin-right:14px; display:inline-flex; align-items:center; gap:6px; }
+  .sw { width:14px; height:4px; display:inline-block; }
+  .legend { margin:4px 0 10px; }
+  .tier { display:inline-block; vertical-align:top; width:230px; margin:6px 12px 6px 0; }
+  .tierhead { font-size:14px; font-weight:700; margin-bottom:4px; }
+  .dim { color:var(--dim); }
+  table.btable { border-collapse:collapse; font-size:12px; }
+  table.btable td { padding:2px 4px; }
+  table.btable td:first-child { width:58px; }
+  .bwrap { display:flex; align-items:center; gap:8px; }
+  .blab { width:44px; text-align:right; color:#b6ffc7; }
+  .bar { height:6px; background:#0f1f0f; border-radius:3px; overflow:hidden; flex:1; }
+  .bar > div { height:100%; }
+  footer { color:var(--dim); font-size:12px; margin-top:18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>LeetGPU — 147 challenges, solved live on a GB10</h1>
+  <div class="sub">Every level solved against the live GB10 (sm_121, CUDA 13.0) in
+  <code>solutions/</code>, then re-implemented in Triton, PyTorch and Modular Mojo
+  (Phase 2). Data: <code>README.md</code> progress table + git history, rendered
+  2026-11-30 01:55 UTC by <code>tools/progress.py</code>.
+  Style follows <a href="https://jaher.github.io/overthewire-solutions/">overthewire-solutions</a>.</div>
+
+  <div class="term">
+    <div class="stat">
+      <div class="cell"><div class="v">147/147</div><div class="k">CUDA done-verified</div></div>
+      <div class="cell"><div class="v">69/147</div><div class="k">Phase 2 (Triton+PyTorch+Mojo)</div></div>
+      <div class="cell"><div class="v">69</div><div class="k">slugs in 3 languages</div></div>
+      <div class="cell"><div class="v">30 h</div><div class="k">first solve → last commit</div></div>
+    </div>
+    <svg viewBox="0 0 940 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="CUDA phase — solve rate by difficulty (cumulative % of that tier)">
+<rect x="0" y="0" width="940" height="300" fill="#000"/>
+<line x1="52" y1="266.0" x2="926" y2="266.0" stroke="#123a1f" stroke-width="1"/>
+<text x="44" y="270.0" fill="#1fae4a" font-size="12" text-anchor="end" font-family="ui-monospace, Menlo, monospace">0%</text>
+<line x1="52" y1="206.0" x2="926" y2="206.0" stroke="#123a1f" stroke-width="1"/>
+<text x="44" y="210.0" fill="#1fae4a" font-size="12" text-anchor="end" font-family="ui-monospace, Menlo, monospace">25%</text>
+<line x1="52" y1="146.0" x2="926" y2="146.0" stroke="#123a1f" stroke-width="1"/>
+<text x="44" y="150.0" fill="#1fae4a" font-size="12" text-anchor="end" font-family="ui-monospace, Menlo, monospace">50%</text>
+<line x1="52" y1="86.0" x2="926" y2="86.0" stroke="#123a1f" stroke-width="1"/>
+<text x="44" y="90.0" fill="#1fae4a" font-size="12" text-anchor="end" font-family="ui-monospace, Menlo, monospace">75%</text>
+<line x1="52" y1="26.0" x2="926" y2="26.0" stroke="#123a1f" stroke-width="1"/>
+<text x="44" y="30.0" fill="#1fae4a" font-size="12" text-anchor="end" font-family="ui-monospace, Menlo, monospace">100%</text>
+<line x1="52.0" y1="26" x2="52.0" y2="266" stroke="#0f1f0f" stroke-width="1"/>
+<text x="52.0" y="282" fill="#1fae4a" font-size="11" text-anchor="middle" font-family="ui-monospace, Menlo, monospace">28/11 19:43</text>
+<line x1="161.2" y1="26" x2="161.2" y2="266" stroke="#0f1f0f" stroke-width="1"/>
+<text x="161.2" y="282" fill="#1fae4a" font-size="11" text-anchor="middle" font-family="ui-monospace, Menlo, monospace">28/11 23:29</text>
+<line x1="270.5" y1="26" x2="270.5" y2="266" stroke="#0f1f0f" stroke-width="1"/>
+<text x="270.5" y="282" fill="#1fae4a" font-size="11" text-anchor="middle" font-family="ui-monospace, Menlo, monospace">29/11 03:16</text>
+<line x1="379.8" y1="26" x2="379.8" y2="266" stroke="#0f1f0f" stroke-width="1"/>
+<text x="379.8" y="282" fill="#1fae4a" font-size="11" text-anchor="middle" font-family="ui-monospace, Menlo, monospace">29/11 07:02</text>
+<line x1="489.0" y1="26" x2="489.0" y2="266" stroke="#0f1f0f" stroke-width="1"/>
+<text x="489.0" y="282" fill="#1fae4a" font-size="11" text-anchor="middle" font-family="ui-monospace, Menlo, monospace">29/11 10:49</text>
+<line x1="598.2" y1="26" x2="598.2" y2="266" stroke="#0f1f0f" stroke-width="1"/>
+<text x="598.2" y="282" fill="#1fae4a" font-size="11" text-anchor="middle" font-family="ui-monospace, Menlo, monospace">29/11 14:35</text>
+<line x1="707.5" y1="26" x2="707.5" y2="266" stroke="#0f1f0f" stroke-width="1"/>
+<text x="707.5" y="282" fill="#1fae4a" font-size="11" text-anchor="middle" font-family="ui-monospace, Menlo, monospace">29/11 18:22</text>
+<line x1="816.8" y1="26" x2="816.8" y2="266" stroke="#0f1f0f" stroke-width="1"/>
+<text x="816.8" y="282" fill="#1fae4a" font-size="11" text-anchor="middle" font-family="ui-monospace, Menlo, monospace">29/11 22:09</text>
+<line x1="926.0" y1="26" x2="926.0" y2="266" stroke="#0f1f0f" stroke-width="1"/>
+<text x="926.0" y="282" fill="#1fae4a" font-size="11" text-anchor="middle" font-family="ui-monospace, Menlo, monospace">30/11 01:55</text>
+<rect x="52" y="26" width="874" height="240" fill="none" stroke="#14532d"/>
+<path d="M 52.00 218.00 L 52.00 218.00 L 52.00 218.00 L 52.00 218.00 L 52.55 170.00 L 52.55 170.00 L 52.55 170.00 L 52.55 170.00 L 53.03 122.00 L 53.03 122.00 L 53.03 122.00 L 53.03 122.00 L 54.66 74.00 L 54.66 74.00 L 54.66 74.00 L 54.66 74.00 L 55.09 38.00 L 55.09 38.00 L 55.09 38.00 L 55.40 26.00 L 55.40 0.00 L 52.00 0.00 Z" fill="rgba(51,255,102,0.08)" stroke="#33ff66" stroke-width="2.2"/>
+<path d="M 52.00 218.00 L 52.00 218.00 L 52.00 218.00 L 52.00 218.00 L 52.55 170.00 L 52.55 170.00 L 52.55 170.00 L 52.55 170.00 L 53.03 122.00 L 53.03 122.00 L 53.03 122.00 L 53.03 122.00 L 54.66 74.00 L 54.66 74.00 L 54.66 74.00 L 54.66 74.00 L 55.09 38.00 L 55.09 38.00 L 55.09 38.00 L 55.40 26.00" fill="none" stroke="#33ff66" stroke-width="2.2"/>
+<path d="M 60.53 260.78 L 60.53 260.78 L 60.86 258.17 L 61.34 252.96 L 61.34 252.96 L 61.80 250.35 L 83.50 247.74 L 91.10 242.52 L 91.10 242.52 L 95.74 237.30 L 95.74 237.30 L 96.51 234.70 L 98.27 226.87 L 98.27 226.87 L 98.27 226.87 L 100.48 219.04 L 100.48 219.04 L 100.48 219.04 L 101.33 211.22 L 101.33 211.22 L 101.33 211.22 L 105.92 200.78 L 105.92 200.78 L 105.92 200.78 L 105.92 200.78 L 107.48 190.35 L 107.48 190.35 L 107.48 190.35 L 107.48 190.35 L 108.55 182.52 L 108.55 182.52 L 108.55 182.52 L 109.89 174.70 L 109.89 174.70 L 109.89 174.70 L 112.41 169.48 L 112.41 169.48 L 113.04 166.87 L 113.45 164.26 L 115.37 156.43 L 115.37 156.43 L 115.37 156.43 L 118.17 148.61 L 118.17 148.61 L 118.17 148.61 L 120.97 146.00 L 121.47 143.39 L 127.76 140.78 L 167.99 138.17 L 169.12 135.57 L 171.68 132.96 L 173.04 130.35 L 175.84 127.74 L 177.34 125.13 L 178.34 122.52 L 179.42 119.91 L 180.53 117.30 L 181.75 114.70 L 183.05 112.09 L 183.99 109.48 L 185.46 106.87 L 188.14 104.26 L 189.11 101.65 L 190.11 99.04 L 191.35 96.43 L 192.92 93.83 L 194.50 91.22 L 260.28 88.61 L 261.18 86.00 L 292.13 83.39 L 294.47 80.78 L 296.68 78.17 L 297.49 75.57 L 304.47 72.96 L 305.29 70.35 L 306.10 67.74 L 312.87 65.13 L 328.96 62.52 L 333.02 59.91 L 334.04 57.30 L 336.90 54.70 L 338.34 52.09 L 343.67 49.48 L 345.70 46.87 L 360.41 44.26 L 455.41 41.65 L 458.08 39.04 L 463.12 36.43 L 498.40 33.83 L 502.87 31.22 L 507.32 28.61 L 512.11 26.00 L 512.11 0.00 L 60.53 0.00 Z" fill="rgba(51,255,102,0.08)" stroke="#ffd233" stroke-width="2.2"/>
+<path d="M 60.53 260.78 L 60.53 260.78 L 60.86 258.17 L 61.34 252.96 L 61.34 252.96 L 61.80 250.35 L 83.50 247.74 L 91.10 242.52 L 91.10 242.52 L 95.74 237.30 L 95.74 237.30 L 96.51 234.70 L 98.27 226.87 L 98.27 226.87 L 98.27 226.87 L 100.48 219.04 L 100.48 219.04 L 100.48 219.04 L 101.33 211.22 L 101.33 211.22 L 101.33 211.22 L 105.92 200.78 L 105.92 200.78 L 105.92 200.78 L 105.92 200.78 L 107.48 190.35 L 107.48 190.35 L 107.48 190.35 L 107.48 190.35 L 108.55 182.52 L 108.55 182.52 L 108.55 182.52 L 109.89 174.70 L 109.89 174.70 L 109.89 174.70 L 112.41 169.48 L 112.41 169.48 L 113.04 166.87 L 113.45 164.26 L 115.37 156.43 L 115.37 156.43 L 115.37 156.43 L 118.17 148.61 L 118.17 148.61 L 118.17 148.61 L 120.97 146.00 L 121.47 143.39 L 127.76 140.78 L 167.99 138.17 L 169.12 135.57 L 171.68 132.96 L 173.04 130.35 L 175.84 127.74 L 177.34 125.13 L 178.34 122.52 L 179.42 119.91 L 180.53 117.30 L 181.75 114.70 L 183.05 112.09 L 183.99 109.48 L 185.46 106.87 L 188.14 104.26 L 189.11 101.65 L 190.11 99.04 L 191.35 96.43 L 192.92 93.83 L 194.50 91.22 L 260.28 88.61 L 261.18 86.00 L 292.13 83.39 L 294.47 80.78 L 296.68 78.17 L 297.49 75.57 L 304.47 72.96 L 305.29 70.35 L 306.10 67.74 L 312.87 65.13 L 328.96 62.52 L 333.02 59.91 L 334.04 57.30 L 336.90 54.70 L 338.34 52.09 L 343.67 49.48 L 345.70 46.87 L 360.41 44.26 L 455.41 41.65 L 458.08 39.04 L 463.12 36.43 L 498.40 33.83 L 502.87 31.22 L 507.32 28.61 L 512.11 26.00" fill="none" stroke="#ffd233" stroke-width="2.2"/>
+<path d="M 358.11 259.14 L 366.04 252.29 L 380.26 245.43 L 384.13 238.57 L 386.56 231.71 L 411.29 224.86 L 414.46 218.00 L 423.00 211.14 L 437.50 204.29 L 442.32 197.43 L 472.51 190.57 L 477.31 183.71 L 483.89 176.86 L 488.37 170.00 L 493.02 163.14 L 517.04 156.29 L 525.94 149.43 L 535.53 142.57 L 541.43 135.71 L 546.48 128.86 L 552.88 122.00 L 557.71 115.14 L 562.56 108.29 L 570.26 101.43 L 577.65 94.57 L 586.59 87.71 L 601.82 80.86 L 608.09 74.00 L 613.86 67.14 L 619.45 60.29 L 627.37 53.43 L 633.36 46.57 L 638.57 39.71 L 646.08 32.86 L 652.23 26.00 L 652.23 0.00 L 358.11 0.00 Z" fill="rgba(51,255,102,0.08)" stroke="#ff5f56" stroke-width="2.2"/>
+<path d="M 358.11 259.14 L 366.04 252.29 L 380.26 245.43 L 384.13 238.57 L 386.56 231.71 L 411.29 224.86 L 414.46 218.00 L 423.00 211.14 L 437.50 204.29 L 442.32 197.43 L 472.51 190.57 L 477.31 183.71 L 483.89 176.86 L 488.37 170.00 L 493.02 163.14 L 517.04 156.29 L 525.94 149.43 L 535.53 142.57 L 541.43 135.71 L 546.48 128.86 L 552.88 122.00 L 557.71 115.14 L 562.56 108.29 L 570.26 101.43 L 577.65 94.57 L 586.59 87.71 L 601.82 80.86 L 608.09 74.00 L 613.86 67.14 L 619.45 60.29 L 627.37 53.43 L 633.36 46.57 L 638.57 39.71 L 646.08 32.86 L 652.23 26.00" fill="none" stroke="#ff5f56" stroke-width="2.2"/>
+<text x="52" y="18" fill="#eaffea" font-size="14" font-family="ui-monospace, Menlo, monospace">CUDA phase — solve rate by difficulty (cumulative % of that tier)</text>
+</svg>
+    <div class="legend"><span class="lg"><span class="sw" style="background:#33ff66"></span>Easy CUDA</span> <span class="lg"><span class="sw" style="background:#ffd233"></span>Medium CUDA</span> <span class="lg"><span class="sw" style="background:#ff5f56"></span>Hard CUDA</span></div>
+    <svg viewBox="0 0 940 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Phase 2 — Triton+PyTorch+Mojo completions (cumulative, 69/147)">
+<rect x="0" y="0" width="940" height="300" fill="#000"/>
+<line x1="52" y1="266.0" x2="926" y2="266.0" stroke="#123a1f" stroke-width="1"/>
+<text x="44" y="270.0" fill="#1fae4a" font-size="12" text-anchor="end" font-family="ui-monospace, Menlo, monospace">0%</text>
+<line x1="52" y1="206.0" x2="926" y2="206.0" stroke="#123a1f" stroke-width="1"/>
+<text x="44" y="210.0" fill="#1fae4a" font-size="12" text-anchor="end" font-family="ui-monospace, Menlo, monospace">25%</text>
+<line x1="52" y1="146.0" x2="926" y2="146.0" stroke="#123a1f" stroke-width="1"/>
+<text x="44" y="150.0" fill="#1fae4a" font-size="12" text-anchor="end" font-family="ui-monospace, Menlo, monospace">50%</text>
+<line x1="52" y1="86.0" x2="926" y2="86.0" stroke="#123a1f" stroke-width="1"/>
+<text x="44" y="90.0" fill="#1fae4a" font-size="12" text-anchor="end" font-family="ui-monospace, Menlo, monospace">75%</text>
+<line x1="52" y1="26.0" x2="926" y2="26.0" stroke="#123a1f" stroke-width="1"/>
+<text x="44" y="30.0" fill="#1fae4a" font-size="12" text-anchor="end" font-family="ui-monospace, Menlo, monospace">100%</text>
+<line x1="52.0" y1="26" x2="52.0" y2="266" stroke="#0f1f0f" stroke-width="1"/>
+<text x="52.0" y="282" fill="#1fae4a" font-size="11" text-anchor="middle" font-family="ui-monospace, Menlo, monospace">28/11 19:43</text>
+<line x1="161.2" y1="26" x2="161.2" y2="266" stroke="#0f1f0f" stroke-width="1"/>
+<text x="161.2" y="282" fill="#1fae4a" font-size="11" text-anchor="middle" font-family="ui-monospace, Menlo, monospace">28/11 23:29</text>
+<line x1="270.5" y1="26" x2="270.5" y2="266" stroke="#0f1f0f" stroke-width="1"/>
+<text x="270.5" y="282" fill="#1fae4a" font-size="11" text-anchor="middle" font-family="ui-monospace, Menlo, monospace">29/11 03:16</text>
+<line x1="379.8" y1="26" x2="379.8" y2="266" stroke="#0f1f0f" stroke-width="1"/>
+<text x="379.8" y="282" fill="#1fae4a" font-size="11" text-anchor="middle" font-family="ui-monospace, Menlo, monospace">29/11 07:02</text>
+<line x1="489.0" y1="26" x2="489.0" y2="266" stroke="#0f1f0f" stroke-width="1"/>
+<text x="489.0" y="282" fill="#1fae4a" font-size="11" text-anchor="middle" font-family="ui-monospace, Menlo, monospace">29/11 10:49</text>
+<line x1="598.2" y1="26" x2="598.2" y2="266" stroke="#0f1f0f" stroke-width="1"/>
+<text x="598.2" y="282" fill="#1fae4a" font-size="11" text-anchor="middle" font-family="ui-monospace, Menlo, monospace">29/11 14:35</text>
+<line x1="707.5" y1="26" x2="707.5" y2="266" stroke="#0f1f0f" stroke-width="1"/>
+<text x="707.5" y="282" fill="#1fae4a" font-size="11" text-anchor="middle" font-family="ui-monospace, Menlo, monospace">29/11 18:22</text>
+<line x1="816.8" y1="26" x2="816.8" y2="266" stroke="#0f1f0f" stroke-width="1"/>
+<text x="816.8" y="282" fill="#1fae4a" font-size="11" text-anchor="middle" font-family="ui-monospace, Menlo, monospace">29/11 22:09</text>
+<line x1="926.0" y1="26" x2="926.0" y2="266" stroke="#0f1f0f" stroke-width="1"/>
+<text x="926.0" y="282" fill="#1fae4a" font-size="11" text-anchor="middle" font-family="ui-monospace, Menlo, monospace">30/11 01:55</text>
+<rect x="52" y="26" width="874" height="240" fill="none" stroke="#14532d"/>
+<path d="M 671.04 262.52 L 679.00 259.04 L 680.16 255.57 L 681.50 252.09 L 682.68 248.61 L 683.79 245.13 L 685.13 241.65 L 685.79 238.17 L 687.53 234.70 L 688.37 231.22 L 689.09 227.74 L 689.80 224.26 L 690.74 220.78 L 691.29 217.30 L 692.15 213.83 L 692.96 210.35 L 693.54 206.87 L 694.38 203.39 L 694.87 199.91 L 696.11 196.43 L 701.36 192.96 L 702.74 189.48 L 707.85 186.00 L 709.02 182.52 L 709.69 179.04 L 710.79 175.57 L 715.89 172.09 L 717.11 168.61 L 717.91 165.13 L 718.98 161.65 L 719.72 158.17 L 725.08 154.70 L 726.47 151.22 L 727.17 147.74 L 728.01 144.26 L 728.92 140.78 L 735.22 137.30 L 736.82 133.83 L 748.18 130.35 L 764.03 126.87 L 772.28 123.39 L 781.01 119.91 L 785.97 116.43 L 828.78 112.96 L 830.13 109.48 L 831.17 106.00 L 835.49 102.52 L 849.87 99.04 L 854.05 95.57 L 858.29 92.09 L 859.56 88.61 L 860.50 85.13 L 861.79 81.65 L 863.73 78.17 L 864.96 74.70 L 866.60 71.22 L 867.28 67.74 L 868.03 64.26 L 870.29 60.78 L 871.22 57.30 L 872.48 53.83 L 873.72 50.35 L 875.18 46.87 L 875.95 43.39 L 882.17 39.91 L 884.52 36.43 L 886.99 32.96 L 889.32 29.48 L 926.00 26.00 L 926.00 0.00 L 671.04 0.00 Z" fill="rgba(51,255,102,0.08)" stroke="#7dff9e" stroke-width="2.2"/>
+<path d="M 671.04 262.52 L 679.00 259.04 L 680.16 255.57 L 681.50 252.09 L 682.68 248.61 L 683.79 245.13 L 685.13 241.65 L 685.79 238.17 L 687.53 234.70 L 688.37 231.22 L 689.09 227.74 L 689.80 224.26 L 690.74 220.78 L 691.29 217.30 L 692.15 213.83 L 692.96 210.35 L 693.54 206.87 L 694.38 203.39 L 694.87 199.91 L 696.11 196.43 L 701.36 192.96 L 702.74 189.48 L 707.85 186.00 L 709.02 182.52 L 709.69 179.04 L 710.79 175.57 L 715.89 172.09 L 717.11 168.61 L 717.91 165.13 L 718.98 161.65 L 719.72 158.17 L 725.08 154.70 L 726.47 151.22 L 727.17 147.74 L 728.01 144.26 L 728.92 140.78 L 735.22 137.30 L 736.82 133.83 L 748.18 130.35 L 764.03 126.87 L 772.28 123.39 L 781.01 119.91 L 785.97 116.43 L 828.78 112.96 L 830.13 109.48 L 831.17 106.00 L 835.49 102.52 L 849.87 99.04 L 854.05 95.57 L 858.29 92.09 L 859.56 88.61 L 860.50 85.13 L 861.79 81.65 L 863.73 78.17 L 864.96 74.70 L 866.60 71.22 L 867.28 67.74 L 868.03 64.26 L 870.29 60.78 L 871.22 57.30 L 872.48 53.83 L 873.72 50.35 L 875.18 46.87 L 875.95 43.39 L 882.17 39.91 L 884.52 36.43 L 886.99 32.96 L 889.32 29.48 L 926.00 26.00" fill="none" stroke="#7dff9e" stroke-width="2.2"/>
+<text x="52" y="18" fill="#eaffea" font-size="14" font-family="ui-monospace, Menlo, monospace">Phase 2 — Triton+PyTorch+Mojo completions (cumulative, 69/147)</text>
+</svg>
+    <div class="legend"><span class="lg"><span class="sw" style="background:#7dff9e"></span>Phase-2 slug (triton.py first seen)</span></div>
+  </div>
+
+  <div class="term">
+    <div class="tierhead" style="color:#eaffea">Status by tier</div>
+    <div class="tier">
+<div class="tierhead" style="color:#33ff66">Easy <span class="dim">(20)</span></div>
+<table class="btable">
+<tr><td class="dim">CUDA</td><div class="bwrap"><span class="blab">20/20</span><div class="bar"><div style="width:100.0%;background:#33ff66"></div></div></div></tr>
+<tr><td class="dim">Triton</td><div class="bwrap"><span class="blab">20/20</span><div class="bar"><div style="width:100.0%;background:#7dff9e"></div></div></div></tr>
+<tr><td class="dim">PyTorch</td><div class="bwrap"><span class="blab">20/20</span><div class="bar"><div style="width:100.0%;background:#7dff9e"></div></div></div></tr>
+<tr><td class="dim">Mojo</td><div class="bwrap"><span class="blab">20/20</span><div class="bar"><div style="width:100.0%;background:#7dff9e"></div></div></div></tr>
+</table></div>
+<div class="tier">
+<div class="tierhead" style="color:#ffd233">Medium <span class="dim">(92)</span></div>
+<table class="btable">
+<tr><td class="dim">CUDA</td><div class="bwrap"><span class="blab">92/92</span><div class="bar"><div style="width:100.0%;background:#ffd233"></div></div></div></tr>
+<tr><td class="dim">Triton</td><div class="bwrap"><span class="blab">49/92</span><div class="bar"><div style="width:53.3%;background:#7dff9e"></div></div></div></tr>
+<tr><td class="dim">PyTorch</td><div class="bwrap"><span class="blab">49/92</span><div class="bar"><div style="width:53.3%;background:#7dff9e"></div></div></div></tr>
+<tr><td class="dim">Mojo</td><div class="bwrap"><span class="blab">49/92</span><div class="bar"><div style="width:53.3%;background:#7dff9e"></div></div></div></tr>
+</table></div>
+<div class="tier">
+<div class="tierhead" style="color:#ff5f56">Hard <span class="dim">(35)</span></div>
+<table class="btable">
+<tr><td class="dim">CUDA</td><div class="bwrap"><span class="blab">35/35</span><div class="bar"><div style="width:100.0%;background:#ff5f56"></div></div></div></tr>
+<tr><td class="dim">Triton</td><div class="bwrap"><span class="blab">0/35</span><div class="bar"><div style="width:0.0%;background:#7dff9e"></div></div></div></tr>
+<tr><td class="dim">PyTorch</td><div class="bwrap"><span class="blab">0/35</span><div class="bar"><div style="width:0.0%;background:#7dff9e"></div></div></div></tr>
+<tr><td class="dim">Mojo</td><div class="bwrap"><span class="blab">0/35</span><div class="bar"><div style="width:0.0%;background:#7dff9e"></div></div></div></tr>
+</table></div>
+  </div>
+
+  <footer>Generated from git + README — no manual numbers. Regenerate: <code>python3 tools/progress.py</code></footer>
+</div>
+</body>
+</html>
