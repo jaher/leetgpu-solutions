@@ -167,7 +167,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 150 | Distillation KL Divergence | Medium | distillation-kl-divergence | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 151 | Muon Optimizer | Medium | muon-optimizer | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 152 | Softcapped Sliding Window Attention | Hard | softcapped-sliding-window-attention | done-verified | done-verified | done-verified |
-| 153 | Fused RoPE Causal Attention | Hard | fused-rope-causal-attention | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 153 | Fused RoPE Causal Attention | Hard | fused-rope-causal-attention | done-verified | done-verified | done-verified |
 | 154 | Fused Mamba-2 SSD Scan | Hard | fused-mamba2-ssd-scan | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 155 | MoE Expert Weight Gradient | Medium | moe-expert-weight-gradient | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 
