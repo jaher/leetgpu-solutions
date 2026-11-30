@@ -103,7 +103,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 79 | Connected Components | Medium | connected-components | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 80 | Grouped Query Attention | Medium | grouped-query-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 81 | INT4 Weight-Only Quantized MatMul | Medium | int4-matmul | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 82 | Linear Recurrence | Medium | linear-recurrence | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 82 | Linear Recurrence | Medium | linear-recurrence | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 83 | Fused Residual Add and RMS Norm | Medium | fused-residual-add-rms-norm | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 84 | SwiGLU MLP Block | Medium | swiglu-mlp-block | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 85 | LoRA Linear | Medium | lora-linear | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
