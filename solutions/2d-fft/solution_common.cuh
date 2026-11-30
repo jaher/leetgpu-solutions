@@ -17,7 +17,7 @@
 // stays well inside the harness tolerance).
 #include <cuda_runtime.h>
 
-#define FFT_THREADS 256
+#define FFT_THREADS 512
 
 __device__ __forceinline__ unsigned bitrev(unsigned x, int bits) {
     unsigned r = 0;
@@ -112,18 +112,24 @@ static bool is_pow2(int x) { return x > 0 && (x & (x - 1)) == 0; }
 extern "C" void solve(const float* signal, float* spectrum, int M, int N) {
     if (is_pow2(N) && is_pow2(M) && N <= 4096 && M <= 4096) {
         // rows in place on spectrum (copy input first), then transpose, rows again,
-        // transpose back
+        // transpose back. The transpose workspace is allocated once and cached —
+        // per-call cudaMalloc + cudaDeviceSynchronize + cudaFree measured ~2.3 ms
+        // of the 2.95 ms solve() wall clock at the 2048x2048 perf shape (G72/G77).
         cudaMemcpy(spectrum, signal, (size_t)M * N * sizeof(float2), cudaMemcpyDeviceToDevice);
         fft_rows_kernel<<<M, FFT_THREADS>>>((float2*)spectrum, M, N);
-        float2* tmp;
-        cudaMalloc(&tmp, (size_t)M * N * sizeof(float2));
+        static float2* tmp = nullptr;
+        static size_t tmp_cap = 0;
+        size_t need = (size_t)M * N * sizeof(float2);
+        if (tmp_cap < need) {
+            if (tmp) cudaFree(tmp);
+            cudaMalloc(&tmp, need);
+            tmp_cap = need;
+        }
         dim3 grid((N + 31) / 32, (M + 31) / 32);
         dim3 block(32, 8);
         fft_transpose_kernel<<<grid, block>>>((float2*)spectrum, tmp, M, N);
         fft_rows_kernel<<<N, FFT_THREADS>>>(tmp, N, M);
         fft_transpose_kernel<<<dim3((M + 31) / 32, (N + 31) / 32), block>>>(tmp, (float2*)spectrum, N, M);
-        cudaDeviceSynchronize();
-        cudaFree(tmp);
     } else {
         // non-pow2: naive row DFT then column DFT (correctness path; in != out always)
         float2* a; cudaMalloc(&a, (size_t)M * N * sizeof(float2));

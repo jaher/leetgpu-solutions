@@ -71,3 +71,31 @@ transposed middle pass) — correctness only.
   `tile[tx][ty]` at the store double-flips and silently turns the kernel into a
   copy — a bug that only shows on non-symmetric inputs, so tiny symmetric-looking
   test cases (2×2 impulse) are exactly what catches it.
+
+## Deep optimization round (audit 2026-11-30)
+
+Perf shape 2048x2048 complex fp32 (32 MB). Baseline solve(): **2.954 ms**.
+
+CUDA findings:
+- **The kernels were never the bottleneck** — an isolated 4-pass run measures
+  0.63–0.67 ms. Per-call `cudaMalloc` + `cudaDeviceSynchronize` + `cudaFree`
+  of the transpose workspace cost ~2.3 ms of the 2.95 ms wall clock.
+  Fix: cache the workspace (allocate once, grow on demand). **2.954 →
+  1.424 ms (2.1x)** — pure launch-path overhead removal (G72/G77).
+- Thread-count sweep on the row FFT (kernel-only 4-pass): 128 → 0.780,
+  256 → 0.674, **512 → 0.632**, 1024 → 0.756 ms. Shipped FFT_THREADS 256
+  → 512 (1.424 → 1.416 ms end-to-end).
+- smem twiddle table vs `__sincosf` per butterfly: 0.652 vs 0.632 ms —
+  the table LOSES (smem traffic beats SFU at 11 stages); rejected.
+- A bounds-check drop in the variant transpose OOB'd at row 2048 (y + r·8
+  = 2024 + 24) — the shipped guard is load-bearing.
+
+Phase-2 languages (perf shape):
+- **Triton** — the shipped kernel launched ~49,000 kernels (a Python loop
+  over 2048 rows × 12 stage launches, then 2048 columns). Restructured to
+  batched 2-D grids (all rows per stage) + one 32x32 tile transpose between
+  the row and column passes: **669 → 9.6 ms (70x)**, 5.4e-3 abs error at
+  the perf shape (fp32 FFT class, spec tolerance scales with size).
+  First rewrite had the lower-lane twiddle double-negated (signed twiddle
+  AND the outer ±); the original kernel's unsigned-twiddle form is correct.
+- **PyTorch** — `torch.fft.fft2` path already at 1.41 ms; unchanged.
