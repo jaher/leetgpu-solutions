@@ -201,6 +201,7 @@ mha_ml_kernel(const float* __restrict__ Q, const float* __restrict__ K,
     if (lane == 0) { ml[2 * (size_t)m] = m_run; ml[2 * (size_t)m + 1] = L_run; }
 }
 
+
 __global__ void __launch_bounds__(128)
 mha_chunk_kernel(const float* __restrict__ Q, const float* __restrict__ K,
                  const float* __restrict__ V, const float* __restrict__ ml,

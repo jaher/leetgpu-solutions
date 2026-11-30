@@ -56,3 +56,26 @@ Three dispatch paths by d_k:
 - Column-sliced attention reads are strided by d_model: coalescing survives because
   the slice is contiguous WITHIN a row — the head offset must stay 16B-aligned
   (d_k % 4 == 0) or the float4 path needs a scalar twin.
+
+## Deep optimization round (audit 2026-11-30)
+
+Perf shape N=1024, d_model=1024, h=16 (dk=1024, wide-head two-pass path),
+4.29 GFLOP. Baseline **10.28 ms (0.42 TFLOPS)**.
+
+Variants measured (all correctness-gated):
+- float4 dot in the ml/chunk kernels: 10.33 ms — no win; the wide-head
+  path is compute-issue-bound (fp32 FMA chain over dk=1024), not
+  load-bound. Reverted.
+- e-cache (materialize exp(score−m) into an (N, N) buffer once per head,
+  chunk kernels read it): 33.9 ms — the e-cache kernel serializes the
+  N² dk-dots into 1M single-thread 1024-dots; rejected.
+- lane-split-dot (32 lanes split each key's dot + shuffle reduce): 52.5 ms
+  — 32x fewer keys in flight per warp; work-starved. Rejected.
+
+Verdict: the lane-per-key two-pass structure stands at 10.3 ms for this
+extreme dk (the dot is 32 lanes × 1 key, which maximizes key-level
+parallelism); the win would need tensor-core attention (fp16) which the
+fp32 spec tolerance chain doesn't admit at dk=1024 with 1e-4 tolerances.
+
+Phase-2 note: triton/pytorch already converted to fp32 in the sweep
+commit (0.13/0.51 ms at their smaller spec shapes).
