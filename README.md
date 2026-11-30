@@ -36,18 +36,18 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 12 | Multi-Head Attention | Hard | multi-head-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 13 | Histogramming | Medium | histogramming | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 14 | Multi-Agent Simulation | Hard | multi-agent-sim | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 15 | Sorting | Hard | sorting | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 15 | Sorting | Hard | sorting | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 16 | Prefix Sum | Medium | prefix-sum | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 17 | Dot Product | Medium | dot-product | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 18 | Sparse Matrix-Vector Multiplication | Medium | sparse-matrix-vector-multiplication | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 19 | Reverse Array | Easy | reverse-array | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 20 | K-Means Clustering | Hard | kmeans-clustering | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 20 | K-Means Clustering | Hard | kmeans-clustering | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 21 | ReLU | Easy | relu | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 22 | GEMM | Medium | gemm | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 23 | Leaky ReLU | Easy | leaky-relu | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 24 | Rainbow Table | Easy | rainbow-table | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 25 | Categorical Cross Entropy Loss | Medium | categorical-cross-entropy-loss | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 26 | Multi-Head Cross-Attention | Hard | multi-head-cross-attention | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 26 | Multi-Head Cross-Attention | Hard | multi-head-cross-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 27 | Mean Squared Error | Medium | mean-squared-error | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 28 | Gaussian Blur | Medium | gaussian-blur | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 29 | Top K Selection | Medium | top-k-selection | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
@@ -57,30 +57,30 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 33 | Ordinary Least Squares | Medium | ordinary-least-squares | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 34 | Logistic Regression | Medium | logistic-regression | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 35 | Monte Carlo Integration | Medium | monte-carlo-integration | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 36 | Radix Sort | Hard | radix-sort | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 36 | Radix Sort | Hard | radix-sort | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 37 | Matrix Power | Medium | matrix-power | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 38 | Nearest Neighbor | Medium | nearest-neighbor | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 39 | Fast Fourier Transform | Hard | fast-fourier-transform | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 39 | Fast Fourier Transform | Hard | fast-fourier-transform | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 40 | Batch Normalization | Medium | batch-normalization | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 41 | Simple Inference | Easy | simple-inference | done-verified (CUDA-equivalent; site submission is PyTorch track) | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 42 | 2D Max Pooling | Medium | 2d-max-pooling | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 43 | Count Array Element | Medium | count-array-element | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 44 | Count 2D Array Element | Medium | count-2d-array-element | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 45 | Count 3D Array Element | Medium | count-3d-array-element | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 46 | BFS Shortest Path | Hard | bfs-shortest-path | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 46 | BFS Shortest Path | Hard | bfs-shortest-path | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 47 | Subarray Sum | Medium | subarray-sum | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 48 | 2D Subarray Sum | Medium | 2d-subarray-sum | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 49 | 3D Subarray Sum | Medium | 3d-subarray-sum | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 50 | RMS Normalization | Medium | rms-normalization | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 51 | Max Subarray Sum | Medium | max-subarray-sum | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 52 | Sigmoid Linear Unit (SiLU) | Easy | silu | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 53 | Causal Self-Attention | Hard | causal-attention | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 53 | Causal Self-Attention | Hard | causal-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 54 | Swish-Gated Linear Unit (SwiGLU) | Easy | swiglu | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 55 | Attention with Linear Biases | Medium | attn-w-linear-bias | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 56 | Linear Self-Attention | Hard | linear-attention | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 56 | Linear Self-Attention | Hard | linear-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 57 | FP16 Batched Matrix Multiplication | Medium | fp16-batched-matmul | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 58 | FP16 Dot Product | Medium | fp16-dot-product | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 59 | Sliding Window Self-Attention | Hard | sliding-window-attn | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 59 | Sliding Window Self-Attention | Hard | sliding-window-attn | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 60 | Top-p Sampling | Medium | top-p-sampling | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 61 | Rotary Positional Embedding | Medium | rope-embedding | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 62 | Value Clipping | Easy | value-clipping | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
@@ -94,8 +94,8 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 70 | Segmented Exclusive Prefix Sum | Medium | segmented-prefix-sum | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 71 | Parallel Merge | Medium | parallel-merge | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 72 | Stream Compaction | Medium | stream-compaction | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 73 | All-Pairs Shortest Paths | Hard | all-pairs-shortest-paths | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
-| 74 | GPT-2 Transformer Block | Hard | gpt2-block | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 73 | All-Pairs Shortest Paths | Hard | all-pairs-shortest-paths | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
+| 74 | GPT-2 Transformer Block | Hard | gpt2-block | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 75 | Sparse Matrix-Dense Matrix Multiplication | Medium | sparse-matrix-dense-matmul | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 76 | Adder Transformer Inference | Medium | adder-transformer | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 77 | Integral Image | Medium | integral-image | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
@@ -110,12 +110,12 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 86 | Paged KV-Cache Attention | Medium | paged-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 87 | Speculative Decoding Verification | Medium | speculative-decoding-verification | done-verified | PASS (11 cases) | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 88 | Shared-Prefix Cascade Attention | Medium | shared-prefix-attention | done-verified | PASS (10 cases), 162 ms perf | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 89 | NVFP4 Matrix Multiplication | Hard | fp4-matmul | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 89 | NVFP4 Matrix Multiplication | Hard | fp4-matmul | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 90 | Causal Depthwise Conv1d | Medium | causal-depthwise-conv1d | done-verified | PASS (11 cases), 238 GB/s | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 91 | MoE Token Dispatch | Medium | moe-token-dispatch | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
-| 92 | Decaying Causal Attention | Medium | decaying-causal-attention | done-verified | PASS (11 cases), 1.70 ms | sm_90 ok | sm_100 ok | — | — | — |
-| 93 | Llama Transformer Block | Hard | llama-transformer-block | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
-| 94 | SSM Selective Scan | Medium | ssm-selective-scan | done-verified | PASS (11 cases), 2.52 ms | sm_90 ok | sm_100 ok | — | — | — |
+| 91 | MoE Token Dispatch | Medium | moe-token-dispatch | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
+| 92 | Decaying Causal Attention | Medium | decaying-causal-attention | done-verified | PASS (11 cases), 1.70 ms | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
+| 93 | Llama Transformer Block | Hard | llama-transformer-block | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
+| 94 | SSM Selective Scan | Medium | ssm-selective-scan | done-verified | PASS (11 cases), 2.52 ms | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 95 | TurboQuant KV Cache Attention | Hard | turboquant-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 96 | INT8 KV-Cache Attention | Medium | int8-kv-cache-attention | done-verified | PASS (11 cases), 0.39 ms | sm_90 ok | sm_100 ok | — | — | — |
 | 97 | (upstream 97 — none) | | | | | sm_90 ok | sm_100 ok |

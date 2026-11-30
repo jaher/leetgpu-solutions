@@ -26,20 +26,20 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 124 | GELU Activation | E | 2026-11-28 19:49 · P2 29/11 17:42 | done-verified |
 | 12 | Multi-Head Attention | H | 2026-11-29 06:34 · P2 30/11 11:42 | done-verified |
 | 14 | Multi-Agent Simulation | H | 2026-11-29 10:48 · P2 30/11 11:54 | done-verified |
-| 15 | Sorting | H | 2026-11-29 11:47 | done-verified |
-| 20 | K-Means Clustering | H | 2026-11-29 10:38 | done-verified |
-| 26 | Multi-Head Cross-Attention | H | 2026-11-29 12:06 | done-verified |
-| 36 | Radix Sort | H | 2026-11-29 10:15 | done-verified |
-| 39 | Fast Fourier Transform | H | 2026-11-29 10:25 | done-verified |
-| 46 | BFS Shortest Path | H | 2026-11-29 10:57 | done-verified |
-| 53 | Causal Self-Attention | H | 2026-11-29 12:25 | done-verified |
-| 56 | Linear Self-Attention | H | 2026-11-29 12:38 | done-verified |
-| 59 | Sliding Window Self-Attention | H | 2026-11-29 12:48 | done-verified |
-| 73 | All-Pairs Shortest Paths | H | 2026-11-29 09:12 | done-verified |
-| 74 | GPT-2 Transformer Block | H | 2026-11-29 08:32 | done-verified |
-| 89 | NVFP4 Matrix Multiplication | H | 2026-11-29 13:53 | done-verified |
-| 93 | Llama Transformer Block | H | 2026-11-29 09:02 | done-verified |
-| 95 | TurboQuant KV Cache Attention | H | 2026-11-29 14:11 | done-verified |
+| 15 | Sorting | H | 2026-11-29 11:47 · P2 30/11 12:53 | done-verified |
+| 20 | K-Means Clustering | H | 2026-11-29 10:38 · P2 30/11 13:09 | done-verified |
+| 26 | Multi-Head Cross-Attention | H | 2026-11-29 12:06 · P2 30/11 13:22 | done-verified |
+| 36 | Radix Sort | H | 2026-11-29 10:15 · P2 30/11 13:42 | done-verified |
+| 39 | Fast Fourier Transform | H | 2026-11-29 10:25 · P2 30/11 13:51 | done-verified |
+| 46 | BFS Shortest Path | H | 2026-11-29 10:57 · P2 30/11 14:07 | done-verified |
+| 53 | Causal Self-Attention | H | 2026-11-29 12:25 · P2 30/11 14:21 | done-verified |
+| 56 | Linear Self-Attention | H | 2026-11-29 12:38 · P2 30/11 14:38 | done-verified |
+| 59 | Sliding Window Self-Attention | H | 2026-11-29 12:48 · P2 30/11 14:51 | done-verified |
+| 73 | All-Pairs Shortest Paths | H | 2026-11-29 09:12 · P2 30/11 15:06 | done-verified |
+| 74 | GPT-2 Transformer Block | H | 2026-11-29 08:32 · P2 30/11 15:23 | done-verified |
+| 89 | NVFP4 Matrix Multiplication | H | 2026-11-29 13:53 · P2 30/11 15:42 | done-verified |
+| 93 | Llama Transformer Block | H | 2026-11-29 09:02 · P2 30/11 16:23 | done-verified |
+| 95 | TurboQuant KV Cache Attention | H | 2026-11-29 14:11 · P2 30/11 17:00 | done-verified |
 | 114 | Multi-Head Latent Attention Decode | H | 2026-11-29 15:08 | done-verified |
 | 116 | Diffusion Transformer Block | H | 2026-11-29 13:01 | done-verified |
 | 117 | Non-Maximum Suppression | H | 2026-11-29 07:16 | done-verified |
@@ -116,9 +116,9 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 87 | Speculative Decoding Verification | M | 2026-11-28 22:20 · P2 30/11 05:52 | done-verified |
 | 88 | Shared-Prefix Cascade Attention | M | 2026-11-28 23:43 · P2 30/11 08:09 | done-verified |
 | 90 | Causal Depthwise Conv1d | M | 2026-11-28 23:46 · P2 30/11 08:28 | done-verified |
-| 91 | MoE Token Dispatch | M | 2026-11-28 22:06 | done-verified |
-| 92 | Decaying Causal Attention | M | 2026-11-28 23:51 | done-verified |
-| 94 | SSM Selective Scan | M | 2026-11-28 23:54 | done-verified |
+| 91 | MoE Token Dispatch | M | 2026-11-28 22:06 · P2 30/11 15:58 | done-verified |
+| 92 | Decaying Causal Attention | M | 2026-11-28 23:51 · P2 30/11 16:05 | done-verified |
+| 94 | SSM Selective Scan | M | 2026-11-28 23:54 · P2 30/11 16:37 | done-verified |
 | 96 | INT8 KV-Cache Attention | M | 2026-11-28 23:59 | done-verified |
 | 98 | Beam Search Step | M | 2026-11-28 22:07 · P2 30/11 06:06 | done-verified |
 | 99 | Grouped GEMM | M | 2026-11-29 00:03 · P2 30/11 06:27 | done-verified |
