@@ -9,32 +9,48 @@ from max.gpu.host import DeviceContext
 from max.gpu import block_dim, block_idx, thread_idx
 
 
-def conv3d_kernel(inp: Pointer[Float32, MutAnyOrigin],
-                  k: Pointer[Float32, MutAnyOrigin],
-                  dst: Pointer[Float32, MutAnyOrigin],
-                  in_d: Int32, in_r: Int32, in_c: Int32,
-                  kd: Int32, kr: Int32, kc: Int32):
-    var oc = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
-    var orow = Int(block_idx.y) * Int(block_dim.y) + Int(thread_idx.y)
-    var oz = Int(block_idx.z) * Int(block_dim.z) + Int(thread_idx.z)
-    var out_d = Int(in_d) - Int(kd) + 1
-    var out_r = Int(in_r) - Int(kr) + 1
-    var out_c = Int(in_c) - Int(kc) + 1
-    if oc < out_c and orow < out_r and oz < out_d:
-        var acc: Float32 = Float32(0.0)
-        for dz in range(Int(kd)):
-            var in_z = (oz + dz) * Int(in_r) * Int(in_c)
-            var k_z = dz * Int(kr) * Int(kc)
-            for dy in range(Int(kr)):
-                var in_base = in_z + (orow + dy) * Int(in_c) + oc
-                var k_base = k_z + dy * Int(kc)
-                for dx in range(Int(kc)):
-                    acc += inp.unsafe_offset(in_base + dx)[] * k.unsafe_offset(k_base + dx)[]
-        dst.unsafe_offset(oz * out_r * out_c + orow * out_c + oc)[] = acc
+def conv3d_tiled[id_: Int, ir: Int, ic: Int, kd: Int, kr: Int, kc: Int](
+        inp: Pointer[Float32, MutAnyOrigin],
+        k: Pointer[Float32, MutAnyOrigin],
+        dst: Pointer[Float32, MutAnyOrigin]):
+    var x0 = (Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)) * 4
+    var y = Int(block_idx.y) * Int(block_dim.y) + Int(thread_idx.y)
+    var z = Int(block_idx.z) * Int(block_dim.z) + Int(thread_idx.z)
+    comptime od = id_ - kd + 1
+    comptime orows = ir - kr + 1
+    comptime ocols = ic - kc + 1
+    if x0 < ocols and y < orows and z < od:
+        var a0: Float32 = 0.0
+        var a1: Float32 = 0.0
+        var a2: Float32 = 0.0
+        var a3: Float32 = 0.0
+        for dz in range(kd):
+            var in_z = (z + dz) * ir * ic + y * ic + x0
+            var k_z = dz * kr * kc
+            for dy in range(kr):
+                var in_row = in_z + dy * ic
+                var k_row = k_z + dy * kc
+                for dx in range(kc):
+                    var k0 = k.unsafe_offset(k_row + dx)[]
+                    a0 += inp.unsafe_offset(in_row + dx)[] * k0
+                    a1 += inp.unsafe_offset(in_row + dx + 1)[] * k0
+                    a2 += inp.unsafe_offset(in_row + dx + 2)[] * k0
+                    a3 += inp.unsafe_offset(in_row + dx + 3)[] * k0
+        var obase = (z * orows + y) * ocols + x0
+        if x0 + 3 < ocols:
+            dst.unsafe_offset(obase)[] = a0
+            dst.unsafe_offset(obase + 1)[] = a1
+            dst.unsafe_offset(obase + 2)[] = a2
+            dst.unsafe_offset(obase + 3)[] = a3
+        else:
+            var vals = [a0, a1, a2, a3]
+            for w in range(4):
+                if x0 + w < ocols:
+                    dst.unsafe_offset(obase + w)[] = vals[w]
 
 
 def run_case[id_: Int, ir: Int, ic: Int, kd: Int, kr: Int, kc: Int](
-        ctx: DeviceContext, seed: UInt64) raises -> Bool:
+        ctx: DeviceContext, seed: UInt64, reps: Int) raises -> Bool:
     comptime ni = id_ * ir * ic
     comptime nk = kd * kr * kc
     comptime od = id_ - kd + 1
@@ -55,10 +71,13 @@ def run_case[id_: Int, ir: Int, ic: Int, kd: Int, kr: Int, kc: Int](
     var dout = ctx.enqueue_create_buffer[DType.float32](od * orows * ocols)
     ctx.enqueue_copy(dst_buf=din, src_buf=hi)
     ctx.enqueue_copy(dst_buf=dk, src_buf=hk)
-    ctx.enqueue_function[conv3d_kernel](din, dk, dout, Int32(id_), Int32(ir),
-        Int32(ic), Int32(kd), Int32(kr), Int32(kc),
-        grid_dim=(ceildiv(ocols, 8), ceildiv(orows, 8), ceildiv(od, 4)),
-        block_dim=(8, 8, 4))
+    comptime tiles_x = ceildiv(ocols, 4)
+    comptime bx = 32
+    comptime by = 8
+    comptime gx = ceildiv(tiles_x, bx)
+    comptime gy = ceildiv(orows, by)
+    ctx.enqueue_function[conv3d_tiled[id_, ir, ic, kd, kr, kc]](din, dk, dout,
+        grid_dim=(gx, gy, od), block_dim=(bx, by, 1))
     var ho = ctx.enqueue_create_host_buffer[DType.float32](od * orows * ocols)
     ctx.enqueue_copy(dst_buf=ho, src_buf=dout)
     ctx.synchronize()
@@ -81,24 +100,33 @@ def run_case[id_: Int, ir: Int, ic: Int, kd: Int, kr: Int, kc: Int](
                 if err > worst: worst = err
     print("case ", id_, "x", ir, "x", ic, " k=", kd, "x", kr, "x", kc,
           " ok (worst ", worst, ")")
+    if reps > 1:
+        for r in range(reps):
+            ctx.enqueue_function[conv3d_tiled[id_, ir, ic, kd, kr, kc]](din,
+                dk, dout, grid_dim=(gx, gy, od), block_dim=(bx, by, 1))
+        ctx.synchronize()
+        print("reps ", reps)
     return worst < 1e-4
 
 
 def main() raises:
     var ctx = DeviceContext()
-    if not run_case[4, 4, 4, 1, 1, 1](ctx, 0x1111111):
+    if not run_case[4, 4, 4, 1, 1, 1](ctx, 0x1111111, 1):
         print("FAILED")
         return
-    if not run_case[4, 4, 4, 4, 4, 4](ctx, 0x2222222):
+    if not run_case[4, 4, 4, 4, 4, 4](ctx, 0x2222222, 1):
         print("FAILED")
         return
-    if not run_case[6, 5, 7, 2, 3, 2](ctx, 0x3333333):
+    if not run_case[6, 5, 7, 2, 3, 2](ctx, 0x3333333, 1):
         print("FAILED")
         return
-    if not run_case[32, 32, 32, 3, 3, 3](ctx, 0x4444444):
+    if not run_case[32, 32, 32, 3, 3, 3](ctx, 0x4444444, 1):
         print("FAILED")
         return
-    if not run_case[64, 48, 40, 5, 5, 5](ctx, 0x5555555):
+    if not run_case[64, 48, 40, 5, 5, 5](ctx, 0x5555555, 1):
+        print("FAILED")
+        return
+    if not run_case[256, 128, 128, 5, 5, 5](ctx, 0x6666666, 20):
         print("FAILED")
         return
     print("3d-convolution mojo: all ok")

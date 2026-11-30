@@ -39,3 +39,24 @@
 - For big volumes the real 3x win is im2col+GEMM (M25's loader-swap composition), but
   at these sizes the direct kernel is already launch-bound — the composition would cost
   more in setup than it saves in FLOPs.
+
+## Deep optimization round (audit 2026-11-30)
+
+Perf shape 256x128x128 input, 5x5x5 kernel (1.0 GFLOP). Baseline (thread per
+output, runtime dims): **0.802 ms (1.21 TFLOPS)**.
+
+Variant ladder (GB10, best of 5): `__constant__` kernel 0.309 ms → 1x4
+x-register tile 0.231 → block sweep flat 0.225–0.234 → **shipped 0.229 ms
+(4.2 TFLOPS, 3.5x)**; 2x2x2 tiles 0.328 (rejected — register pressure);
+grid ceil-div bug on the 4x4x4 spec case caught by the harness and fixed.
+
+Phase-2 languages (perf shape):
+- **Triton** — row-per-program KMAX fold: 6.00 → **0.923 ms** (BLOCK_C=128,
+  w4; sweep 32–256). Correct to 4.8e-6 vs the no-TF32 reference.
+- **PyTorch** — no-TF32 cuDNN conv3d is the 18.8 ms fp32 path (TF32 fails
+  the 1e-4 bar at 5.4e-3); dz-sum-of-2D-convs 17.0 ms, as_strided einsum
+  19.4 ms, FFT conv numerically off (fp32 rfftn noise ~3e-3) — all
+  rejected; shipped path unchanged (within-tolerance optimum).
+- **Mojo** — thread-per-output with runtime dims → 1x4 comptime tile with
+  per-store edge guards; the 256³ case now runs in the perf-slot with 20
+  reps (per-launch ≈ 2.6 ms from the rep-diff vs ≈ 14 ms before).
