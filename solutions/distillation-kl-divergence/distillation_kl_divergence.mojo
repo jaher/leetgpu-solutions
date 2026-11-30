@@ -13,36 +13,36 @@ from max.gpu import block_dim, block_idx, thread_idx
 def kl_kernel(t: Pointer[Float32, MutAnyOrigin],
               s: Pointer[Float32, MutAnyOrigin],
               o: Pointer[Float32, MutAnyOrigin],
-              V: Int32, T: Float64):
+              V: Int32, T: Float32):
     var i = Int(block_idx.x)
     var inv_t = 1.0 / T
-    var m_a: Float64 = -1e30
-    var m_b: Float64 = -1e30
+    var m_a: Float32 = -1e30
+    var m_b: Float32 = -1e30
     var v: Int = 0
     while v < Int(V):
-        var av = Float64(t.unsafe_offset(i * Int(V) + v)[]) * inv_t
-        var bv = Float64(s.unsafe_offset(i * Int(V) + v)[]) * inv_t
+        var av = Float32(t.unsafe_offset(i * Int(V) + v)[]) * inv_t
+        var bv = Float32(s.unsafe_offset(i * Int(V) + v)[]) * inv_t
         if av > m_a:
             m_a = av
         if bv > m_b:
             m_b = bv
         v += 1
-    var za: Float64 = 0.0
-    var zb: Float64 = 0.0
+    var za: Float32 = 0.0
+    var zb: Float32 = 0.0
     v = 0
     while v < Int(V):
-        var av = Float64(t.unsafe_offset(i * Int(V) + v)[]) * inv_t
-        var bv = Float64(s.unsafe_offset(i * Int(V) + v)[]) * inv_t
+        var av = Float32(t.unsafe_offset(i * Int(V) + v)[]) * inv_t
+        var bv = Float32(s.unsafe_offset(i * Int(V) + v)[]) * inv_t
         za += exp(av - m_a)
         zb += exp(bv - m_b)
         v += 1
     var lse_a = m_a + log(za)
     var lse_b = m_b + log(zb)
-    var kl: Float64 = 0.0
+    var kl: Float32 = 0.0
     v = 0
     while v < Int(V):
-        var av = Float64(t.unsafe_offset(i * Int(V) + v)[]) * inv_t
-        var bv = Float64(s.unsafe_offset(i * Int(V) + v)[]) * inv_t
+        var av = Float32(t.unsafe_offset(i * Int(V) + v)[]) * inv_t
+        var bv = Float32(s.unsafe_offset(i * Int(V) + v)[]) * inv_t
         var p = exp(av - lse_a)
         kl += p * (av - bv)
         v += 1
@@ -135,7 +135,7 @@ def run_case[N: Int, V: Int](ctx: DeviceContext, T: Float64,
     ctx.enqueue_copy(dst_buf=dt, src_buf=ht)
     ctx.enqueue_copy(dst_buf=ds, src_buf=hs)
     ctx.synchronize()
-    ctx.enqueue_function[kl_kernel](dt, ds, do_, Int32(v_n), Float64(T),
+    ctx.enqueue_function[kl_kernel](dt, ds, do_, Int32(v_n), Float32(T),
         grid_dim=n, block_dim=1)
     ctx.enqueue_copy(dst_buf=ho, src_buf=do_)
     ctx.synchronize()

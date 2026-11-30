@@ -19,22 +19,22 @@ def fused_kernel2(x: Pointer[Float32, MutAnyOrigin],
                   rout: Pointer[Float32, MutAnyOrigin],
                   mu: Pointer[Float32, MutAnyOrigin],
                   rstd: Pointer[Float32, MutAnyOrigin],
-                  C: Int32, N: Int32, eps: Float64):
+                  C: Int32, N: Int32, eps: Float32):
     var i = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if i < Int(N):
-        var inv_c = 1.0 / Float64(C)
-        var s: Float64 = 0.0
+        var inv_c = 1.0 / Float32(C)
+        var s: Float32 = 0.0
         var j: Int = 0
         while j < Int(C):
-            s += Float64(x.unsafe_offset(i * Int(C) + j)[]) + \
-                Float64(res.unsafe_offset(i * Int(C) + j)[])
+            s += Float32(x.unsafe_offset(i * Int(C) + j)[]) + \
+                Float32(res.unsafe_offset(i * Int(C) + j)[])
             j += 1
         var m = s * inv_c
-        var v: Float64 = 0.0
+        var v: Float32 = 0.0
         j = 0
         while j < Int(C):
-            var df = Float64(x.unsafe_offset(i * Int(C) + j)[]) + \
-                Float64(res.unsafe_offset(i * Int(C) + j)[]) - m
+            var df = Float32(x.unsafe_offset(i * Int(C) + j)[]) + \
+                Float32(res.unsafe_offset(i * Int(C) + j)[]) - m
             v += df * df
             j += 1
         var r = 1.0 / sqrt(v * inv_c + eps)
@@ -42,11 +42,11 @@ def fused_kernel2(x: Pointer[Float32, MutAnyOrigin],
         rstd.unsafe_offset(i)[] = Float32(r)
         j = 0
         while j < Int(C):
-            var hv = Float64(x.unsafe_offset(i * Int(C) + j)[]) + \
-                Float64(res.unsafe_offset(i * Int(C) + j)[])
+            var hv = Float32(x.unsafe_offset(i * Int(C) + j)[]) + \
+                Float32(res.unsafe_offset(i * Int(C) + j)[])
             rout.unsafe_offset(i * Int(C) + j)[] = Float32(hv)
-            var yv = (hv - m) * r * Float64(g.unsafe_offset(j)[]) + \
-                Float64(b.unsafe_offset(j)[])
+            var yv = (hv - m) * r * Float32(g.unsafe_offset(j)[]) + \
+                Float32(b.unsafe_offset(j)[])
             y.unsafe_offset(i * Int(C) + j)[] = Float32(yv)
             j += 1
 
@@ -160,7 +160,7 @@ def run_case[Nn: Int, Cn: Int](ctx: DeviceContext, eps: Float64,
     ctx.enqueue_copy(dst_buf=db, src_buf=hb)
     ctx.synchronize()
     ctx.enqueue_function[fused_kernel2](dx, dres, dg, db, dy, drout,
-        dmu, drstd, Int32(c_n), Int32(n), Float64(eps),
+        dmu, drstd, Int32(c_n), Int32(n), Float32(eps),
         grid_dim=(n + 255) // 256, block_dim=256)
     ctx.enqueue_copy(dst_buf=hy, src_buf=dy)
     ctx.enqueue_copy(dst_buf=hrout, src_buf=drout)

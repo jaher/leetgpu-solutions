@@ -31,19 +31,19 @@ def rmsnorm_kernel(x: Pointer[Float32, MutAnyOrigin],
                    T: Int32, C: Int32):
     var row = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if row < Int(T):
-        var ms: Float64 = 0.0
+        var ms: Float32 = 0.0
         var j: Int = 0
         while j < Int(C):
-            var z = Float64(x.unsafe_offset(row * Int(C) + j)[])
+            var z = Float32(x.unsafe_offset(row * Int(C) + j)[])
             ms += z * z
             j += 1
-        ms /= Float64(C)
+        ms /= Float32(C)
         var rstd = 1.0 / sqrt(ms + 1e-5)
         j = 0
         while j < Int(C):
             o.unsafe_offset(row * Int(C) + j)[] = Float32(
-                Float64(x.unsafe_offset(row * Int(C) + j)[]) * rstd *
-                Float64(w.unsafe_offset(j)[]))
+                Float32(x.unsafe_offset(row * Int(C) + j)[]) * rstd *
+                Float32(w.unsafe_offset(j)[]))
             j += 1
 
 
@@ -56,10 +56,10 @@ def matmul_tb_kernel(inmat: Pointer[Float32, MutAnyOrigin],
     if t < Int(M) * Int(N):
         var m = t // Int(N)
         var n = t % Int(N)
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var k: Int = 0
         while k < Int(K):
-            acc += Float64(inmat.unsafe_offset(m * Int(K) + k)[]) * Float64(
+            acc += Float32(inmat.unsafe_offset(m * Int(K) + k)[]) * Float32(
                 w.unsafe_offset(Int(woff) + Int(n) * Int(K) + k)[])
             k += 1
         o.unsafe_offset(m * Int(N) + n)[] = Float32(acc)
@@ -78,10 +78,10 @@ def rope_kernel(qk: Pointer[Float32, MutAnyOrigin],
         var c = p % Int(HALF)
         var a_off = row * Int(cols) + hb + c
         var b_off = a_off + Int(HALF)
-        var a = Float64(qk.unsafe_offset(a_off)[])
-        var b = Float64(qk.unsafe_offset(b_off)[])
-        var cs = Float64(cost.unsafe_offset(row * Int(HALF) + c)[])
-        var sn = Float64(sint.unsafe_offset(row * Int(HALF) + c)[])
+        var a = Float32(qk.unsafe_offset(a_off)[])
+        var b = Float32(qk.unsafe_offset(b_off)[])
+        var cs = Float32(cost.unsafe_offset(row * Int(HALF) + c)[])
+        var sn = Float32(sint.unsafe_offset(row * Int(HALF) + c)[])
         qk.unsafe_offset(a_off)[] = Float32(a * cs - b * sn)
         qk.unsafe_offset(b_off)[] = Float32(a * sn + b * cs)
 
@@ -102,13 +102,13 @@ def attn_kernel(q: Pointer[Float32, MutAnyOrigin],
         var koff_h = hkv * 64
         var voff_h = hkv * 64
         # pass 1: row max
-        var mx: Float64 = -1e30
+        var mx: Float32 = -1e30
         var n: Int = 0
         while n < nkeys:
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e: Int = 0
             while e < 64:
-                acc += Float64(q.unsafe_offset(qoff + e)[]) * Float64(
+                acc += Float32(q.unsafe_offset(qoff + e)[]) * Float32(
                     k.unsafe_offset(n * Int(kvstride) + koff_h + e)[])
                 e += 1
             var sc = acc * 0.125
@@ -116,13 +116,13 @@ def attn_kernel(q: Pointer[Float32, MutAnyOrigin],
                 mx = sc
             n += 1
         # pass 2: denominator
-        var dsum: Float64 = 0.0
+        var dsum: Float32 = 0.0
         n = 0
         while n < nkeys:
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e: Int = 0
             while e < 64:
-                acc += Float64(q.unsafe_offset(qoff + e)[]) * Float64(
+                acc += Float32(q.unsafe_offset(qoff + e)[]) * Float32(
                     k.unsafe_offset(n * Int(kvstride) + koff_h + e)[])
                 e += 1
             dsum += exp(acc * 0.125 - mx)
@@ -130,16 +130,16 @@ def attn_kernel(q: Pointer[Float32, MutAnyOrigin],
         # pass 3: output per dk
         var e: Int = 0
         while e < 64:
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             n = 0
             while n < nkeys:
-                var acc2: Float64 = 0.0
+                var acc2: Float32 = 0.0
                 var ee: Int = 0
                 while ee < 64:
-                    acc2 += Float64(q.unsafe_offset(qoff + ee)[]) * Float64(
+                    acc2 += Float32(q.unsafe_offset(qoff + ee)[]) * Float32(
                         k.unsafe_offset(n * Int(kvstride) + koff_h + ee)[])
                     ee += 1
-                acc += exp(acc2 * 0.125 - mx) * Float64(
+                acc += exp(acc2 * 0.125 - mx) * Float32(
                     v.unsafe_offset(n * Int(kvstride) + voff_h + e)[])
                 n += 1
             o.unsafe_offset(m * 512 + hq * 64 + e)[] = Float32(acc / dsum)
@@ -151,9 +151,9 @@ def swiglu_kernel(g: Pointer[Float32, MutAnyOrigin],
                   o: Pointer[Float32, MutAnyOrigin], N: Int32):
     var i = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if i < Int(N):
-        var gv = Float64(g.unsafe_offset(i)[])
+        var gv = Float32(g.unsafe_offset(i)[])
         o.unsafe_offset(i)[] = Float32(gv / (1.0 + exp(-gv)) *
-                                       Float64(u.unsafe_offset(i)[]))
+                                       Float32(u.unsafe_offset(i)[]))
 
 
 def add_kernel(a: Pointer[Float32, MutAnyOrigin],

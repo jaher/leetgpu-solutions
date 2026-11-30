@@ -18,11 +18,11 @@ def base_kernel(x: Pointer[Float32, MutAnyOrigin],
     if t < Int(T) * Int(N):
         var ti = t // Int(N)
         var n = t % Int(N)
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var k: Int = 0
         while k < Int(K):
-            acc += Float64(x.unsafe_offset(ti * Int(K) + k)[]) * \
-                Float64(w.unsafe_offset(k * Int(N) + n)[])
+            acc += Float32(x.unsafe_offset(ti * Int(K) + k)[]) * \
+                Float32(w.unsafe_offset(k * Int(N) + n)[])
             k += 1
         y.unsafe_offset(t)[] = Float32(acc)
 
@@ -32,27 +32,27 @@ def lora_kernel(x: Pointer[Float32, MutAnyOrigin],
                 b: Pointer[Float32, MutAnyOrigin],
                 ids: Pointer[Int32, MutAnyOrigin],
                 y: Pointer[Float32, MutAnyOrigin],
-                K: Int32, N: Int32, R: Int32, scale: Float64, T: Int32):
+                K: Int32, N: Int32, R: Int32, scale: Float32, T: Int32):
     var t = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if t < Int(T) * Int(N):
         var ti = t // Int(N)
         var n = t % Int(N)
         var ad = Int(ids.unsafe_offset(ti)[])
         if ad >= 0:
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var r: Int = 0
             while r < Int(R):
-                var xA: Float64 = 0.0
+                var xA: Float32 = 0.0
                 var k: Int = 0
                 while k < Int(K):
-                    xA += Float64(x.unsafe_offset(ti * Int(K) + k)[]) * \
-                        Float64(a.unsafe_offset(ad * Int(K) * Int(R) +
+                    xA += Float32(x.unsafe_offset(ti * Int(K) + k)[]) * \
+                        Float32(a.unsafe_offset(ad * Int(K) * Int(R) +
                             k * Int(R) + r)[])
                     k += 1
-                acc += Float64(b.unsafe_offset(ad * Int(R) * Int(N) +
+                acc += Float32(b.unsafe_offset(ad * Int(R) * Int(N) +
                     r * Int(N) + n)[]) * xA
                 r += 1
-            var yv = Float64(y.unsafe_offset(t)[]) + scale * acc
+            var yv = Float32(y.unsafe_offset(t)[]) + scale * acc
             y.unsafe_offset(t)[] = Float32(yv)
 
 
@@ -146,7 +146,7 @@ def run_case[T: Int, K: Int, N: Int, R: Int, L: Int](
         Int32(n_n), Int32(t_n), grid_dim=(t_n * n_n + 255) // 256,
         block_dim=256)
     ctx.enqueue_function[lora_kernel](dx, da, db, did, do_, Int32(k_n),
-        Int32(n_n), Int32(r_n), Float64(scale), Int32(t_n),
+        Int32(n_n), Int32(r_n), Float32(scale), Int32(t_n),
         grid_dim=(t_n * n_n + 255) // 256, block_dim=256)
     ctx.enqueue_copy(dst_buf=ho, src_buf=do_)
     ctx.synchronize()

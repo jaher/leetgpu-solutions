@@ -17,7 +17,7 @@ def diffattn_kernel(q: Pointer[Float32, MutAnyOrigin],
                     v: Pointer[Float32, MutAnyOrigin],
                     lam: Pointer[Float32, MutAnyOrigin],
                     o: Pointer[Float32, MutAnyOrigin],
-                    S: Int32, H: Int32, d: Int32, li: Float64):
+                    S: Int32, H: Int32, d: Int32, li: Float32):
     # thread per (h, i, f): flat t -> f = t % (2d), i, h
     var t = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     var dd = Int(d)
@@ -26,25 +26,25 @@ def diffattn_kernel(q: Pointer[Float32, MutAnyOrigin],
         var f = t % fd
         var i = (t // fd) % Int(S)
         var h = t // (fd * Int(S))
-        var lamh = Float64(lam.unsafe_offset(h)[])
-        var scale = 1.0 / sqrt(Float64(dd))
+        var lamh = Float32(lam.unsafe_offset(h)[])
+        var scale = 1.0 / sqrt(Float32(dd))
         # score dot helper: s1/s2 for key n (recomputed per thread)
-        var mx1: Float64 = -1e30
-        var mx2: Float64 = -1e30
+        var mx1: Float32 = -1e30
+        var mx2: Float32 = -1e30
         var n: Int = 0
         while n <= i:
-            var s1: Float64 = 0.0
-            var s2: Float64 = 0.0
+            var s1: Float32 = 0.0
+            var s2: Float32 = 0.0
             var e: Int = 0
             while e < dd:
-                var qv = Float64(q.unsafe_offset(
+                var qv = Float32(q.unsafe_offset(
                     (i * Int(H) + h) * fd + e)[])
-                var kv = Float64(k.unsafe_offset(
+                var kv = Float32(k.unsafe_offset(
                     (n * Int(H) + h) * fd + e)[])
                 s1 += qv * kv
-                var qv2 = Float64(q.unsafe_offset(
+                var qv2 = Float32(q.unsafe_offset(
                     (i * Int(H) + h) * fd + dd + e)[])
-                var kv2 = Float64(k.unsafe_offset(
+                var kv2 = Float32(k.unsafe_offset(
                     (n * Int(H) + h) * fd + dd + e)[])
                 s2 += qv2 * kv2
                 e += 1
@@ -55,21 +55,21 @@ def diffattn_kernel(q: Pointer[Float32, MutAnyOrigin],
             if s2 > mx2:
                 mx2 = s2
             n += 1
-        var z1: Float64 = 0.0
-        var z2: Float64 = 0.0
+        var z1: Float32 = 0.0
+        var z2: Float32 = 0.0
         n = 0
         while n <= i:
-            var s1: Float64 = 0.0
-            var s2: Float64 = 0.0
+            var s1: Float32 = 0.0
+            var s2: Float32 = 0.0
             var e: Int = 0
             while e < dd:
-                s1 += Float64(q.unsafe_offset(
+                s1 += Float32(q.unsafe_offset(
                     (i * Int(H) + h) * fd + e)[]) * \
-                    Float64(k.unsafe_offset(
+                    Float32(k.unsafe_offset(
                         (n * Int(H) + h) * fd + e)[])
-                s2 += Float64(q.unsafe_offset(
+                s2 += Float32(q.unsafe_offset(
                     (i * Int(H) + h) * fd + dd + e)[]) * \
-                    Float64(k.unsafe_offset(
+                    Float32(k.unsafe_offset(
                         (n * Int(H) + h) * fd + dd + e)[])
                 e += 1
             z1 += exp(s1 * scale - mx1)
@@ -82,53 +82,53 @@ def diffattn_kernel(q: Pointer[Float32, MutAnyOrigin],
         # the FULL O row's sumsq by walking all features (redundant but
         # deterministic — 2d·(i+1)·d work per thread; fine for the
         # self-check shapes).
-        var sumsq: Float64 = 0.0
+        var sumsq: Float32 = 0.0
         var f2: Int = 0
         while f2 < fd:
-            var of: Float64 = 0.0
+            var of: Float32 = 0.0
             n = 0
             while n <= i:
-                var s1: Float64 = 0.0
-                var s2: Float64 = 0.0
+                var s1: Float32 = 0.0
+                var s2: Float32 = 0.0
                 var e: Int = 0
                 while e < dd:
-                    s1 += Float64(q.unsafe_offset(
+                    s1 += Float32(q.unsafe_offset(
                         (i * Int(H) + h) * fd + e)[]) * \
-                        Float64(k.unsafe_offset(
+                        Float32(k.unsafe_offset(
                             (n * Int(H) + h) * fd + e)[])
-                    s2 += Float64(q.unsafe_offset(
+                    s2 += Float32(q.unsafe_offset(
                         (i * Int(H) + h) * fd + dd + e)[]) * \
-                        Float64(k.unsafe_offset(
+                        Float32(k.unsafe_offset(
                             (n * Int(H) + h) * fd + dd + e)[])
                     e += 1
                 var w1 = exp(s1 * scale - mx1) / z1
                 var w2 = exp(s2 * scale - mx2) / z2
-                of += (w1 - lamh * w2) * Float64(v.unsafe_offset(
+                of += (w1 - lamh * w2) * Float32(v.unsafe_offset(
                     (n * Int(H) + h) * fd + f2)[])
                 n += 1
             sumsq += of * of
             f2 += 1
-        var rms = sqrt(sumsq / Float64(fd) + 1e-5)
+        var rms = sqrt(sumsq / Float32(fd) + 1e-5)
         # O[f] for THIS thread's feature, normalized
-        var of2: Float64 = 0.0
+        var of2: Float32 = 0.0
         n = 0
         while n <= i:
-            var s1: Float64 = 0.0
-            var s2: Float64 = 0.0
+            var s1: Float32 = 0.0
+            var s2: Float32 = 0.0
             var e: Int = 0
             while e < dd:
-                s1 += Float64(q.unsafe_offset(
+                s1 += Float32(q.unsafe_offset(
                     (i * Int(H) + h) * fd + e)[]) * \
-                    Float64(k.unsafe_offset(
+                    Float32(k.unsafe_offset(
                         (n * Int(H) + h) * fd + e)[])
-                s2 += Float64(q.unsafe_offset(
+                s2 += Float32(q.unsafe_offset(
                     (i * Int(H) + h) * fd + dd + e)[]) * \
-                    Float64(k.unsafe_offset(
+                    Float32(k.unsafe_offset(
                         (n * Int(H) + h) * fd + dd + e)[])
                 e += 1
             var w1 = exp(s1 * scale - mx1) / z1
             var w2 = exp(s2 * scale - mx2) / z2
-            of2 += (w1 - lamh * w2) * Float64(v.unsafe_offset(
+            of2 += (w1 - lamh * w2) * Float32(v.unsafe_offset(
                 (n * Int(H) + h) * fd + f)[])
             n += 1
         o.unsafe_offset((i * Int(H) + h) * fd + f)[] = Float32(
@@ -254,7 +254,7 @@ def run_case[Hn: Int, S: Int, D: Int](ctx: DeviceContext, seed: UInt64,
     ctx.synchronize()
     var total = h_n * s_n * 2 * d_n
     ctx.enqueue_function[diffattn_kernel](dq, dk, dv, dlam, do_,
-        Int32(s_n), Int32(h_n), Int32(d_n), Float64(li),
+        Int32(s_n), Int32(h_n), Int32(d_n), Float32(li),
         grid_dim=(total + 255) // 256, block_dim=256)
     ctx.enqueue_copy(dst_buf=ho, src_buf=do_)
     ctx.synchronize()
