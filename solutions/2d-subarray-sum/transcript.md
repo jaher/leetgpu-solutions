@@ -30,3 +30,17 @@ sm_100 compile-verified.
 - **Bench**: same verdict class as 1d (DRAM-bound; instruction-count win at equal
   throughput). int4 kept per mandate.
 - **Checklist**: vectorized I/O ✓ (int4, M%4 + alignment gated); warp shuffles ✓; coalescing ✓.
+
+## Deep optimization round (audit 2026-11-30)
+
+Perf shape 10000x10000 int32 (400 MB), rows 0..9998, cols 1..9999.
+Baseline: **1.943 ms (206 GB/s)** — the aligned-int4 fast path never ran at
+this shape (span 9999 % 4 != 0 and the span start is not 16B-aligned), so
+solve() fell back to the scalar kernel.
+
+Variants: 4x-int4 ILP per lane over the floor-aligned blocks + head-column
+exclusion + scalar tail: **1.687 ms (237 GB/s, 15%)**, warps/block sweep
+4/8/16 all within 1.685–1.700. Debugging note: the first cut double-counted
+column 0 (int4 index c4base covers [c4base·4, c4base·4+4) which includes
+columns before S_COL) — caught by the bench's full-value check, fixed by
+subtracting the head columns per row.
