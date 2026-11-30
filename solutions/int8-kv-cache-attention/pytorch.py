@@ -11,9 +11,9 @@ import torch
 
 def solve(Q, K_int8, V_int8, k_scale, v_scale, output, num_heads,
           seq_len, head_dim):
-    Qd = Q.double()
-    Kd = K_int8.double() * k_scale.double()[:, :, None]     # (H, S, D)
-    Vd = V_int8.double() * v_scale.double()[:, :, None]
+    Qd = Q
+    Kd = K_int8 * k_scale[:, :, None]     # (H, S, D)
+    Vd = V_int8 * v_scale[:, :, None]
     scores = torch.einsum("hd,hsd->hs", Qd, Kd) / math.sqrt(head_dim)
     w = torch.softmax(scores, dim=-1)                       # (H, S)
     out = torch.einsum("hs,hsd->hd", w, Vd)

@@ -31,7 +31,7 @@ def _decay_attn_kernel(q_ptr, k_ptr, v_ptr, o_ptr, N, D, log_g, scale,
                      mask=nmask[:, None] & dmask[None, :], other=0.0)
         sc = tl.dot(qv, tl.trans(kt), input_precision="ieee") * scale
         # decay weight per (row, key): gamma^(rm - rn), keep-form
-        age = (rm[:, None] - rn[None, :]).to(tl.float64)
+        age = (rm[:, None] - rn[None, :])
         decay = tl.exp(age * log_g)          # log_g <= 0; age >= 0 in-window
         keep = nmask[None, :] & (rn[None, :] <= rm[:, None])
         w = tl.where(keep, decay.to(tl.float32), 0.0)

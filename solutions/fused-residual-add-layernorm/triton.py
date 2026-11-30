@@ -14,8 +14,8 @@ def _fused_kernel(x_ptr, res_ptr, g_ptr, b_ptr, y_ptr, rout_ptr,
     i = tl.program_id(0)
     offs = tl.arange(0, BLOCK_C)
     cm = offs < C
-    xv = tl.load(x_ptr + i * C + offs, mask=cm, other=0.0).to(tl.float64)
-    rv = tl.load(res_ptr + i * C + offs, mask=cm, other=0.0).to(tl.float64)
+    xv = tl.load(x_ptr + i * C + offs, mask=cm, other=0.0).to(tl.float32)
+    rv = tl.load(res_ptr + i * C + offs, mask=cm, other=0.0).to(tl.float32)
     h = xv + rv
     tl.store(rout_ptr + i * C + offs, h.to(tl.float32), mask=cm)
     mu = tl.sum(tl.where(cm, h, 0.0), axis=0) / C
@@ -24,8 +24,8 @@ def _fused_kernel(x_ptr, res_ptr, g_ptr, b_ptr, y_ptr, rout_ptr,
     r = 1.0 / tl.sqrt(var + eps)
     tl.store(mu_ptr + i, mu)
     tl.store(r_ptr + i, r)
-    gv = tl.load(g_ptr + offs, mask=cm, other=0.0).to(tl.float64)
-    bv = tl.load(b_ptr + offs, mask=cm, other=0.0).to(tl.float64)
+    gv = tl.load(g_ptr + offs, mask=cm, other=0.0).to(tl.float32)
+    bv = tl.load(b_ptr + offs, mask=cm, other=0.0).to(tl.float32)
     y = (h - mu) * r * gv + bv
     tl.store(y_ptr + i * C + offs, y.to(tl.float32), mask=cm)
 

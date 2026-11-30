@@ -17,16 +17,16 @@ def _fp8_gemm_kernel(xq_ptr, wq_ptr, xs_ptr, ws_ptr, y_ptr, K, N,
     n0 = tl.program_id(1) * BLOCK_N
     offs_n = n0 + tl.arange(0, BLOCK_N)
     nm = offs_n < N
-    acc = tl.zeros((BLOCK_N,), dtype=tl.float64)
+    acc = tl.zeros((BLOCK_N,), dtype=tl.float32)
     for kb in range(0, K, 128):
-        xs = tl.load(xs_ptr + m * (K // 128) + kb // 128).to(tl.float64)
+        xs = tl.load(xs_ptr + m * (K // 128) + kb // 128).to(tl.float32)
         ws = tl.load(ws_ptr + offs_n * (K // 128) + kb // 128,
-                     mask=nm, other=0.0).to(tl.float64)
+                     mask=nm, other=0.0).to(tl.float32)
         for k0 in range(0, 128, 32):
             kv = kb + k0 + tl.arange(0, 32)
-            xv = tl.load(xq_ptr + m * K + kv).to(tl.float64)
+            xv = tl.load(xq_ptr + m * K + kv).to(tl.float32)
             wv = tl.load(wq_ptr + offs_n[:, None] * K + kv[None, :],
-                         mask=nm[:, None], other=0.0).to(tl.float64)
+                         mask=nm[:, None], other=0.0).to(tl.float32)
             xd = _dec1(xv)
             wd = _dec1(wv)
             acc += tl.sum(xd[None, :] * wd, axis=1) * xs * ws

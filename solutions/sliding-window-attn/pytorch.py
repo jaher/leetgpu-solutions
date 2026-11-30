@@ -10,7 +10,7 @@ import torch
 def solve(Q: torch.Tensor, K: torch.Tensor, V: torch.Tensor,
           output: torch.Tensor, M: int, d: int, window_size: int):
     scale = 1.0 / (d ** 0.5)
-    Qd, Kd, Vd = Q.double(), K.double(), V.double()
+    Qd, Kd, Vd = Q, K, V
     out = torch.zeros(M, d, dtype=torch.float64, device="cuda")
     for m in range(M):
         lo = max(0, m - window_size)

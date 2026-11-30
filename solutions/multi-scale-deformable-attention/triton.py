@@ -16,18 +16,18 @@ def _msda_kernel(v_ptr, shapes_ptr, starts_ptr, loc_ptr, w_ptr, o_ptr,
     h = tl.program_id(1)
     offs_d = tl.arange(0, BLOCK_D)
     dm = offs_d < D
-    acc = tl.zeros((BLOCK_D,), dtype=tl.float64)
+    acc = tl.zeros((BLOCK_D,), dtype=tl.float32)
     for l in range(0, L):
         Hl = tl.load(shapes_ptr + l * 2 + 0).to(tl.int64)
         Wl = tl.load(shapes_ptr + l * 2 + 1).to(tl.int64)
         st = tl.load(starts_ptr + l).to(tl.int64)
         for p in range(0, P):
             base = ((q * H + h) * L + l) * P + p
-            lx = tl.load(loc_ptr + base * 2 + 0).to(tl.float64)
-            ly = tl.load(loc_ptr + base * 2 + 1).to(tl.float64)
-            aw = tl.load(w_ptr + base).to(tl.float64)
-            x = lx * Wl.to(tl.float64) - 0.5
-            y = ly * Hl.to(tl.float64) - 0.5
+            lx = tl.load(loc_ptr + base * 2 + 0)
+            ly = tl.load(loc_ptr + base * 2 + 1)
+            aw = tl.load(w_ptr + base)
+            x = lx * Wl - 0.5
+            y = ly * Hl - 0.5
             x0f = tl.floor(x)
             y0f = tl.floor(y)
             dx = x - x0f
@@ -36,18 +36,18 @@ def _msda_kernel(v_ptr, shapes_ptr, starts_ptr, loc_ptr, w_ptr, o_ptr,
                 for j in range(0, 2):
                     r = x0f * 0 + y0f + i     # int via float arithmetic
                     c = x0f + j
-                    rin = (r >= 0) & (r < Hl.to(tl.float64))
-                    cin = (c >= 0) & (c < Wl.to(tl.float64))
+                    rin = (r >= 0) & (r < Hl)
+                    cin = (c >= 0) & (c < Wl)
                     ok = rin & cin
                     wy = dy if i == 1 else (1.0 - dy)
                     wx = dx if j == 1 else (1.0 - dx)
                     ww = aw * wy * wx
                     # clamp for the load, zero the weight outside
-                    rs = tl.minimum(tl.maximum(r, 0.0), Hl.to(tl.float64) - 1.0)
-                    cs = tl.minimum(tl.maximum(c, 0.0), Wl.to(tl.float64) - 1.0)
+                    rs = tl.minimum(tl.maximum(r, 0.0), Hl - 1.0)
+                    cs = tl.minimum(tl.maximum(c, 0.0), Wl - 1.0)
                     vidx = (st + rs * Wl + cs).to(tl.int64)
                     pix = tl.load(v_ptr + vidx * (H * D) + h * D + offs_d,
-                                  mask=dm & ok, other=0.0).to(tl.float64)
+                                  mask=dm & ok, other=0.0)
                     acc += ww * pix
     tl.store(o_ptr + (q * H + h) * D + offs_d, acc.to(tl.float32), mask=dm)
 

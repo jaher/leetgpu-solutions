@@ -8,9 +8,9 @@ import torch
 
 
 def solve(x, dy, weight, dx, dweight, eps, N, C):
-    xd = x.double()
-    dyd = dy.double()
-    wd = weight.double()
+    xd = x
+    dyd = dy
+    wd = weight
     r = 1.0 / torch.sqrt((xd * xd).mean(dim=1) + eps)
     xhat = xd * r[:, None]
     g = dyd * wd[None, :]

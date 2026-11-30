@@ -7,14 +7,14 @@ import torch
 
 
 def solve(x, W, A, B, adapter_ids, y, scale, T, K, N, R, L):
-    xd = x.double()
-    yd = xd @ W.double()
+    xd = x
+    yd = xd @ W
     ids = adapter_ids.long()
     for a in range(L):
         mask = ids == a
         if not mask.any():
             continue
         xa = xd[mask]                       # (n_a, K)
-        z = (xa @ A[a].double()) @ B[a].double()
+        z = (xa @ A[a]) @ B[a]
         yd[mask] += scale * z
     y.copy_(yd.float())

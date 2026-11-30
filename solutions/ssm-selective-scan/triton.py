@@ -19,18 +19,18 @@ def _scan_kernel(u_ptr, d_ptr, a_ptr, b_ptr, c_ptr, s_ptr, y_ptr,
     d = bd % D
     nvec = tl.arange(0, BD)
     nmask = nvec < N
-    a = tl.load(a_ptr + d * N + nvec, mask=nmask, other=0.0).to(tl.float64)
-    sk = tl.load(s_ptr + d).to(tl.float64)
-    h = tl.zeros((BD,), dtype=tl.float64)
+    a = tl.load(a_ptr + d * N + nvec, mask=nmask, other=0.0).to(tl.float32)
+    sk = tl.load(s_ptr + d).to(tl.float32)
+    h = tl.zeros((BD,), dtype=tl.float32)
     for t in range(0, T):
-        dt = tl.load(d_ptr + (b * T + t) * D + d).to(tl.float64)
-        ut = tl.load(u_ptr + (b * T + t) * D + d).to(tl.float64)
+        dt = tl.load(d_ptr + (b * T + t) * D + d).to(tl.float32)
+        ut = tl.load(u_ptr + (b * T + t) * D + d).to(tl.float32)
         bt = tl.load(b_ptr + (b * T + t) * N + nvec, mask=nmask,
-                     other=0.0).to(tl.float64)
+                     other=0.0).to(tl.float32)
         abar = tl.exp(dt * a)
         h = abar * h + dt * bt * ut
         ct = tl.load(c_ptr + (b * T + t) * N + nvec, mask=nmask,
-                     other=0.0).to(tl.float64)
+                     other=0.0).to(tl.float32)
         yv = tl.sum(tl.where(nmask, ct * h, 0.0), axis=0) + sk * ut
         tl.store(y_ptr + (b * T + t) * D + d, yv.to(tl.float32))
 

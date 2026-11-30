@@ -12,10 +12,10 @@ def solve(Q: torch.Tensor, K_idx: torch.Tensor, qjl_signs: torch.Tensor,
           codebook: torch.Tensor, scores: torch.Tensor, B: int, S: int,
           D: int, C: int):
     scale = float((torch.pi / 2.0) ** 0.5) / D
-    QP = Q.double() @ Pi.double()          # (B, D)
-    QS = Q.double() @ S_mat.double()       # (B, D)
-    cb = codebook.double()[K_idx.long()]   # (S, D)
+    QP = Q @ Pi          # (B, D)
+    QS = Q @ S_mat       # (B, D)
+    cb = codebook[K_idx.long()]   # (S, D)
     MSE = (cb * QP[None, :, :] if False else cb[None, :, :] *
            QP[:, None, :]).sum(dim=2)      # (B, S)
-    RES = (qjl_signs.double()[None, :, :] * QS[:, None, :]).sum(dim=2)
-    scores.copy_((MSE + scale * gamma.double()[None, :] * RES).float())
+    RES = (qjl_signs[None, :, :] * QS[:, None, :]).sum(dim=2)
+    scores.copy_((MSE + scale * gamma[None, :] * RES).float())

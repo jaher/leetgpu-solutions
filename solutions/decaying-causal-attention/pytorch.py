@@ -12,9 +12,9 @@ def solve(Q: torch.Tensor, K: torch.Tensor, V: torch.Tensor,
           gamma: float):
     scale = 1.0 / (d_model ** 0.5)
     idx = torch.arange(seq_len, device="cuda")
-    diff = (idx[:, None] - idx[None, :]).double()
+    diff = (idx[:, None] - idx[None, :])
     mask = torch.where(diff >= 0, torch.pow(gamma, diff),
                        torch.zeros((), dtype=torch.float64,
                                    device="cuda"))
-    S = (Q.double() @ K.double().t()) * scale * mask
-    output.copy_((S @ V.double()).float())
+    S = (Q @ K.t()) * scale * mask
+    output.copy_((S @ V).float())

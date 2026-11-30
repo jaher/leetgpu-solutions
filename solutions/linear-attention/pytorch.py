@@ -13,9 +13,9 @@ def _phi(x):
 
 def solve(Q: torch.Tensor, K: torch.Tensor, V: torch.Tensor,
           output: torch.Tensor, M: int, d: int):
-    Qp = _phi(Q.double())
-    Kp = _phi(K.double())
-    KV = Kp.t() @ V.double()
+    Qp = _phi(Q)
+    Kp = _phi(K)
+    KV = Kp.t() @ V
     ksum = Kp.sum(dim=0)
     num = Qp @ KV
     den = Qp @ ksum

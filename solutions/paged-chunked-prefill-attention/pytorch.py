@@ -10,9 +10,9 @@ import torch
 def solve(Q, K_cache, V_cache, block_table, context_lens, cu_seqlens_q,
           output, num_seqs, total_q, num_q_heads, num_kv_heads, head_dim,
           block_size, max_blocks_per_seq):
-    Qd = Q.double()
-    Kf = K_cache.double().view(-1, head_dim)
-    Vf = V_cache.double().view(-1, head_dim)
+    Qd = Q
+    Kf = K_cache.view(-1, head_dim)
+    Vf = V_cache.view(-1, head_dim)
     btd = block_table.long()
     cld = context_lens.long()
     cud = cu_seqlens_q.long()

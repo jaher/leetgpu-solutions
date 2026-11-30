@@ -9,13 +9,13 @@ import torch
 def solve(q, kv_cache, W_UK, W_UV, output, num_heads, seq_len,
           kv_lora_rank, head_dim, rope_dim):
     H, S, rank, d, rope = num_heads, seq_len, kv_lora_rank, head_dim, rope_dim
-    qd = q.double()
-    kv = kv_cache.double()
+    qd = q
+    kv = kv_cache
     c = kv[:, :rank]                                   # (S, rank)
     kpe = kv[:, rank:]                                 # (S, rope)
-    qtil = torch.einsum("hd,hdr->hr", qd[:, :d], W_UK.double())
+    qtil = torch.einsum("hd,hdr->hr", qd[:, :d], W_UK)
     scores = (torch.einsum("hr,sr->hs", qtil, c) +
               torch.einsum("ho,so->hs", qd[:, d:], kpe)) / ((d + rope) ** 0.5)
     a = torch.softmax(scores, dim=-1)
     latent = a @ c                                     # (H, rank)
-    output.copy_(torch.einsum("hr,hrd->hd", latent, W_UV.double()).float())
+    output.copy_(torch.einsum("hr,hrd->hd", latent, W_UV).float())

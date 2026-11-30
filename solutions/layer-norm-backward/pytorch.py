@@ -8,14 +8,14 @@ import torch
 
 
 def solve(x, dy, gamma, mean, rstd, dx, dgamma, dbeta, N, C):
-    xd = x.double()
-    dyd = dy.double()
-    gd = gamma.double()
-    xhat = (xd - mean.double()[:, None]) * rstd.double()[:, None]
+    xd = x
+    dyd = dy
+    gd = gamma
+    xhat = (xd - mean[:, None]) * rstd[:, None]
     g = dyd * gd[None, :]
     mg = g.mean(dim=1)
     mgx = (g * xhat).mean(dim=1)
-    dx.copy_((rstd.double()[:, None] *
+    dx.copy_((rstd[:, None] *
               (g - mg[:, None] - xhat * mgx[:, None])).float())
     dgamma.copy_((dyd * xhat).sum(dim=0).float())
     dbeta.copy_(dyd.sum(dim=0).float())

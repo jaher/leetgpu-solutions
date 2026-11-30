@@ -6,11 +6,11 @@ import torch
 
 def solve(Q, K_cache, V_cache, K_tree, V_tree, parents, output,
           T, P, H, D):
-    Qd = Q.double().view(T, H, D)
-    Kcd = K_cache.double().view(P, H, D)
-    Vcd = V_cache.double().view(P, H, D)
-    Ktd = K_tree.double().view(T, H, D)
-    Vtd = V_tree.double().view(T, H, D)
+    Qd = Q.view(T, H, D)
+    Kcd = K_cache.view(P, H, D)
+    Vcd = V_cache.view(P, H, D)
+    Ktd = K_tree.view(T, H, D)
+    Vtd = V_tree.view(T, H, D)
     for i in range(T):
         chain = [i]
         p = int(parents[i])

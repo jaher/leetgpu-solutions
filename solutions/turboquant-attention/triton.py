@@ -38,15 +38,15 @@ def _score_kernel(qp_ptr, qs_ptr, ki_ptr, sg_ptr, g_ptr, cb_ptr, o_ptr,
     smask = rs < S
     dd = tl.arange(0, 256)
     dm = dd < D
-    qp = tl.load(qp_ptr + b * D + dd, mask=dm, other=0.0).to(tl.float64)
-    qs = tl.load(qs_ptr + b * D + dd, mask=dm, other=0.0).to(tl.float64)
+    qp = tl.load(qp_ptr + b * D + dd, mask=dm, other=0.0)
+    qs = tl.load(qs_ptr + b * D + dd, mask=dm, other=0.0)
     ki = tl.load(ki_ptr + rs[:, None] * D + dd[None, :],
                  mask=smask[:, None] & dm[None, :], other=0).to(tl.int32)
     cbv = tl.load(cb_ptr + ki, mask=smask[:, None] & dm[None, :],
-                  other=0.0).to(tl.float64)
+                  other=0.0)
     sg = tl.load(sg_ptr + rs[:, None] * D + dd[None, :],
-                 mask=smask[:, None] & dm[None, :], other=0.0).to(tl.float64)
-    gm = tl.load(g_ptr + rs, mask=smask, other=0.0).to(tl.float64)
+                 mask=smask[:, None] & dm[None, :], other=0.0)
+    gm = tl.load(g_ptr + rs, mask=smask, other=0.0)
     acc = tl.sum(cbv * qp[None, :] +
                  scale * gm[:, None] * sg * qs[None, :], axis=1)
     tl.store(o_ptr + b * S + rs, acc.to(tl.float32), mask=smask)

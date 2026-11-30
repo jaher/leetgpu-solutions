@@ -23,14 +23,14 @@ def _qkv_kernel(x_ptr, w_ptr, o_ptr, DM, N, BLOCK_N: tl.constexpr,
     for n0 in range(0, N, BLOCK_N):
         nv = offs_n + n0
         nm = nv < N
-        acc = tl.zeros((BLOCK_N,), dtype=tl.float64)
+        acc = tl.zeros((BLOCK_N,), dtype=tl.float32)
         for k0 in range(0, DM, BLOCK_K):
             kv = k0 + tl.arange(0, BLOCK_K)
             km = kv < DM
-            xv = tl.load(x_ptr + b * DM + kv, mask=km, other=0.0).to(tl.float64)
+            xv = tl.load(x_ptr + b * DM + kv, mask=km, other=0.0).to(tl.float32)
             wv = tl.load(w_ptr + kv[:, None] * N + nv[None, :],
                          mask=km[:, None] & nm[None, :],
-                         other=0.0).to(tl.float64)
+                         other=0.0).to(tl.float32)
             acc += tl.sum(xv[:, None] * wv, axis=0)
         tl.store(o_ptr + b * N + nv, acc.to(tl.float32), mask=nm)
 
@@ -52,27 +52,27 @@ def _rope_scatter_kernel(qkv_ptr, cs_ptr, pos_ptr, qo_ptr, kc_ptr, vc_ptr,
     #   j >= half: o = t_j c_{j-half} + t_{j-half} s_{j-half}
     offs_c = offs % half
     offs_p = (offs + half) % D
-    c2 = tl.load(cs_ptr + pos * D + offs_c, mask=dm, other=0.0).to(tl.float64)
-    s2 = tl.load(cs_ptr + pos * D + half + offs_c, mask=dm, other=0.0).to(tl.float64)
+    c2 = tl.load(cs_ptr + pos * D + offs_c, mask=dm, other=0.0).to(tl.float32)
+    s2 = tl.load(cs_ptr + pos * D + half + offs_c, mask=dm, other=0.0).to(tl.float32)
     is_lo = offs < half
     sgn = tl.where(is_lo, -1.0, 1.0)  # minus on the low half
     # query head hq: qkv column block [hq*D, (hq+1)*D)
     base = b * N + hq * D
-    t = tl.load(qkv_ptr + base + offs, mask=dm, other=0.0).to(tl.float64)
-    t_p = tl.load(qkv_ptr + base + offs_p, mask=dm, other=0.0).to(tl.float64)
+    t = tl.load(qkv_ptr + base + offs, mask=dm, other=0.0).to(tl.float32)
+    t_p = tl.load(qkv_ptr + base + offs_p, mask=dm, other=0.0).to(tl.float32)
     o = t * c2 + sgn * t_p * s2
     tl.store(qo_ptr + (b * HQ + hq) * D + offs, o.to(tl.float32), mask=dm)
     # key/value heads: the first HKV query-head programs also handle
     # KV head hq (GQA: Hq is a multiple of Hkv)
     if hq < HKV:
         kbase = b * N + HQ * D + hq * D
-        kt = tl.load(qkv_ptr + kbase + offs, mask=dm, other=0.0).to(tl.float64)
-        kt_p = tl.load(qkv_ptr + kbase + offs_p, mask=dm, other=0.0).to(tl.float64)
+        kt = tl.load(qkv_ptr + kbase + offs, mask=dm, other=0.0).to(tl.float32)
+        kt_p = tl.load(qkv_ptr + kbase + offs_p, mask=dm, other=0.0).to(tl.float32)
         ko = kt * c2 + sgn * kt_p * s2
         krow = ((b * HKV + hq) * SM + pos) * D
         tl.store(kc_ptr + krow + offs, ko.to(tl.float32), mask=dm)
         vt = tl.load(qkv_ptr + kbase + HKV * D + offs, mask=dm,
-                     other=0.0).to(tl.float64)
+                     other=0.0).to(tl.float32)
         tl.store(vc_ptr + krow + offs, vt.to(tl.float32), mask=dm)
 
 

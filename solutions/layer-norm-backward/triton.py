@@ -15,16 +15,16 @@ def _dx_kernel(x_ptr, dy_ptr, g_ptr, m_ptr, r_ptr, dx_ptr, C,
                BLOCK_C: tl.constexpr):
     i = tl.program_id(0)
     offs = tl.arange(0, BLOCK_C)
-    mu = tl.load(m_ptr + i).to(tl.float64)
-    r = tl.load(r_ptr + i).to(tl.float64)
-    mg = tl.zeros((), dtype=tl.float64)
-    mgx = tl.zeros((), dtype=tl.float64)
+    mu = tl.load(m_ptr + i).to(tl.float32)
+    r = tl.load(r_ptr + i).to(tl.float32)
+    mg = tl.zeros((), dtype=tl.float32)
+    mgx = tl.zeros((), dtype=tl.float32)
     for c0 in range(0, C, BLOCK_C):
         cv = c0 + offs
         cm = cv < C
-        xv = tl.load(x_ptr + i * C + cv, mask=cm, other=0.0).to(tl.float64)
-        dyv = tl.load(dy_ptr + i * C + cv, mask=cm, other=0.0).to(tl.float64)
-        gv = tl.load(g_ptr + cv, mask=cm, other=0.0).to(tl.float64)
+        xv = tl.load(x_ptr + i * C + cv, mask=cm, other=0.0).to(tl.float32)
+        dyv = tl.load(dy_ptr + i * C + cv, mask=cm, other=0.0).to(tl.float32)
+        gv = tl.load(g_ptr + cv, mask=cm, other=0.0).to(tl.float32)
         g = dyv * gv
         xhat = (xv - mu) * r
         mg += tl.sum(g, axis=0)
@@ -34,9 +34,9 @@ def _dx_kernel(x_ptr, dy_ptr, g_ptr, m_ptr, r_ptr, dx_ptr, C,
     for c0 in range(0, C, BLOCK_C):
         cv = c0 + offs
         cm = cv < C
-        xv = tl.load(x_ptr + i * C + cv, mask=cm, other=0.0).to(tl.float64)
-        dyv = tl.load(dy_ptr + i * C + cv, mask=cm, other=0.0).to(tl.float64)
-        gv = tl.load(g_ptr + cv, mask=cm, other=0.0).to(tl.float64)
+        xv = tl.load(x_ptr + i * C + cv, mask=cm, other=0.0).to(tl.float32)
+        dyv = tl.load(dy_ptr + i * C + cv, mask=cm, other=0.0).to(tl.float32)
+        gv = tl.load(g_ptr + cv, mask=cm, other=0.0).to(tl.float32)
         g = dyv * gv
         xhat = (xv - mu) * r
         out = r * (g - mg - xhat * mgx)
@@ -49,12 +49,12 @@ def _dgamma_kernel(x_ptr, dy_ptr, m_ptr, r_ptr, dg_ptr, N, C,
     c0 = tl.program_id(0) * BLOCK_C
     offs = c0 + tl.arange(0, BLOCK_C)
     cm = offs < C
-    acc = tl.zeros((BLOCK_C,), dtype=tl.float64)
+    acc = tl.zeros((BLOCK_C,), dtype=tl.float32)
     for i in range(0, N):
-        mu = tl.load(m_ptr + i).to(tl.float64)
-        r = tl.load(r_ptr + i).to(tl.float64)
-        xv = tl.load(x_ptr + i * C + offs, mask=cm, other=0.0).to(tl.float64)
-        dyv = tl.load(dy_ptr + i * C + offs, mask=cm, other=0.0).to(tl.float64)
+        mu = tl.load(m_ptr + i).to(tl.float32)
+        r = tl.load(r_ptr + i).to(tl.float32)
+        xv = tl.load(x_ptr + i * C + offs, mask=cm, other=0.0).to(tl.float32)
+        dyv = tl.load(dy_ptr + i * C + offs, mask=cm, other=0.0).to(tl.float32)
         acc += dyv * ((xv - mu) * r)
     tl.store(dg_ptr + offs, acc.to(tl.float32), mask=cm)
 
@@ -64,9 +64,9 @@ def _dbeta_kernel(dy_ptr, db_ptr, N, C, BLOCK_C: tl.constexpr):
     c0 = tl.program_id(0) * BLOCK_C
     offs = c0 + tl.arange(0, BLOCK_C)
     cm = offs < C
-    acc = tl.zeros((BLOCK_C,), dtype=tl.float64)
+    acc = tl.zeros((BLOCK_C,), dtype=tl.float32)
     for i in range(0, N):
-        dyv = tl.load(dy_ptr + i * C + offs, mask=cm, other=0.0).to(tl.float64)
+        dyv = tl.load(dy_ptr + i * C + offs, mask=cm, other=0.0).to(tl.float32)
         acc += dyv
     tl.store(db_ptr + offs, acc.to(tl.float32), mask=cm)
 

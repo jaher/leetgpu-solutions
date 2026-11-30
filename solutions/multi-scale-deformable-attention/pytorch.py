@@ -8,7 +8,7 @@ import torch
 def solve(value, spatial_shapes, sampling_loc, attn_weight, output,
           num_queries, num_heads, head_dim, num_levels, num_points):
     Q, H, D, L, P = num_queries, num_heads, head_dim, num_levels, num_points
-    vd = value.double()
+    vd = value
     out = torch.zeros(Q, H, D, dtype=torch.float64, device=value.device)
     starts = [0]
     for l in range(L):
@@ -16,8 +16,8 @@ def solve(value, spatial_shapes, sampling_loc, attn_weight, output,
                       int(spatial_shapes[l, 1]))
     for l in range(L):
         Hl, Wl = int(spatial_shapes[l, 0]), int(spatial_shapes[l, 1])
-        x = sampling_loc[:, :, l, :, 0].double() * Wl - 0.5     # (Q, H, P)
-        y = sampling_loc[:, :, l, :, 1].double() * Hl - 0.5
+        x = sampling_loc[:, :, l, :, 0] * Wl - 0.5     # (Q, H, P)
+        y = sampling_loc[:, :, l, :, 1] * Hl - 0.5
         x0 = x.floor()
         y0 = y.floor()
         dx = x - x0
@@ -36,7 +36,7 @@ def solve(value, spatial_shapes, sampling_loc, attn_weight, output,
                 hidx = torch.arange(H, device=value.device)[None, :, None]
                 pix = vd[idx, hidx]                             # (Q, H, P, D)
                 contrib = ww * pix * valid.unsqueeze(-1)
-                acc = (attn_weight[:, :, l, :].double().unsqueeze(-1) *
+                acc = (attn_weight[:, :, l, :].unsqueeze(-1) *
                        contrib).sum(dim=2)                      # (Q, H, D)
                 out += acc
     output.copy_(out.float())

@@ -7,11 +7,11 @@ import torch
 
 def solve(Q, K, V, X, W_g, output, M, d_model, h):
     dk = d_model // h
-    G = X.double() @ W_g.double()
+    G = X @ W_g
     mask = torch.tril(torch.ones(M, M, dtype=torch.bool, device=Q.device))
     for j in range(h):
         sl = slice(j * dk, (j + 1) * dk)
-        sc = Q.double()[:, sl] @ K.double()[:, sl].t() / (dk ** 0.5)
+        sc = Q[:, sl] @ K[:, sl].t() / (dk ** 0.5)
         sc = sc.masked_fill(~mask, float("-inf"))
-        head = torch.softmax(sc, dim=-1) @ V.double()[:, sl]
+        head = torch.softmax(sc, dim=-1) @ V[:, sl]
         output[:, sl] = (head * torch.sigmoid(G[:, sl])).float()

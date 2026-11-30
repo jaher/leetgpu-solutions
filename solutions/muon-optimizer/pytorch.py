@@ -8,7 +8,7 @@ import torch
 
 
 def solve(G, Buf, output, M, N, momentum):
-    V = momentum * Buf.double() + G.double()
+    V = momentum * Buf + G
     X = V / (V.norm() + 1e-7)
     a, b, c = 3.4445, -4.7750, 2.0315
     Xt = X.t() if M > N else X

@@ -30,30 +30,30 @@ def _paged_kernel(q_ptr, kc_ptr, vc_ptr, bt_ptr, cl_ptr, cu_ptr, o_ptr,
     offs_d = tl.arange(0, BLOCK_D)
     dm = offs_d < D
     q = tl.load(q_ptr + (i * Hq + h) * D + offs_d, mask=dm,
-                other=0.0).to(tl.float64)
+                other=0.0)
     # pass 1: max over the causal prefix
-    mx = tl.full((), -1e30, dtype=tl.float64)
+    mx = tl.full((), -1e30, dtype=tl.float32)
     for t in range(0, p + 1):
         blk = tl.load(bt_ptr + s * MAXB + t // BS)
         row = (blk * BS + t % BS) * Hkv + g
         kv = tl.load(kc_ptr + row * D + offs_d, mask=dm,
-                     other=0.0).to(tl.float64)
+                     other=0.0)
         sc = tl.sum(q * kv, axis=0) * scale
         if sc > mx:
             mx = sc
     # pass 2: z + V-accumulator
-    z = tl.zeros((), dtype=tl.float64)
-    acc = tl.zeros((BLOCK_D,), dtype=tl.float64)
+    z = tl.zeros((), dtype=tl.float32)
+    acc = tl.zeros((BLOCK_D,), dtype=tl.float32)
     for t in range(0, p + 1):
         blk = tl.load(bt_ptr + s * MAXB + t // BS)
         row = (blk * BS + t % BS) * Hkv + g
         kv = tl.load(kc_ptr + row * D + offs_d, mask=dm,
-                     other=0.0).to(tl.float64)
+                     other=0.0)
         sc = tl.sum(q * kv, axis=0) * scale
         w = tl.exp(sc - mx)
         z += w
         vv = tl.load(vc_ptr + row * D + offs_d, mask=dm,
-                     other=0.0).to(tl.float64)
+                     other=0.0)
         acc += w * vv
     tl.store(o_ptr + (i * Hq + h) * D + offs_d, (acc / z).to(tl.float32),
              mask=dm)

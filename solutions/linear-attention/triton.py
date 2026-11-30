@@ -30,22 +30,22 @@ def _kv_ks_kernel(kp_ptr, v_ptr, kv_ptr, ks_ptr, M, d,
                   BK: tl.constexpr):
     # one program per column c: KV[k, c] for all k, and ksum[c]
     c = tl.program_id(0)
-    ks = tl.zeros((), dtype=tl.float64)
+    ks = tl.zeros((), dtype=tl.float32)
     for m0 in range(0, M, BK):
         rm = m0 + tl.arange(0, BK)
         mm = rm < M
         ks += tl.sum(tl.load(kp_ptr + rm * d + c, mask=mm,
-                             other=0.0).to(tl.float64), axis=0)
+                             other=0.0), axis=0)
     tl.store(ks_ptr + c, ks.to(tl.float32))
     for k in range(0, d):
-        acc = tl.zeros((), dtype=tl.float64)
+        acc = tl.zeros((), dtype=tl.float32)
         for m0 in range(0, M, BK):
             rm = m0 + tl.arange(0, BK)
             mm = rm < M
             kpv = tl.load(kp_ptr + rm * d + k, mask=mm,
-                          other=0.0).to(tl.float64)
+                          other=0.0)
             vv = tl.load(v_ptr + rm * d + c, mask=mm,
-                         other=0.0).to(tl.float64)
+                         other=0.0)
             acc += tl.sum(kpv * vv, axis=0)
         tl.store(kv_ptr + k * d + c, acc.to(tl.float32))
 
@@ -53,17 +53,17 @@ def _kv_ks_kernel(kp_ptr, v_ptr, kv_ptr, ks_ptr, M, d,
 @triton.jit
 def _out_kernel(qp_ptr, kv_ptr, ks_ptr, o_ptr, M, d):
     m = tl.program_id(0)
-    den = tl.zeros((), dtype=tl.float64)
+    den = tl.zeros((), dtype=tl.float32)
     for k in range(0, d):
-        den += tl.load(qp_ptr + m * d + k).to(tl.float64) * tl.load(
-            ks_ptr + k).to(tl.float64)
+        den += tl.load(qp_ptr + m * d + k) * tl.load(
+            ks_ptr + k)
     c = 0
     while c < d:
-        s = tl.zeros((), dtype=tl.float64)
+        s = tl.zeros((), dtype=tl.float32)
         k = 0
         while k < d:
-            s += tl.load(qp_ptr + m * d + k).to(tl.float64) * tl.load(
-                kv_ptr + k * d + c).to(tl.float64)
+            s += tl.load(qp_ptr + m * d + k) * tl.load(
+                kv_ptr + k * d + c)
             k += 1
         tl.store(o_ptr + m * d + c, (s / den).to(tl.float32))
         c += 1

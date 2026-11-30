@@ -7,8 +7,8 @@ import torch
 
 def solve(partial_out, partial_lse, output, num_splits, num_heads,
           head_dim):
-    lse = partial_lse.double()
+    lse = partial_lse
     m = lse.max(dim=0).values
     w = torch.exp(lse - m[None, :])
-    o = (w[:, :, None] * partial_out.double()).sum(dim=0)
+    o = (w[:, :, None] * partial_out).sum(dim=0)
     output.copy_((o / w.sum(dim=0)[:, None]).float())

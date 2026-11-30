@@ -8,8 +8,8 @@ import torch
 
 
 def solve(teacher_logits, student_logits, kl, temperature, N, V):
-    a = teacher_logits.double() / temperature
-    b = student_logits.double() / temperature
+    a = teacher_logits / temperature
+    b = student_logits / temperature
     lse_a = torch.logsumexp(a, dim=1)
     lse_b = torch.logsumexp(b, dim=1)
     log_p = a - lse_a[:, None]

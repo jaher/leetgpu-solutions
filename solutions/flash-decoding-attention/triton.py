@@ -17,24 +17,24 @@ def _fd_kernel(q_ptr, k_ptr, v_ptr, o_ptr, S, H, D, scale,
     offs_d = tl.arange(0, BLOCK_D)
     dm = offs_d < D
     q = tl.load(q_ptr + (t * H + h) * D + offs_d, mask=dm,
-                other=0.0).to(tl.float64)
-    mx = tl.full((), -1e30, dtype=tl.float64)
+                other=0.0)
+    mx = tl.full((), -1e30, dtype=tl.float32)
     for s0 in range(0, S):
         kv = tl.load(k_ptr + (s0 * H + h) * D + offs_d, mask=dm,
-                     other=0.0).to(tl.float64)
+                     other=0.0)
         sc = tl.sum(q * kv, axis=0) * scale
         if sc > mx:
             mx = sc
-    z = tl.zeros((), dtype=tl.float64)
-    acc = tl.zeros((BLOCK_D,), dtype=tl.float64)
+    z = tl.zeros((), dtype=tl.float32)
+    acc = tl.zeros((BLOCK_D,), dtype=tl.float32)
     for s0 in range(0, S):
         kv = tl.load(k_ptr + (s0 * H + h) * D + offs_d, mask=dm,
-                     other=0.0).to(tl.float64)
+                     other=0.0)
         sc = tl.sum(q * kv, axis=0) * scale
         w = tl.exp(sc - mx)
         z += w
         vv = tl.load(v_ptr + (s0 * H + h) * D + offs_d, mask=dm,
-                     other=0.0).to(tl.float64)
+                     other=0.0)
         acc += w * vv
     tl.store(o_ptr + (t * H + h) * D + offs_d, (acc / z).to(tl.float32),
              mask=dm)

@@ -17,30 +17,30 @@ def _dx_kernel(x_ptr, dy_ptr, w_ptr, dx_ptr, C, eps, BLOCK_C: tl.constexpr):
     offs = tl.arange(0, BLOCK_C)
     msk = offs < C
     # pass 1: mean square (recomputed)
-    sq = tl.zeros((), dtype=tl.float64)
+    sq = tl.zeros((), dtype=tl.float32)
     for c0 in range(0, C, BLOCK_C):
         cv = c0 + offs
         cm = cv < C
-        xv = tl.load(x_ptr + i * C + cv, mask=cm, other=0.0).to(tl.float64)
+        xv = tl.load(x_ptr + i * C + cv, mask=cm, other=0.0).to(tl.float32)
         sq += tl.sum(xv * xv, axis=0)
     r = 1.0 / tl.sqrt(sq / C + eps)
     # pass 2: g·xhat dot
-    dot = tl.zeros((), dtype=tl.float64)
+    dot = tl.zeros((), dtype=tl.float32)
     for c0 in range(0, C, BLOCK_C):
         cv = c0 + offs
         cm = cv < C
-        xv = tl.load(x_ptr + i * C + cv, mask=cm, other=0.0).to(tl.float64)
-        dyv = tl.load(dy_ptr + i * C + cv, mask=cm, other=0.0).to(tl.float64)
-        wv = tl.load(w_ptr + cv, mask=cm, other=0.0).to(tl.float64)
+        xv = tl.load(x_ptr + i * C + cv, mask=cm, other=0.0).to(tl.float32)
+        dyv = tl.load(dy_ptr + i * C + cv, mask=cm, other=0.0).to(tl.float32)
+        wv = tl.load(w_ptr + cv, mask=cm, other=0.0).to(tl.float32)
         g = dyv * wv
         dot += tl.sum(g * (xv * r), axis=0)
     # pass 3: dx
     for c0 in range(0, C, BLOCK_C):
         cv = c0 + offs
         cm = cv < C
-        xv = tl.load(x_ptr + i * C + cv, mask=cm, other=0.0).to(tl.float64)
-        dyv = tl.load(dy_ptr + i * C + cv, mask=cm, other=0.0).to(tl.float64)
-        wv = tl.load(w_ptr + cv, mask=cm, other=0.0).to(tl.float64)
+        xv = tl.load(x_ptr + i * C + cv, mask=cm, other=0.0).to(tl.float32)
+        dyv = tl.load(dy_ptr + i * C + cv, mask=cm, other=0.0).to(tl.float32)
+        wv = tl.load(w_ptr + cv, mask=cm, other=0.0).to(tl.float32)
         g = dyv * wv
         xhat = xv * r
         out = r * (g - xhat * (dot / C))
@@ -53,10 +53,10 @@ def _dw_kernel(x_ptr, dy_ptr, w_ptr, dw_ptr, N, C, eps,
     c0 = tl.program_id(0) * BLOCK_C
     offs = c0 + tl.arange(0, BLOCK_C)
     cm = offs < C
-    acc = tl.zeros((BLOCK_C,), dtype=tl.float64)
+    acc = tl.zeros((BLOCK_C,), dtype=tl.float32)
     for i in range(0, N):
-        xv = tl.load(x_ptr + i * C + offs, mask=cm, other=0.0).to(tl.float64)
-        dyv = tl.load(dy_ptr + i * C + offs, mask=cm, other=0.0).to(tl.float64)
+        xv = tl.load(x_ptr + i * C + offs, mask=cm, other=0.0).to(tl.float32)
+        dyv = tl.load(dy_ptr + i * C + offs, mask=cm, other=0.0).to(tl.float32)
         sq = tl.sum(xv * xv, axis=0)
         r = 1.0 / tl.sqrt(sq / C + eps)
         acc += dyv * (xv * r)

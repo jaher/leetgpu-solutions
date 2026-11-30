@@ -7,8 +7,8 @@ import torch
 
 def solve(X, dY, group_offsets, dW, G, M_total, K, N):
     dW.zero_()
-    Xd = X.double()
-    dYd = dY.double()
+    Xd = X
+    dYd = dY
     for g in range(G):
         s = int(group_offsets[g])
         e = int(group_offsets[g + 1])

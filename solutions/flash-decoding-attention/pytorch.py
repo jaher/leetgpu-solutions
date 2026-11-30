@@ -6,9 +6,9 @@ import torch
 
 
 def solve(Q, K, V, output, T, S, H, D):
-    Qd = Q.double().view(T, H, D)
-    Kd = K.double().view(S, H, D)
-    Vd = V.double().view(S, H, D)
+    Qd = Q.view(T, H, D)
+    Kd = K.view(S, H, D)
+    Vd = V.view(S, H, D)
     sc = torch.einsum("thd,shd->ths", Qd, Kd) / (D ** 0.5)
     w = torch.softmax(sc, dim=2)
     output.copy_(torch.einsum("ths,shd->thd", w, Vd).float())

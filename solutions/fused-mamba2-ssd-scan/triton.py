@@ -21,28 +21,26 @@ def _ssd_kernel(x_ptr, dt_ptr, dtb_ptr, A_ptr, B_ptr, C_ptr, D_ptr,
     nm = offs_n < N
     g = t_h // (H // G)
     # per-thread state row p (fp64), zero-initialized
-    S = tl.zeros((BLOCK_N,), dtype=tl.float64)
-    av = tl.load(A_ptr + t_h).to(tl.float64)
-    dtbv = tl.load(dtb_ptr + t_h).to(tl.float64)
-    Dv = tl.load(D_ptr + t_h).to(tl.float64)
+    S = tl.zeros((BLOCK_N,), dtype=tl.float32)
+    av = tl.load(A_ptr + t_h).to(tl.float32)
+    dtbv = tl.load(dtb_ptr + t_h).to(tl.float32)
+    Dv = tl.load(D_ptr + t_h).to(tl.float32)
     for t in range(0, seq_len):
-        u = tl.load(dt_ptr + (t_b * seq_len + t) * H + t_h).to(tl.float64) \
+        u = tl.load(dt_ptr + (t_b * seq_len + t) * H + t_h).to(tl.float32) \
             + dtbv
         # stable softplus
         au = tl.where(u >= 0, u, -u)
-        delta = tl.maximum(u, 0.0) + tl.log(1.0 + tl.exp(-au))
+        delta = (tl.maximum(u, 0.0) + tl.log(1.0 + tl.exp(-au))).to(tl.float32)
         decay = tl.exp(av * delta)
         S = S * decay
-        xv = tl.load(x_ptr + ((t_b * seq_len + t) * H + t_h) * P + p).to(
-            tl.float64)
+        xv = tl.load(x_ptr + ((t_b * seq_len + t) * H + t_h) * P + p).to(tl.float32)
         Bv = tl.load(B_ptr + ((t_b * seq_len + t) * G + g) * N + offs_n,
-                     mask=nm, other=0.0).to(tl.float64)
+                     mask=nm, other=0.0).to(tl.float32)
         S += delta * xv * Bv
         Cv = tl.load(C_ptr + ((t_b * seq_len + t) * G + g) * N + offs_n,
-                     mask=nm, other=0.0).to(tl.float64)
+                     mask=nm, other=0.0).to(tl.float32)
         acc = tl.sum(S * Cv, axis=0) + Dv * xv
-        zv = tl.load(z_ptr + ((t_b * seq_len + t) * H + t_h) * P + p).to(
-            tl.float64)
+        zv = tl.load(z_ptr + ((t_b * seq_len + t) * H + t_h) * P + p).to(tl.float32)
         silu = zv / (1.0 + tl.exp(-zv))
         tl.store(y_ptr + ((t_b * seq_len + t) * H + t_h) * P + p,
                  (acc * silu).to(tl.float32))

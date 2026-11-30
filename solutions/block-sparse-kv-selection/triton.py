@@ -27,10 +27,10 @@ def _pool_kernel(k_ptr, q_ptr, kbar_ptr, cnt_ptr, S, D, bs, nb,
         hi = S
     offs_d = tl.arange(0, BLOCK_D)
     dm = offs_d < D
-    acc = tl.zeros((BLOCK_D,), dtype=tl.float64)
+    acc = tl.zeros((BLOCK_D,), dtype=tl.float32)
     for t0 in range(lo, hi):
         tv = tl.load(k_ptr + (h * S + t0) * D + offs_d, mask=dm,
-                     other=0.0).to(tl.float64)
+                     other=0.0).to(tl.float32)
         acc += tv
     cnt = hi - lo
     tl.store(cnt_ptr + b, cnt.to(tl.float32))
@@ -46,9 +46,9 @@ def _sel_kernel(q_ptr, kbar_ptr, sel_ptr, cnt_ptr, nb, D, bs, ns,
     bm = offs_b < nb
     offs_d = tl.arange(0, 128)
     dm = offs_d < D
-    q = tl.load(q_ptr + h * D + offs_d, mask=dm, other=0.0).to(tl.float64)
+    q = tl.load(q_ptr + h * D + offs_d, mask=dm, other=0.0).to(tl.float32)
     kbar = tl.load(kbar_ptr + (h * nb + offs_b[:, None]) * D + offs_d[None, :],
-                   mask=bm[:, None] & dm[None, :], other=0.0).to(tl.float64)
+                   mask=bm[:, None] & dm[None, :], other=0.0).to(tl.float32)
     sc = tl.sum(kbar * q[None, :], axis=1)          # unscaled
     sc = tl.where(bm, sc, -1e30)
     keep_n = min(ns, nb)
@@ -67,32 +67,32 @@ def _attn_kernel(k_ptr, v_ptr, q_ptr, sel_ptr, o_ptr, S, D, bs, nb,
     h = tl.program_id(0)
     offs_d = tl.arange(0, BLOCK_D)
     dm = offs_d < D
-    q = tl.load(q_ptr + h * D + offs_d, mask=dm, other=0.0).to(tl.float64)
+    q = tl.load(q_ptr + h * D + offs_d, mask=dm, other=0.0).to(tl.float32)
     # pass 1: max over selected positions
-    mx = tl.full((), -1e30, dtype=tl.float64)
+    mx = tl.full((), -1e30, dtype=tl.float32)
     for t0 in range(0, S):
         b = t0 // bs
         sel = tl.load(sel_ptr + h * nb + b)
         if sel > 0:
             kv = tl.load(k_ptr + (h * S + t0) * D + offs_d, mask=dm,
-                         other=0.0).to(tl.float64)
-            sc = tl.sum(kv * q, axis=0) / tl.sqrt(D.to(tl.float64))
+                         other=0.0).to(tl.float32)
+            sc = tl.sum(kv * q, axis=0) / tl.sqrt(D.to(tl.float32))
             if sc > mx:
                 mx = sc
     # pass 2: z + acc
-    z = tl.zeros((), dtype=tl.float64)
-    acc = tl.zeros((BLOCK_D,), dtype=tl.float64)
+    z = tl.zeros((), dtype=tl.float32)
+    acc = tl.zeros((BLOCK_D,), dtype=tl.float32)
     for t0 in range(0, S):
         b = t0 // bs
         sel = tl.load(sel_ptr + h * nb + b)
         if sel > 0:
             kv = tl.load(k_ptr + (h * S + t0) * D + offs_d, mask=dm,
-                         other=0.0).to(tl.float64)
-            sc = tl.sum(kv * q, axis=0) / tl.sqrt(D.to(tl.float64))
+                         other=0.0).to(tl.float32)
+            sc = tl.sum(kv * q, axis=0) / tl.sqrt(D.to(tl.float32))
             w = tl.exp(sc - mx)
             z += w
             vv = tl.load(v_ptr + (h * S + t0) * D + offs_d, mask=dm,
-                         other=0.0).to(tl.float64)
+                         other=0.0).to(tl.float32)
             acc += w * vv
     tl.store(o_ptr + h * D + offs_d, (acc / z).to(tl.float32), mask=dm)
 

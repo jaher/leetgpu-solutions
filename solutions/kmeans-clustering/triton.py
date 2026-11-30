@@ -37,18 +37,18 @@ def _assign_kernel(dx_ptr, dy_ptr, cx_ptr, cy_ptr, lab_ptr, n, k):
 def _update_kernel(dx_ptr, dy_ptr, lab_ptr, cx_ptr, cy_ptr, n, k,
                    BN: tl.constexpr):
     c = tl.program_id(0)
-    sx = tl.zeros((), dtype=tl.float64)
-    sy = tl.zeros((), dtype=tl.float64)
-    cnt = tl.zeros((), dtype=tl.float64)
+    sx = tl.zeros((), dtype=tl.float32)
+    sy = tl.zeros((), dtype=tl.float32)
+    cnt = tl.zeros((), dtype=tl.float32)
     for b0 in range(0, n, BN):
         offs = b0 + tl.arange(0, BN)
         m = offs < n
         lv = tl.load(lab_ptr + offs, mask=m, other=-1)
         xv = tl.load(dx_ptr + offs, mask=m, other=0.0)
         yv = tl.load(dy_ptr + offs, mask=m, other=0.0)
-        hit = (lv == c).to(tl.float64)
-        sx += tl.sum(hit * xv.to(tl.float64), axis=0)
-        sy += tl.sum(hit * yv.to(tl.float64), axis=0)
+        hit = (lv == c).to(tl.float32)
+        sx += tl.sum(hit * xv.to(tl.float32), axis=0)
+        sy += tl.sum(hit * yv.to(tl.float32), axis=0)
         cnt += tl.sum(hit, axis=0)
     if cnt > 0.0:
         tl.store(cx_ptr + c, (sx / cnt).to(tl.float32))

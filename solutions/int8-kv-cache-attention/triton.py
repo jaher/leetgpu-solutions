@@ -21,18 +21,19 @@ def _scores_kernel(q_ptr, k8_ptr, ks_ptr, m_ptr, S, D,
     h = tl.program_id(0)
     offs_d = tl.arange(0, BLOCK_D)
     dm = offs_d < D
-    q = tl.load(q_ptr + h * D + offs_d, mask=dm, other=0.0).to(tl.float64)
+    q = tl.load(q_ptr + h * D + offs_d, mask=dm, other=0.0).to(tl.float32)
     offs_s = tl.arange(0, BLOCK_S)
-    m_i = tl.full((BLOCK_S,), -1e30, dtype=tl.float64)
+    NEG30 = tl.full((), -1e30, tl.float32)
+    m_i = tl.full((BLOCK_S,), -1e30, dtype=tl.float32)
     for s0 in range(0, S, BLOCK_S):
         sv = offs_s + s0
         sm = sv < S
         kptr = k8_ptr + h * S * D + sv[:, None] * D + offs_d[None, :]
         k8 = tl.load(kptr, mask=sm[:, None] & dm[None, :],
-                     other=0).to(tl.float64)
-        ks = tl.load(ks_ptr + h * S + sv, mask=sm, other=0.0).to(tl.float64)
+                     other=0).to(tl.float32)
+        ks = tl.load(ks_ptr + h * S + sv, mask=sm, other=0.0).to(tl.float32)
         acc = tl.sum(k8 * ks[:, None] * q[None, :], axis=1)  # (BLOCK_S,)
-        m_i = tl.maximum(m_i, tl.where(sm, acc * scale, -1e30))
+        m_i = tl.maximum(m_i, tl.where(sm, acc * scale, NEG30))
     tl.store(m_ptr + h, tl.max(m_i, axis=0))
 
 
@@ -50,25 +51,26 @@ def _pv_kernel(q_ptr, k8_ptr, ks_ptr, v8_ptr, vs_ptr, m_ptr, o_ptr,
     # is chunk-local)
     offs_fd = tl.arange(0, BLOCK_FD)
     fm = offs_fd < D
-    qf = tl.load(q_ptr + h * D + offs_fd, mask=fm, other=0.0).to(tl.float64)
+    qf = tl.load(q_ptr + h * D + offs_fd, mask=fm, other=0.0).to(tl.float32)
+    NEG30 = tl.full((), -1e30, tl.float32)
     m = tl.load(m_ptr + h)
-    acc = tl.zeros((BLOCK_D,), dtype=tl.float64)
-    z = tl.zeros((), dtype=tl.float64)
+    acc = tl.zeros((BLOCK_D,), dtype=tl.float32)
+    z = tl.zeros((), dtype=tl.float32)
     for s0 in range(0, S, BLOCK_S):
         sv = offs_s + s0
         sm = sv < S
         kfptr = k8_ptr + h * S * D + sv[:, None] * D + offs_fd[None, :]
         kf = tl.load(kfptr, mask=sm[:, None] & fm[None, :],
-                     other=0).to(tl.float64)
-        ks = tl.load(ks_ptr + h * S + sv, mask=sm, other=0.0).to(tl.float64)
+                     other=0).to(tl.float32)
+        ks = tl.load(ks_ptr + h * S + sv, mask=sm, other=0.0).to(tl.float32)
         scores = tl.sum(kf * ks[:, None] * qf[None, :], axis=1) * scale
-        w = tl.exp(tl.where(sm, scores - m, -1e30))  # (BLOCK_S,)
+        w = tl.exp(tl.where(sm, scores - m, NEG30))  # (BLOCK_S,)
         z += tl.sum(w, axis=0)
         # chunk-local V columns
         vptr = v8_ptr + h * S * D + sv[:, None] * D + offs_d[None, :]
         v8 = tl.load(vptr, mask=sm[:, None] & dm[None, :],
-                     other=0).to(tl.float64)
-        vs = tl.load(vs_ptr + h * S + sv, mask=sm, other=0.0).to(tl.float64)
+                     other=0).to(tl.float32)
+        vs = tl.load(vs_ptr + h * S + sv, mask=sm, other=0.0).to(tl.float32)
         acc += tl.sum(w[:, None] * (v8 * vs[:, None]), axis=0)
     o = acc / z
     tl.store(o_ptr + h * D + offs_d, o.to(tl.float32), mask=dm)
@@ -77,7 +79,7 @@ def _pv_kernel(q_ptr, k8_ptr, ks_ptr, v8_ptr, vs_ptr, m_ptr, o_ptr,
 def solve(Q, K_int8, V_int8, k_scale, v_scale, output, num_heads,
           seq_len, head_dim):
     H, S, D = num_heads, seq_len, head_dim
-    m_buf = torch.empty(H, dtype=torch.float64, device=Q.device)
+    m_buf = torch.empty(H, dtype=torch.float32, device=Q.device)
     BLOCK_S, BLOCK_D = 128, 32
     scale = 1.0 / (D ** 0.5)
     _scores_kernel[(H,)](Q, K_int8, k_scale, m_buf, S, D, scale,

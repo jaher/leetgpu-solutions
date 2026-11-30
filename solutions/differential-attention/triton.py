@@ -30,86 +30,86 @@ def _diffattn_kernel(q_ptr, k_ptr, v_ptr, lam_ptr, o_ptr, S, H, d,
     t = tl.program_id(0)
     i = t % S
     h = t // S
-    lam = tl.load(lam_ptr + h).to(tl.float64)
-    scale = 1.0 / tl.sqrt(tl.full((), d, dtype=tl.float64))
+    lam = tl.load(lam_ptr + h).to(tl.float32)
+    scale = 1.0 / tl.sqrt(tl.full((), d, dtype=tl.float32))
     offs_f = tl.arange(0, BF)
     # pass 1+2: maxes and z's for both maps (scalars)
-    m1 = tl.full((), -1e30, dtype=tl.float64)
-    m2 = tl.full((), -1e30, dtype=tl.float64)
+    m1 = tl.full((), -1e30, dtype=tl.float32)
+    m2 = tl.full((), -1e30, dtype=tl.float32)
     for n in range(0, i + 1):
         s1 = tl.sum(tl.load(q_ptr + (i * H + h) * 2 * d + offs_f,
-                            mask=offs_f < d, other=0.0).to(tl.float64) *
+                            mask=offs_f < d, other=0.0).to(tl.float32) *
                     tl.load(k_ptr + (n * H + h) * 2 * d + offs_f,
-                            mask=offs_f < d, other=0.0).to(tl.float64),
+                            mask=offs_f < d, other=0.0).to(tl.float32),
                     axis=0) * scale
         s2 = tl.sum(tl.load(q_ptr + (i * H + h) * 2 * d + d + offs_f,
-                            mask=offs_f < d, other=0.0).to(tl.float64) *
+                            mask=offs_f < d, other=0.0).to(tl.float32) *
                     tl.load(k_ptr + (n * H + h) * 2 * d + d + offs_f,
-                            mask=offs_f < d, other=0.0).to(tl.float64),
+                            mask=offs_f < d, other=0.0).to(tl.float32),
                     axis=0) * scale
         m1 = tl.maximum(m1, s1)
         m2 = tl.maximum(m2, s2)
-    z1 = tl.zeros((), dtype=tl.float64)
-    z2 = tl.zeros((), dtype=tl.float64)
+    z1 = tl.zeros((), dtype=tl.float32)
+    z2 = tl.zeros((), dtype=tl.float32)
     for n in range(0, i + 1):
         s1 = tl.sum(tl.load(q_ptr + (i * H + h) * 2 * d + offs_f,
-                            mask=offs_f < d, other=0.0).to(tl.float64) *
+                            mask=offs_f < d, other=0.0).to(tl.float32) *
                     tl.load(k_ptr + (n * H + h) * 2 * d + offs_f,
-                            mask=offs_f < d, other=0.0).to(tl.float64),
+                            mask=offs_f < d, other=0.0).to(tl.float32),
                     axis=0) * scale
         s2 = tl.sum(tl.load(q_ptr + (i * H + h) * 2 * d + d + offs_f,
-                            mask=offs_f < d, other=0.0).to(tl.float64) *
+                            mask=offs_f < d, other=0.0).to(tl.float32) *
                     tl.load(k_ptr + (n * H + h) * 2 * d + d + offs_f,
-                            mask=offs_f < d, other=0.0).to(tl.float64),
+                            mask=offs_f < d, other=0.0).to(tl.float32),
                     axis=0) * scale
         z1 += tl.exp(s1 - m1)
         z2 += tl.exp(s2 - m2)
     # pass 3: sumsq of O over all 2d features (recompute s per feature
     # chunk — the score dots are cheap relative to correctness)
-    sumsq = tl.zeros((), dtype=tl.float64)
+    sumsq = tl.zeros((), dtype=tl.float32)
     for f0 in range(0, 2 * d, BF):
         fv = f0 + offs_f
         fm = fv < 2 * d
-        acc = tl.zeros((BF,), dtype=tl.float64)
+        acc = tl.zeros((BF,), dtype=tl.float32)
         for n in range(0, i + 1):
             s1 = tl.sum(tl.load(q_ptr + (i * H + h) * 2 * d + offs_f,
-                                mask=offs_f < d, other=0.0).to(tl.float64) *
+                                mask=offs_f < d, other=0.0).to(tl.float32) *
                         tl.load(k_ptr + (n * H + h) * 2 * d + offs_f,
-                                mask=offs_f < d, other=0.0).to(tl.float64),
+                                mask=offs_f < d, other=0.0).to(tl.float32),
                         axis=0) * scale
             s2 = tl.sum(tl.load(q_ptr + (i * H + h) * 2 * d + d + offs_f,
-                                mask=offs_f < d, other=0.0).to(tl.float64) *
+                                mask=offs_f < d, other=0.0).to(tl.float32) *
                         tl.load(k_ptr + (n * H + h) * 2 * d + d + offs_f,
-                                mask=offs_f < d, other=0.0).to(tl.float64),
+                                mask=offs_f < d, other=0.0).to(tl.float32),
                         axis=0) * scale
             w1 = tl.exp(s1 - m1) / z1
             w2 = tl.exp(s2 - m2) / z2
             acc += (w1 - lam * w2) * tl.load(
                 v_ptr + (n * H + h) * 2 * d + fv, mask=fm,
-                other=0.0).to(tl.float64)
+                other=0.0).to(tl.float32)
         sumsq += tl.sum(tl.where(fm, acc * acc, 0.0), axis=0)
     rms = tl.sqrt(sumsq / (2 * d) + 1e-5)
     # pass 4: normalized output (recompute O per chunk)
     for f0 in range(0, 2 * d, BF):
         fv = f0 + offs_f
         fm = fv < 2 * d
-        acc = tl.zeros((BF,), dtype=tl.float64)
+        acc = tl.zeros((BF,), dtype=tl.float32)
         for n in range(0, i + 1):
             s1 = tl.sum(tl.load(q_ptr + (i * H + h) * 2 * d + offs_f,
-                                mask=offs_f < d, other=0.0).to(tl.float64) *
+                                mask=offs_f < d, other=0.0).to(tl.float32) *
                         tl.load(k_ptr + (n * H + h) * 2 * d + offs_f,
-                                mask=offs_f < d, other=0.0).to(tl.float64),
+                                mask=offs_f < d, other=0.0).to(tl.float32),
                         axis=0) * scale
             s2 = tl.sum(tl.load(q_ptr + (i * H + h) * 2 * d + d + offs_f,
-                                mask=offs_f < d, other=0.0).to(tl.float64) *
+                                mask=offs_f < d, other=0.0).to(tl.float32) *
                         tl.load(k_ptr + (n * H + h) * 2 * d + d + offs_f,
-                                mask=offs_f < d, other=0.0).to(tl.float64),
+                                mask=offs_f < d, other=0.0).to(tl.float32),
                         axis=0) * scale
             w1 = tl.exp(s1 - m1) / z1
             w2 = tl.exp(s2 - m2) / z2
             acc += (w1 - lam * w2) * tl.load(
                 v_ptr + (n * H + h) * 2 * d + fv, mask=fm,
-                other=0.0).to(tl.float64)
+                other=0.0).to(tl.float32)
         o = (1.0 - lambda_init) * acc / rms
         tl.store(o_ptr + (i * H + h) * 2 * d + fv, o.to(tl.float32),
                  mask=fm)

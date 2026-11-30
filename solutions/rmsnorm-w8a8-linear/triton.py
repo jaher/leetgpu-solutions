@@ -23,10 +23,10 @@ def _quant_kernel(x_ptr, g_ptr, q_ptr, s_ptr, K, eps, BLOCK_K: tl.constexpr):
     i = tl.program_id(0)
     offs = tl.arange(0, BLOCK_K)
     km = offs < K
-    xv = tl.load(x_ptr + i * K + offs, mask=km, other=0.0).to(tl.float64)
+    xv = tl.load(x_ptr + i * K + offs, mask=km, other=0.0).to(tl.float32)
     ms = tl.sum(tl.where(km, xv * xv, 0.0), axis=0) / K
     r = 1.0 / tl.sqrt(ms + eps)
-    gv = tl.load(g_ptr + offs, mask=km, other=0.0).to(tl.float64)
+    gv = tl.load(g_ptr + offs, mask=km, other=0.0).to(tl.float32)
     y = xv * r * gv
     amax = tl.max(tl.where(km, tl.abs(y), 0.0), axis=0)
     s = amax / 127.0
@@ -44,16 +44,16 @@ def _dot_kernel(q_ptr, w_ptr, s_ptr, ws_ptr, o_ptr, K, N, wstride,
     offs_j = j0 + tl.arange(0, BLOCK_N)
     jm = offs_j < N
     offs_k = tl.arange(0, 128)
-    acc = tl.zeros((BLOCK_N,), dtype=tl.float64)
+    acc = tl.zeros((BLOCK_N,), dtype=tl.float32)
     for k0 in range(0, K, 128):
         kv = k0 + offs_k
         km = kv < K
-        qv = tl.load(q_ptr + i * K + kv, mask=km, other=0).to(tl.float64)
+        qv = tl.load(q_ptr + i * K + kv, mask=km, other=0).to(tl.float32)
         wv = tl.load(w_ptr + offs_j[:, None] * wstride + kv[None, :],
-                     mask=jm[:, None] & km[None, :], other=0).to(tl.float64)
+                     mask=jm[:, None] & km[None, :], other=0).to(tl.float32)
         acc += tl.sum(qv[None, :] * wv, axis=1)
-    s = tl.load(s_ptr + i).to(tl.float64)
-    ws = tl.load(ws_ptr + offs_j, mask=jm, other=0.0).to(tl.float64)
+    s = tl.load(s_ptr + i).to(tl.float32)
+    ws = tl.load(ws_ptr + offs_j, mask=jm, other=0.0).to(tl.float32)
     tl.store(o_ptr + i * N + offs_j, (s * ws * acc).to(tl.float32),
              mask=jm)
 

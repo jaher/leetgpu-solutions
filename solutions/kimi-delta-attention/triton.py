@@ -20,15 +20,15 @@ def _kda_kernel(q_ptr, k_ptr, v_ptr, a_ptr, b_ptr, o_ptr,
     offs_j = tl.arange(0, BD)
     mi = offs_i < d
     mj = offs_j < d
-    S = tl.zeros((BD, BD), dtype=tl.float64)
+    S = tl.zeros((BD, BD), dtype=tl.float32)
     for t in range(0, T):
         a = tl.load(a_ptr + (b * T + t) * d + offs_i, mask=mi,
-                    other=0.0).to(tl.float64)
-        bt = tl.load(b_ptr + b * T + t).to(tl.float64)
+                    other=0.0).to(tl.float32)
+        bt = tl.load(b_ptr + b * T + t).to(tl.float32)
         k = tl.load(k_ptr + (b * T + t) * d + offs_j, mask=mj,
-                    other=0.0).to(tl.float64)
+                    other=0.0).to(tl.float32)
         v = tl.load(v_ptr + (b * T + t) * d + offs_i, mask=mi,
-                    other=0.0).to(tl.float64)
+                    other=0.0).to(tl.float32)
         # decay rows: S * a[:, None]
         S = S * a[:, None]
         # delta: S -= beta * k outer(k^T S); (k^T S)[j] = Σ_i k[i] S[i, j]
@@ -38,7 +38,7 @@ def _kda_kernel(q_ptr, k_ptr, v_ptr, a_ptr, b_ptr, o_ptr,
         S = S + bt * k[:, None] * v[None, :]
         # output: o[t, i] = Σ_j S[j, i] q[j]
         q = tl.load(q_ptr + (b * T + t) * d + offs_j, mask=mj,
-                    other=0.0).to(tl.float64)
+                    other=0.0).to(tl.float32)
         o = tl.sum(S * q[:, None], axis=0)               # (BD,)
         tl.store(o_ptr + (b * T + t) * d + offs_i, o.to(tl.float32),
                  mask=mi)
