@@ -142,7 +142,7 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 122 | Hamming Top-K Search | M | 2026-11-29 04:01 · P2 30/11 17:55 | done-verified |
 | 125 | Scatter Add | M | 2026-11-29 02:56 · P2 29/11 18:44 | done-verified |
 | 126 | Row-wise Argmax | M | 2026-11-29 02:55 · P2 29/11 18:42 | done-verified |
-| 127 | Fused AdamW | M | 2026-11-29 04:28 | done-verified |
+| 127 | Fused AdamW | M | 2026-11-29 04:28 · P2 30/11 17:57 | done-verified |
 | 128 | Split-KV Attention Reduction | M | 2026-11-29 04:30 | done-verified |
 | 131 | Fused LayerNorm Linear GELU | M | 2026-11-29 04:44 | done-verified |
 | 133 | Multi-LoRA Batched Linear | M | 2026-11-29 05:52 | done-verified |
