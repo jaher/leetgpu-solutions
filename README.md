@@ -111,7 +111,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 87 | Speculative Decoding Verification | Medium | speculative-decoding-verification | done-verified | PASS (11 cases) | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 88 | Shared-Prefix Cascade Attention | Medium | shared-prefix-attention | done-verified | PASS (10 cases), 162 ms perf | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 89 | NVFP4 Matrix Multiplication | Hard | fp4-matmul | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
-| 90 | Causal Depthwise Conv1d | Medium | causal-depthwise-conv1d | done-verified | PASS (11 cases), 238 GB/s | sm_90 ok | sm_100 ok | — | — | — |
+| 90 | Causal Depthwise Conv1d | Medium | causal-depthwise-conv1d | done-verified | PASS (11 cases), 238 GB/s | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 91 | MoE Token Dispatch | Medium | moe-token-dispatch | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 92 | Decaying Causal Attention | Medium | decaying-causal-attention | done-verified | PASS (11 cases), 1.70 ms | sm_90 ok | sm_100 ok | — | — | — |
 | 93 | Llama Transformer Block | Hard | llama-transformer-block | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
