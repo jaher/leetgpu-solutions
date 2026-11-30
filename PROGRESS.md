@@ -129,7 +129,7 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 105 | Group Normalization | M | 2026-11-29 00:14 · P2 30/11 07:53 | done-verified |
 | 106 | Token Embedding Layer | M | 2026-11-29 00:16 · P2 29/11 20:19 | done-verified |
 | 107 | PPO Clipped Surrogate Loss | M | 2026-11-29 11:18 · P2 30/11 08:52 | done-verified |
-| 108 | DPO Sequence Loss | M | 2026-11-29 11:27 | done-verified |
+| 108 | DPO Sequence Loss | M | 2026-11-29 11:27 · P2 30/11 09:10 | done-verified |
 | 109 | GRPO Surrogate Loss | M | 2026-11-29 11:37 | done-verified |
 | 110 | Parallel Reverse Scan (GAE) | M | 2026-11-29 00:19 | done-verified |
 | 111 | Softmax Attention Backward | M | 2026-11-29 00:25 | done-verified |
