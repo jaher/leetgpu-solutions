@@ -168,7 +168,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 151 | Muon Optimizer | Medium | muon-optimizer | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 152 | Softcapped Sliding Window Attention | Hard | softcapped-sliding-window-attention | done-verified | done-verified | done-verified |
 | 153 | Fused RoPE Causal Attention | Hard | fused-rope-causal-attention | done-verified | done-verified | done-verified |
-| 154 | Fused Mamba-2 SSD Scan | Hard | fused-mamba2-ssd-scan | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 154 | Fused Mamba-2 SSD Scan | Hard | fused-mamba2-ssd-scan | done-verified | done-verified | done-verified |
 | 155 | MoE Expert Weight Gradient | Medium | moe-expert-weight-gradient | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 
 (Easy = 20 problems: #1,2,3,7,8,9,19,21,23,24,31,41,52,54,62,63,65,66,68,124.
