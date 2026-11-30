@@ -125,7 +125,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 102 | Variable-Length Causal Attention | Medium | varlen-causal-attention | done-verified | PASS (10 cases), 0.57 ms | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 103 | Hadamard Transform | Medium | hadamard-transform | done-verified | PASS (11 cases), 1.19 ms | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 104 | Min-P Sampling | Medium | min-p-sampling | done-verified | PASS (11 cases), 243 GB/s | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 105 | Group Normalization | Medium | group-normalization | done-verified | PASS (10 cases), 228 GB/s | sm_90 ok | sm_100 ok | — | — | — |
+| 105 | Group Normalization | Medium | group-normalization | done-verified | PASS (10 cases), 228 GB/s | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 106 | Token Embedding Layer | Medium | token-embedding-layer | done-verified | PASS (7 cases), 0.44 ms | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 107 | PPO Clipped Surrogate Loss | Medium | ppo-clipped-surrogate-loss | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 108 | DPO Sequence Loss | Medium | dpo-sequence-loss | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
