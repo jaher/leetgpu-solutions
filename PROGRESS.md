@@ -126,7 +126,7 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 102 | Variable-Length Causal Attention | M | 2026-11-29 00:07 · P2 30/11 06:55 | done-verified |
 | 103 | Hadamard Transform | M | 2026-11-29 00:09 · P2 30/11 07:17 | done-verified |
 | 104 | Min-P Sampling | M | 2026-11-29 00:12 · P2 29/11 19:46 | done-verified |
-| 105 | Group Normalization | M | 2026-11-29 00:14 | done-verified |
+| 105 | Group Normalization | M | 2026-11-29 00:14 · P2 30/11 07:53 | done-verified |
 | 106 | Token Embedding Layer | M | 2026-11-29 00:16 · P2 29/11 20:19 | done-verified |
 | 107 | PPO Clipped Surrogate Loss | M | 2026-11-29 11:18 | done-verified |
 | 108 | DPO Sequence Loss | M | 2026-11-29 11:27 | done-verified |
