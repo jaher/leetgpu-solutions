@@ -12,9 +12,9 @@ from max.gpu.host import DeviceContext
 from max.gpu import block_dim, block_idx, thread_idx
 
 
-def fp4_val(nib: Int) -> Float64:
+def fp4_val(nib: Int) -> Float32:
     var v = nib & 7
-    var val: Float64 = 0.0
+    var val: Float32 = 0.0
     if v == 1:
         val = 0.5
     elif v == 2:
@@ -34,15 +34,15 @@ def fp4_val(nib: Int) -> Float64:
     return val
 
 
-def e4m3_val(b: Int) -> Float64:
-    var sign: Float64 = 1.0
+def e4m3_val(b: Int) -> Float32:
+    var sign: Float32 = 1.0
     if (b >> 7) & 1 == 1:
         sign = -1.0
     var e = (b >> 3) & 0xF
     var man = b & 7
     if e == 0:
-        return sign * Float64(man) / 8.0 * 0.015625
-    return sign * (1.0 + Float64(man) / 8.0) * exp2(Float64(e) - 7.0)
+        return sign * Float32(man) / 8.0 * 0.015625
+    return sign * (1.0 + Float32(man) / 8.0) * exp2(Float32(e) - 7.0)
 
 
 def mm_kernel(xq: Pointer[UInt8, MutAnyOrigin],
@@ -55,14 +55,14 @@ def mm_kernel(xq: Pointer[UInt8, MutAnyOrigin],
     if t < Int(M) * Int(N):
         var m = t // Int(N)
         var n = t % Int(N)
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var k0: Int = 0
         while k0 < Int(K):
             var sxa = e4m3_val(Int(xs.unsafe_offset(
                 m * Int(K) // 16 + k0 // 16)[]))
             var swb = e4m3_val(Int(ws.unsafe_offset(
                 n * Int(K) // 16 + k0 // 16)[]))
-            var blk: Float64 = 0.0
+            var blk: Float32 = 0.0
             var k = k0
             while k < k0 + 16:
                 var px = Int(xq.unsafe_offset(m * Int(K) // 2 + k // 2)[])
@@ -73,7 +73,7 @@ def mm_kernel(xq: Pointer[UInt8, MutAnyOrigin],
                 k += 1
             acc += blk
             k0 += 16
-        acc *= Float64(alpha)
+        acc *= Float32(alpha)
         y.unsafe_offset(t)[] = Float16(acc)
 
 
@@ -133,7 +133,7 @@ def run_case[M: Int, N: Int, K: Int](ctx: DeviceContext, seed: UInt64,
                     var pw = Int(hwq[j * k // 2 + kk // 2])
                     var xn: Int = (px >> 4) & 15 if kk % 2 == 0 else px & 15
                     var wn: Int = (pw >> 4) & 15 if kk % 2 == 0 else pw & 15
-                    blk += fp4_val(xn) * sxa * fp4_val(wn) * swb
+                    blk += Float64(fp4_val(xn) * sxa * fp4_val(wn) * swb)
                 acc += blk
                 k0 += 16
             href[i * n + j] = acc * alpha

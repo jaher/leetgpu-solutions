@@ -18,19 +18,19 @@ from max.gpu import block_dim, block_idx, thread_idx
 
 def prep_kernel(g: Pointer[Float32, MutAnyOrigin],
                 buf: Pointer[Float32, MutAnyOrigin],
-                x: Pointer[Float64, MutAnyOrigin],
-                mom: Float64, P: Int32):
+                x: Pointer[Float32, MutAnyOrigin],
+                mom: Float32, P: Int32):
     var p = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if p < Int(P):
-        x.unsafe_offset(p)[] = mom * Float64(buf.unsafe_offset(p)[]) + \
-            Float64(g.unsafe_offset(p)[])
+        x.unsafe_offset(p)[] = mom * Float32(buf.unsafe_offset(p)[]) + \
+            Float32(g.unsafe_offset(p)[])
 
 
-def norm_kernel(x: Pointer[Float64, MutAnyOrigin],
-                nrm: Pointer[Float64, MutAnyOrigin], P: Int32):
+def norm_kernel(x: Pointer[Float32, MutAnyOrigin],
+                nrm: Pointer[Float32, MutAnyOrigin], P: Int32):
     var dummy = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if dummy == 0:
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var p: Int = 0
         while p < Int(P):
             var xv = x.unsafe_offset(p)[]
@@ -39,27 +39,27 @@ def norm_kernel(x: Pointer[Float64, MutAnyOrigin],
         nrm.unsafe_offset(0)[] = sqrt(acc)
 
 
-def scale_kernel(x: Pointer[Float64, MutAnyOrigin],
-                 nrm: Pointer[Float64, MutAnyOrigin], P: Int32):
+def scale_kernel(x: Pointer[Float32, MutAnyOrigin],
+                 nrm: Pointer[Float32, MutAnyOrigin], P: Int32):
     var p = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if p < Int(P):
         x.unsafe_offset(p)[] /= nrm.unsafe_offset(0)[] + 1e-7
 
 
-def gemm_kernel(a: Pointer[Float64, MutAnyOrigin],
-                b: Pointer[Float64, MutAnyOrigin],
-                o: Pointer[Float64, MutAnyOrigin],
+def gemm_kernel(a: Pointer[Float32, MutAnyOrigin],
+                b: Pointer[Float32, MutAnyOrigin],
+                o: Pointer[Float32, MutAnyOrigin],
                 M: Int32, K: Int32, N: Int32, trans_b: Int32):
     # o[m, n] = Σ_k a[m,k]·b[k,n] (trans_b=0) or Σ_k a[m,k]·b[n,k] (=1)
     var t = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if t < Int(M) * Int(N):
         var m = t // Int(N)
         var n = t % Int(N)
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var k: Int = 0
         while k < Int(K):
             var av = a.unsafe_offset(m * Int(K) + k)[]
-            var bv: Float64
+            var bv: Float32
             if trans_b == 1:
                 bv = b.unsafe_offset(n * Int(K) + k)[]
             else:
@@ -69,9 +69,9 @@ def gemm_kernel(a: Pointer[Float64, MutAnyOrigin],
         o.unsafe_offset(t)[] = acc
 
 
-def ns_b_kernel(a: Pointer[Float64, MutAnyOrigin],
-                a2: Pointer[Float64, MutAnyOrigin],
-                b: Pointer[Float64, MutAnyOrigin], P: Int32):
+def ns_b_kernel(a: Pointer[Float32, MutAnyOrigin],
+                a2: Pointer[Float32, MutAnyOrigin],
+                b: Pointer[Float32, MutAnyOrigin], P: Int32):
     # B = b*A + c*A2
     var p = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if p < Int(P):
@@ -79,8 +79,8 @@ def ns_b_kernel(a: Pointer[Float64, MutAnyOrigin],
             2.0315 * a2.unsafe_offset(p)[]
 
 
-def ns_x_kernel(x: Pointer[Float64, MutAnyOrigin],
-                bx: Pointer[Float64, MutAnyOrigin], P: Int32):
+def ns_x_kernel(x: Pointer[Float32, MutAnyOrigin],
+                bx: Pointer[Float32, MutAnyOrigin], P: Int32):
     # X = a*X + BX
     var p = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if p < Int(P):
@@ -88,9 +88,9 @@ def ns_x_kernel(x: Pointer[Float64, MutAnyOrigin],
             bx.unsafe_offset(p)[]
 
 
-def finalize_kernel(x: Pointer[Float64, MutAnyOrigin],
+def finalize_kernel(x: Pointer[Float32, MutAnyOrigin],
                     o: Pointer[Float32, MutAnyOrigin],
-                    P: Int32, sc: Float64):
+                    P: Int32, sc: Float32):
     var p = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if p < Int(P):
         o.unsafe_offset(p)[] = Float32(x.unsafe_offset(p)[] * sc)
@@ -166,13 +166,13 @@ def run_case[M: Int, N: Int](ctx: DeviceContext, seed: UInt64,
     var dg = ctx.enqueue_create_buffer[DType.float32](m_n * n_n)
     var db = ctx.enqueue_create_buffer[DType.float32](m_n * n_n)
     var do_ = ctx.enqueue_create_buffer[DType.float32](m_n * n_n)
-    var dX = ctx.enqueue_create_buffer[DType.float64](m_n * n_n)
-    var dn = ctx.enqueue_create_buffer[DType.float64](1)
-    var dA = ctx.enqueue_create_buffer[DType.float64](m_n * m_n)
-    var dA2 = ctx.enqueue_create_buffer[DType.float64](m_n * m_n)
-    var dB = ctx.enqueue_create_buffer[DType.float64](m_n * m_n)
-    var dBX = ctx.enqueue_create_buffer[DType.float64](m_n * n_n)
-    var hzero = ctx.enqueue_create_host_buffer[DType.float64](1)
+    var dX = ctx.enqueue_create_buffer[DType.float32](m_n * n_n)
+    var dn = ctx.enqueue_create_buffer[DType.float32](1)
+    var dA = ctx.enqueue_create_buffer[DType.float32](m_n * m_n)
+    var dA2 = ctx.enqueue_create_buffer[DType.float32](m_n * m_n)
+    var dB = ctx.enqueue_create_buffer[DType.float32](m_n * m_n)
+    var dBX = ctx.enqueue_create_buffer[DType.float32](m_n * n_n)
+    var hzero = ctx.enqueue_create_host_buffer[DType.float32](1)
     ctx.synchronize()
     hzero[0] = 0.0
     ctx.enqueue_copy(dst_buf=dg, src_buf=hg)
@@ -180,7 +180,7 @@ def run_case[M: Int, N: Int](ctx: DeviceContext, seed: UInt64,
     ctx.enqueue_copy(dst_buf=dn, src_buf=hzero)
     ctx.synchronize()
     var P = m_n * n_n
-    ctx.enqueue_function[prep_kernel](dg, db, dX, Float64(mom), Int32(P),
+    ctx.enqueue_function[prep_kernel](dg, db, dX, Float32(mom), Int32(P),
         grid_dim=(P + 255) // 256, block_dim=256)
     ctx.enqueue_function[norm_kernel](dX, dn, Int32(P), grid_dim=1,
         block_dim=1)
@@ -202,7 +202,7 @@ def run_case[M: Int, N: Int](ctx: DeviceContext, seed: UInt64,
         ctx.enqueue_function[ns_x_kernel](dX, dBX, Int32(P),
             grid_dim=(P + 255) // 256, block_dim=256)
         step += 1
-    ctx.enqueue_function[finalize_kernel](dX, do_, Int32(P), Float64(sc),
+    ctx.enqueue_function[finalize_kernel](dX, do_, Int32(P), Float32(sc),
         grid_dim=(P + 255) // 256, block_dim=256)
     ctx.enqueue_copy(dst_buf=ho, src_buf=do_)
     ctx.synchronize()

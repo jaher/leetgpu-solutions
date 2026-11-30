@@ -20,7 +20,7 @@ def kda_kernel2(q: Pointer[Float32, MutAnyOrigin],
                 v: Pointer[Float32, MutAnyOrigin],
                 a: Pointer[Float32, MutAnyOrigin],
                 bt: Pointer[Float32, MutAnyOrigin],
-                S: Pointer[Float64, MutAnyOrigin],
+                S: Pointer[Float32, MutAnyOrigin],
                 o: Pointer[Float32, MutAnyOrigin],
                 T: Int32, d: Int32, B: Int32):
     # one thread per batch; S points at this batch's (d, d) slab
@@ -32,8 +32,8 @@ def kda_kernel2(q: Pointer[Float32, MutAnyOrigin],
         var dd = Int(d)
         var step: Int = 0
         while step < Int(T):
-            var alpha = Float64(a.unsafe_offset(b * Int(T) + step)[])
-            var beta = Float64(bt.unsafe_offset(b * Int(T) + step)[])
+            var alpha = Float32(a.unsafe_offset(b * Int(T) + step)[])
+            var beta = Float32(bt.unsafe_offset(b * Int(T) + step)[])
             # decay rows: Sd[i, j] = S[i, j] * alpha[i]
             var i: Int = 0
             while i < dd:
@@ -46,18 +46,18 @@ def kda_kernel2(q: Pointer[Float32, MutAnyOrigin],
             # then S += beta k outer(v)
             var j2: Int = 0
             while j2 < dd:
-                var kS: Float64 = 0.0
+                var kS: Float32 = 0.0
                 var i2: Int = 0
                 while i2 < dd:
-                    kS += Float64(k.unsafe_offset(
+                    kS += Float32(k.unsafe_offset(
                         (b * Int(T) + step) * dd + i2)[]) * \
                         S[b * dd * dd + i2 * dd + j2]
                     i2 += 1
                 i2 = 0
                 while i2 < dd:
-                    var kv = Float64(k.unsafe_offset(
+                    var kv = Float32(k.unsafe_offset(
                         (b * Int(T) + step) * dd + i2)[])
-                    var vv = Float64(v.unsafe_offset(
+                    var vv = Float32(v.unsafe_offset(
                         (b * Int(T) + step) * dd + i2)[])
                     # row i2: -beta * k[i2] * kS[j2] + beta * k[i2] * v[i2]
                     S[b * dd * dd + i2 * dd + j2] += beta * kv * \
@@ -67,10 +67,10 @@ def kda_kernel2(q: Pointer[Float32, MutAnyOrigin],
             # output: o[b, t, i] = Σ_j S[j, i] q[j]
             var i3: Int = 0
             while i3 < dd:
-                var acc: Float64 = 0.0
+                var acc: Float32 = 0.0
                 var j3: Int = 0
                 while j3 < dd:
-                    acc += S[b * dd * dd + j3 * dd + i3] * Float64(
+                    acc += S[b * dd * dd + j3 * dd + i3] * Float32(
                         q.unsafe_offset((b * Int(T) + step) * dd + j3)[])
                     j3 += 1
                 o.unsafe_offset((b * Int(T) + step) * dd + i3)[] = \
@@ -176,9 +176,9 @@ def run_case[Bn: Int, T: Int, D: Int](ctx: DeviceContext, seed: UInt64,
     var dv = ctx.enqueue_create_buffer[DType.float32](b_n * t_n * d_n)
     var da = ctx.enqueue_create_buffer[DType.float32](b_n * t_n * d_n)
     var dbt = ctx.enqueue_create_buffer[DType.float32](b_n * t_n)
-    var dS = ctx.enqueue_create_buffer[DType.float64](b_n * d_n * d_n)
+    var dS = ctx.enqueue_create_buffer[DType.float32](b_n * d_n * d_n)
     var do_ = ctx.enqueue_create_buffer[DType.float32](b_n * t_n * d_n)
-    var hzero = ctx.enqueue_create_host_buffer[DType.float64](b_n * d_n * d_n)
+    var hzero = ctx.enqueue_create_host_buffer[DType.float32](b_n * d_n * d_n)
     ctx.synchronize()
     for i in range(b_n * d_n * d_n):
         hzero[i] = 0.0

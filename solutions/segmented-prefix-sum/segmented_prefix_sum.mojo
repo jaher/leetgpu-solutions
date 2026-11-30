@@ -19,9 +19,9 @@ comptime block_size = 256
 
 def scan_kernel(x: Pointer[Float32, MutAnyOrigin],
                 f: Pointer[Int32, MutAnyOrigin],
-                o: Pointer[Float64, MutAnyOrigin],
+                o: Pointer[Float32, MutAnyOrigin],
                 rst: Pointer[Int32, MutAnyOrigin],
-                btot: Pointer[Float64, MutAnyOrigin],
+                btot: Pointer[Float32, MutAnyOrigin],
                 bflag: Pointer[Int32, MutAnyOrigin],
                 bany: Pointer[Int32, MutAnyOrigin],
                 n: Int32):
@@ -35,7 +35,7 @@ def scan_kernel(x: Pointer[Float32, MutAnyOrigin],
     var pid = Int(block_idx.x)
     var base = pid * Int(block_size)
     if Int(thread_idx.x) == 0:
-        var run: Float64 = 0.0
+        var run: Float32 = 0.0
         var end = base + Int(block_size)
         var last = Int(n)
         if end > last:
@@ -47,7 +47,7 @@ def scan_kernel(x: Pointer[Float32, MutAnyOrigin],
                 seen_reset = 1
             o.unsafe_offset(i)[] = run
             rst.unsafe_offset(i)[] = seen_reset
-            run += Float64(x.unsafe_offset(i)[])
+            run += Float32(x.unsafe_offset(i)[])
         btot.unsafe_offset(pid)[] = run
         bflag.unsafe_offset(pid)[] = f.unsafe_offset(base)[]
         # count flags inside this block (thread 0 already walked them)
@@ -58,9 +58,9 @@ def scan_kernel(x: Pointer[Float32, MutAnyOrigin],
         bany.unsafe_offset(pid)[] = any_flag
 
 
-def add_off_kernel(o: Pointer[Float64, MutAnyOrigin],
+def add_off_kernel(o: Pointer[Float32, MutAnyOrigin],
                    rst: Pointer[Int32, MutAnyOrigin],
-                   boff: Pointer[Float64, MutAnyOrigin],
+                   boff: Pointer[Float32, MutAnyOrigin],
                    n: Int32):
     # one block per chunk: add the block's incoming offset ONLY to
     # elements whose segment reaches back to the block start (no in-block
@@ -96,20 +96,20 @@ def run_case[n: Int, seg: Int](ctx: DeviceContext, seed: UInt64) raises -> Bool:
     comptime nb = ceildiv(n, block_size)
     var dv = ctx.enqueue_create_buffer[DType.float32](n)
     var df = ctx.enqueue_create_buffer[DType.int32](n)
-    var do_ = ctx.enqueue_create_buffer[DType.float64](n)
+    var do_ = ctx.enqueue_create_buffer[DType.float32](n)
     var drst = ctx.enqueue_create_buffer[DType.int32](n)
-    var dbtot = ctx.enqueue_create_buffer[DType.float64](nb)
+    var dbtot = ctx.enqueue_create_buffer[DType.float32](nb)
     var dbflag = ctx.enqueue_create_buffer[DType.int32](nb)
     var dbany = ctx.enqueue_create_buffer[DType.int32](nb)
-    var dboff = ctx.enqueue_create_buffer[DType.float64](nb)
+    var dboff = ctx.enqueue_create_buffer[DType.float32](nb)
     ctx.enqueue_copy(dst_buf=dv, src_buf=hv)
     ctx.enqueue_copy(dst_buf=df, src_buf=hf)
     ctx.enqueue_function[scan_kernel](dv, df, do_, drst, dbtot, dbflag,
         dbany, Int32(n), grid_dim=nb, block_dim=block_size)
-    var hbtot = ctx.enqueue_create_host_buffer[DType.float64](nb)
+    var hbtot = ctx.enqueue_create_host_buffer[DType.float32](nb)
     var hbflag = ctx.enqueue_create_host_buffer[DType.int32](nb)
     var hbany = ctx.enqueue_create_host_buffer[DType.int32](nb)
-    var hboff = ctx.enqueue_create_host_buffer[DType.float64](nb)
+    var hboff = ctx.enqueue_create_host_buffer[DType.float32](nb)
     ctx.enqueue_copy(dst_buf=hbtot, src_buf=dbtot)
     ctx.enqueue_copy(dst_buf=hbflag, src_buf=dbflag)
     ctx.enqueue_copy(dst_buf=hbany, src_buf=dbany)
@@ -117,20 +117,20 @@ def run_case[n: Int, seg: Int](ctx: DeviceContext, seed: UInt64) raises -> Bool:
     # host fold: block incoming offsets with the segment reset rule —
     # offset[0] = 0; offset[b+1] = (flag at block b+1's start ? 0 :
     # offset[b] + total[b])
-    hboff[0] = Float64(0)
+    hboff[0] = Float32(0)
     for b in range(nb - 1):
         if hbflag[b + 1] != 0:
-            hboff[b + 1] = Float64(0)
+            hboff[b + 1] = Float32(0)
         elif hbany[b] != 0:
             # a segment restart happened inside block b: the carry into
             # block b+1 is just the run since that restart
-            hboff[b + 1] = Float64(hbtot[b])
+            hboff[b + 1] = Float32(hbtot[b])
         else:
-            hboff[b + 1] = Float64(hboff[b]) + Float64(hbtot[b])
+            hboff[b + 1] = Float32(hboff[b]) + Float32(hbtot[b])
     ctx.enqueue_copy(dst_buf=dboff, src_buf=hboff)
     ctx.enqueue_function[add_off_kernel](do_, drst, dboff, Int32(n),
         grid_dim=nb, block_dim=block_size)
-    var ho = ctx.enqueue_create_host_buffer[DType.float64](n)
+    var ho = ctx.enqueue_create_host_buffer[DType.float32](n)
     ctx.enqueue_copy(dst_buf=ho, src_buf=do_)
     ctx.synchronize()
     # serial host reference

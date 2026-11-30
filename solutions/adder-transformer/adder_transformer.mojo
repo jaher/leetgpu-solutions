@@ -15,29 +15,29 @@ comptime om = 6.283185307179586 / 19.0
 def decode_kernel(p: Pointer[Int32, MutAnyOrigin],
                   w: Pointer[Float32, MutAnyOrigin],
                   o: Pointer[Float32, MutAnyOrigin],
-                  kc: Pointer[Float64, MutAnyOrigin],
-                  vc: Pointer[Float64, MutAnyOrigin],
+                  kc: Pointer[Float32, MutAnyOrigin],
+                  vc: Pointer[Float32, MutAnyOrigin],
                   B: Int32):
     var b = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if b < Int(B):
-        var w0 = Float64(w.unsafe_offset(0)[])
-        var w1 = Float64(w.unsafe_offset(1)[])
-        var q0 = Float64(w.unsafe_offset(2)[])
-        var q1 = Float64(w.unsafe_offset(3)[])
-        var v0 = Float64(w.unsafe_offset(4)[])
-        var a = Float64(w.unsafe_offset(5)[])
-        var c = Float64(w.unsafe_offset(6)[])
-        var carry = Float64(w.unsafe_offset(7)[])
-        var n0w = Float64(w.unsafe_offset(8)[])
-        var n1w = Float64(w.unsafe_offset(9)[])
+        var w0 = Float32(w.unsafe_offset(0)[])
+        var w1 = Float32(w.unsafe_offset(1)[])
+        var q0 = Float32(w.unsafe_offset(2)[])
+        var q1 = Float32(w.unsafe_offset(3)[])
+        var v0 = Float32(w.unsafe_offset(4)[])
+        var a = Float32(w.unsafe_offset(5)[])
+        var c = Float32(w.unsafe_offset(6)[])
+        var carry = Float32(w.unsafe_offset(7)[])
+        var n0w = Float32(w.unsafe_offset(8)[])
+        var n1w = Float32(w.unsafe_offset(9)[])
         comptime scale = 52.91764988494997
-        var prev0: Float64 = 0.0
-        var prev1: Float64 = 0.0
+        var prev0: Float32 = 0.0
+        var prev1: Float32 = 0.0
         for pos in range(42):
-            var e0: Float64
-            var e1: Float64
+            var e0: Float32
+            var e1: Float32
             if pos < 31:
-                var d = Float64(p.unsafe_offset(b * 31 + pos)[])
+                var d = Float32(p.unsafe_offset(b * 31 + pos)[])
                 e0 = w0 - w1 * d * d
                 e1 = -d
             else:
@@ -46,15 +46,15 @@ def decode_kernel(p: Pointer[Int32, MutAnyOrigin],
                                      + 1e-6)
                 var o0 = prev0 * inv * n0w
                 var o1 = prev1 * inv * n1w
-                var best: Float64 = 0.0
-                var bestv: Float64 = -1e300
+                var best: Float32 = 0.0
+                var bestv: Float32 = -1e300
                 for dd in range(10):
-                    var v = o0 * (w0 - w1 * Float64(dd) * Float64(dd)) \
-                        + o1 * (-Float64(dd))
+                    var v = o0 * (w0 - w1 * Float32(dd) * Float32(dd)) \
+                        + o1 * (-Float32(dd))
                     o.unsafe_offset((b * 11 + step) * 10 + dd)[] = Float32(v)
                     if v > bestv:
                         bestv = v
-                        best = Float64(dd)
+                        best = Float32(dd)
                 e0 = w0 - w1 * best * best
                 e1 = -best
             var inv = 1.0 / sqrt(0.5 * (e0 * e0 + e1 * e1) + 1e-6)
@@ -63,17 +63,17 @@ def decode_kernel(p: Pointer[Int32, MutAnyOrigin],
             var qr0 = h0 * q0
             var qr1 = h0 * q1
             var kr0 = h0
-            var kr1: Float64 = 0.0
+            var kr1: Float32 = 0.0
             var vr0 = h1 * v0
-            var vr1: Float64 = 0.0
+            var vr1: Float32 = 0.0
             var qi = 1.0 / sqrt(0.5 * (qr0 * qr0 + qr1 * qr1) + 1e-6)
             var ki = 1.0 / sqrt(0.5 * (kr0 * kr0 + kr1 * kr1) + 1e-6)
             var q0r = qr0 * qi
             var q1r = qr1 * qi
             var k0r = kr0 * ki
             var k1r = kr1 * ki
-            var cs = Float64(cos(Float32(Float64(pos) * om)))
-            var sn = Float64(sin(Float32(Float64(pos) * om)))
+            var cs = Float32(cos(Float32(Float32(pos) * om)))
+            var sn = Float32(sin(Float32(Float32(pos) * om)))
             var Q0 = q0r * cs - q1r * sn
             var Q1 = q0r * sn + q1r * cs
             var K0 = k0r * cs - k1r * sn
@@ -82,15 +82,15 @@ def decode_kernel(p: Pointer[Int32, MutAnyOrigin],
             kc.unsafe_offset((b * 42 + pos) * 2 + 1)[] = K1
             vc.unsafe_offset((b * 42 + pos) * 2 + 0)[] = vr0
             vc.unsafe_offset((b * 42 + pos) * 2 + 1)[] = vr1
-            var mx: Float64 = -1e300
+            var mx: Float32 = -1e300
             for t in range(pos + 1):
                 var kt0 = kc.unsafe_offset((b * 42 + t) * 2 + 0)[]
                 var kt1 = kc.unsafe_offset((b * 42 + t) * 2 + 1)[]
                 var s = (Q0 * kt0 + Q1 * kt1) * scale
                 if s > mx:
                     mx = s
-            var denom: Float64 = 0.0
-            var at0: Float64 = 0.0
+            var denom: Float32 = 0.0
+            var at0: Float32 = 0.0
             for t in range(pos + 1):
                 var kt0 = kc.unsafe_offset((b * 42 + t) * 2 + 0)[]
                 var kt1 = kc.unsafe_offset((b * 42 + t) * 2 + 1)[]
@@ -142,8 +142,8 @@ def run_case[B: Int](ctx: DeviceContext, seed: UInt64) raises -> Bool:
     var dp = ctx.enqueue_create_buffer[DType.int32](np_)
     var dw = ctx.enqueue_create_buffer[DType.float32](10)
     var dout = ctx.enqueue_create_buffer[DType.float32](no)
-    var dkc = ctx.enqueue_create_buffer[DType.float64](B * 42 * 2)
-    var dvc = ctx.enqueue_create_buffer[DType.float64](B * 42 * 2)
+    var dkc = ctx.enqueue_create_buffer[DType.float32](B * 42 * 2)
+    var dvc = ctx.enqueue_create_buffer[DType.float32](B * 42 * 2)
     ctx.enqueue_copy(dst_buf=dp, src_buf=hp)
     ctx.enqueue_copy(dst_buf=dw, src_buf=hw)
     ctx.enqueue_function[decode_kernel](dp, dw, dout, dkc, dvc, Int32(B),

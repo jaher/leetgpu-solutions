@@ -20,27 +20,27 @@ from max.gpu import block_dim, block_idx, thread_idx
 
 def qtil_kernel(q: Pointer[Float32, MutAnyOrigin],
                 wuk: Pointer[Float32, MutAnyOrigin],
-                qtil: Pointer[Float64, MutAnyOrigin],
+                qtil: Pointer[Float32, MutAnyOrigin],
                 rank: Int32, d: Int32, rope: Int32, H: Int32):
     var t = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if t < Int(H) * Int(rank):
         var h = t // Int(rank)
         var r = t % Int(rank)
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var dd: Int = 0
         while dd < Int(d):
-            acc += Float64(q.unsafe_offset(h * (Int(d) + Int(rope)) + dd)[]) * \
-                Float64(wuk.unsafe_offset((h * Int(d) + dd) * Int(rank) + r)[])
+            acc += Float32(q.unsafe_offset(h * (Int(d) + Int(rope)) + dd)[]) * \
+                Float32(wuk.unsafe_offset((h * Int(d) + dd) * Int(rank) + r)[])
             dd += 1
         qtil.unsafe_offset(t)[] = acc
 
 
-def score_kernel(qtil: Pointer[Float64, MutAnyOrigin],
+def score_kernel(qtil: Pointer[Float32, MutAnyOrigin],
                  kv: Pointer[Float32, MutAnyOrigin],
                  q: Pointer[Float32, MutAnyOrigin],
-                 mb: Pointer[Float64, MutAnyOrigin],
+                 mb: Pointer[Float32, MutAnyOrigin],
                  S: Int32, rank: Int32, rope: Int32, d: Int32,
-                 scale: Float64, H: Int32):
+                 scale: Float32, H: Int32):
     # thread per (h, t): score -> per-thread... store to a per-(h,t)
     # slot? No: thread per (h, t) computes its score and stores to
     # sb[h*S + t]; the m fold happens in latent_kernel by re-reading
@@ -51,23 +51,23 @@ def score_kernel(qtil: Pointer[Float64, MutAnyOrigin],
     if t < Int(H) * Int(S):
         var h = t // Int(S)
         var s = t % Int(S)
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var r: Int = 0
         while r < Int(rank):
-            acc += Float64(qtil.unsafe_offset(h * Int(rank) + r)[]) * \
-                Float64(kv.unsafe_offset(s * (Int(rank) + Int(rope)) + r)[])
+            acc += Float32(qtil.unsafe_offset(h * Int(rank) + r)[]) * \
+                Float32(kv.unsafe_offset(s * (Int(rank) + Int(rope)) + r)[])
             r += 1
         var o: Int = 0
         while o < Int(rope):
-            acc += Float64(q.unsafe_offset(h * (Int(d) + Int(rope)) + Int(d) + o)[]) * \
-                Float64(kv.unsafe_offset(s * (Int(rank) + Int(rope)) + Int(rank) + o)[])
+            acc += Float32(q.unsafe_offset(h * (Int(d) + Int(rope)) + Int(d) + o)[]) * \
+                Float32(kv.unsafe_offset(s * (Int(rank) + Int(rope)) + Int(rank) + o)[])
             o += 1
         mb.unsafe_offset(t)[] = acc * scale
 
 
-def latent_kernel(sb: Pointer[Float64, MutAnyOrigin],
+def latent_kernel(sb: Pointer[Float32, MutAnyOrigin],
                   kv: Pointer[Float32, MutAnyOrigin],
-                  lat: Pointer[Float64, MutAnyOrigin],
+                  lat: Pointer[Float32, MutAnyOrigin],
                   S: Int32, rank: Int32, rope: Int32, H: Int32):
     # thread per (h, r): m = max over scores; z = Σ e^{s-m};
     # latent[r] = Σ w_t c_t[r]; z recomputed per thread (deterministic)
@@ -75,29 +75,29 @@ def latent_kernel(sb: Pointer[Float64, MutAnyOrigin],
     if t < Int(H) * Int(rank):
         var h = t // Int(rank)
         var r = t % Int(rank)
-        var m: Float64 = -1e30
+        var m: Float32 = -1e30
         var s: Int = 0
         while s < Int(S):
             var v = sb.unsafe_offset(h * Int(S) + s)[]
             if v > m:
                 m = v
             s += 1
-        var z: Float64 = 0.0
+        var z: Float32 = 0.0
         s = 0
         while s < Int(S):
             z += exp(sb.unsafe_offset(h * Int(S) + s)[] - m)
             s += 1
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         s = 0
         while s < Int(S):
             var w = exp(sb.unsafe_offset(h * Int(S) + s)[] - m)
-            acc += w * Float64(kv.unsafe_offset(
+            acc += w * Float32(kv.unsafe_offset(
                 s * (Int(rank) + Int(rope)) + r)[])
             s += 1
         lat.unsafe_offset(t)[] = acc / z
 
 
-def proj_kernel(lat: Pointer[Float64, MutAnyOrigin],
+def proj_kernel(lat: Pointer[Float32, MutAnyOrigin],
                 wuv: Pointer[Float32, MutAnyOrigin],
                 o: Pointer[Float32, MutAnyOrigin],
                 rank: Int32, d: Int32, H: Int32):
@@ -105,11 +105,11 @@ def proj_kernel(lat: Pointer[Float64, MutAnyOrigin],
     if t < Int(H) * Int(d):
         var h = t // Int(d)
         var dd = t % Int(d)
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var r: Int = 0
         while r < Int(rank):
             acc += lat.unsafe_offset(h * Int(rank) + r)[] * \
-                Float64(wuv.unsafe_offset((h * Int(rank) + r) * Int(d) + dd)[])
+                Float32(wuv.unsafe_offset((h * Int(rank) + r) * Int(d) + dd)[])
             r += 1
         o.unsafe_offset(t)[] = Float32(acc)
 
@@ -219,9 +219,9 @@ def run_case[Hn: Int, S: Int, R: Int, D: Int, O: Int](
     var dwuk = ctx.enqueue_create_buffer[DType.float32](h * d * rank)
     var dwuv = ctx.enqueue_create_buffer[DType.float32](h * rank * d)
     var do_ = ctx.enqueue_create_buffer[DType.float32](h * d)
-    var dqtil = ctx.enqueue_create_buffer[DType.float64](h * rank)
-    var dsb = ctx.enqueue_create_buffer[DType.float64](h * s_n)
-    var dlat = ctx.enqueue_create_buffer[DType.float64](h * rank)
+    var dqtil = ctx.enqueue_create_buffer[DType.float32](h * rank)
+    var dsb = ctx.enqueue_create_buffer[DType.float32](h * s_n)
+    var dlat = ctx.enqueue_create_buffer[DType.float32](h * rank)
     ctx.enqueue_copy(dst_buf=dq, src_buf=hq)
     ctx.enqueue_copy(dst_buf=dkv, src_buf=hkv)
     ctx.enqueue_copy(dst_buf=dwuk, src_buf=hwuk)
@@ -231,7 +231,7 @@ def run_case[Hn: Int, S: Int, R: Int, D: Int, O: Int](
         Int32(d), Int32(rope), Int32(h), grid_dim=(h * rank + 255) // 256,
         block_dim=256)
     ctx.enqueue_function[score_kernel](dqtil, dkv, dq, dsb, Int32(s_n),
-        Int32(rank), Int32(rope), Int32(d), Float64(scale), Int32(h),
+        Int32(rank), Int32(rope), Int32(d), Float32(scale), Int32(h),
         grid_dim=(h * s_n + 255) // 256, block_dim=256)
     ctx.enqueue_function[latent_kernel](dsb, dkv, dlat, Int32(s_n),
         Int32(rank), Int32(rope), Int32(h), grid_dim=(h * rank + 255) // 256,

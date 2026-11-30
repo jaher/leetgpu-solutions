@@ -20,7 +20,7 @@ def scan_kernel(u: Pointer[Float32, MutAnyOrigin],
                 c: Pointer[Float32, MutAnyOrigin],
                 sk: Pointer[Float32, MutAnyOrigin],
                 y: Pointer[Float32, MutAnyOrigin],
-                hbuf: Pointer[Float64, MutAnyOrigin],
+                hbuf: Pointer[Float32, MutAnyOrigin],
                 T: Int32, D: Int32, N: Int32, B: Int32):
     var bd = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     var d = bd % Int(D)
@@ -34,21 +34,21 @@ def scan_kernel(u: Pointer[Float32, MutAnyOrigin],
             n += 1
         var t: Int = 0
         while t < Int(T):
-            var dt = Float64(dl.unsafe_offset((b * Int(T) + t) * Int(D) + d)[])
-            var ut = Float64(u.unsafe_offset((b * Int(T) + t) * Int(D) + d)[])
-            var yacc: Float64 = 0.0
+            var dt = Float32(dl.unsafe_offset((b * Int(T) + t) * Int(D) + d)[])
+            var ut = Float32(u.unsafe_offset((b * Int(T) + t) * Int(D) + d)[])
+            var yacc: Float32 = 0.0
             n = 0
             while n < Int(N):
-                var av = Float64(a.unsafe_offset(d * Int(N) + n)[])
+                var av = Float32(a.unsafe_offset(d * Int(N) + n)[])
                 var abar = exp(dt * av)
-                var bv = Float64(bm.unsafe_offset((b * Int(T) + t) * Int(N) + n)[])
+                var bv = Float32(bm.unsafe_offset((b * Int(T) + t) * Int(N) + n)[])
                 var hnew = abar * hbuf.unsafe_offset(bd * Int(N) + n)[] + \
                     dt * bv * ut
                 hbuf.unsafe_offset(bd * Int(N) + n)[] = hnew
-                var cv = Float64(c.unsafe_offset((b * Int(T) + t) * Int(N) + n)[])
+                var cv = Float32(c.unsafe_offset((b * Int(T) + t) * Int(N) + n)[])
                 yacc += cv * hnew
                 n += 1
-            var skv = Float64(sk.unsafe_offset(d)[])
+            var skv = Float32(sk.unsafe_offset(d)[])
             y.unsafe_offset((b * Int(T) + t) * Int(D) + d)[] = \
                 Float32(yacc + skv * ut)
             t += 1
@@ -119,7 +119,7 @@ def run_case[Bt: Int, T: Int, D: Int, N: Int](ctx: DeviceContext,
     var dc = ctx.enqueue_create_buffer[DType.float32](bt * t * n)
     var dsk = ctx.enqueue_create_buffer[DType.float32](d)
     var do_ = ctx.enqueue_create_buffer[DType.float32](bt * t * d)
-    var dh = ctx.enqueue_create_buffer[DType.float64](bt * d * n)
+    var dh = ctx.enqueue_create_buffer[DType.float32](bt * d * n)
     ctx.enqueue_copy(dst_buf=du, src_buf=hu)
     ctx.enqueue_copy(dst_buf=ddl, src_buf=hdl)
     ctx.enqueue_copy(dst_buf=da, src_buf=ha)

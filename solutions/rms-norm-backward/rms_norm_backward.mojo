@@ -14,29 +14,29 @@ def dx_kernel(x: Pointer[Float32, MutAnyOrigin],
               dy: Pointer[Float32, MutAnyOrigin],
               w: Pointer[Float32, MutAnyOrigin],
               dx: Pointer[Float32, MutAnyOrigin],
-              C: Int32, eps: Float64):
+              C: Int32, eps: Float32):
     var i = Int(block_idx.x)
-    var inv_c = 1.0 / Float64(C)
-    var sq: Float64 = 0.0
+    var inv_c = 1.0 / Float32(C)
+    var sq: Float32 = 0.0
     var j: Int = 0
     while j < Int(C):
-        var xv = Float64(x.unsafe_offset(i * Int(C) + j)[])
+        var xv = Float32(x.unsafe_offset(i * Int(C) + j)[])
         sq += xv * xv
         j += 1
     var r = 1.0 / sqrt(sq * inv_c + eps)
-    var dot: Float64 = 0.0
+    var dot: Float32 = 0.0
     j = 0
     while j < Int(C):
-        var xv = Float64(x.unsafe_offset(i * Int(C) + j)[]) * r
-        var g = Float64(dy.unsafe_offset(i * Int(C) + j)[]) * \
-            Float64(w.unsafe_offset(j)[])
+        var xv = Float32(x.unsafe_offset(i * Int(C) + j)[]) * r
+        var g = Float32(dy.unsafe_offset(i * Int(C) + j)[]) * \
+            Float32(w.unsafe_offset(j)[])
         dot += g * xv
         j += 1
     j = 0
     while j < Int(C):
-        var xhat = Float64(x.unsafe_offset(i * Int(C) + j)[]) * r
-        var g = Float64(dy.unsafe_offset(i * Int(C) + j)[]) * \
-            Float64(w.unsafe_offset(j)[])
+        var xhat = Float32(x.unsafe_offset(i * Int(C) + j)[]) * r
+        var g = Float32(dy.unsafe_offset(i * Int(C) + j)[]) * \
+            Float32(w.unsafe_offset(j)[])
         dx.unsafe_offset(i * Int(C) + j)[] = Float32(
             r * (g - xhat * (dot * inv_c)))
         j += 1
@@ -46,23 +46,23 @@ def dw_kernel(x: Pointer[Float32, MutAnyOrigin],
               dy: Pointer[Float32, MutAnyOrigin],
               w: Pointer[Float32, MutAnyOrigin],
               dw: Pointer[Float32, MutAnyOrigin],
-              N: Int32, C: Int32, eps: Float64):
+              N: Int32, C: Int32, eps: Float32):
     var j = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if j < Int(C):
-        var inv_c = 1.0 / Float64(C)
-        var acc: Float64 = 0.0
+        var inv_c = 1.0 / Float32(C)
+        var acc: Float32 = 0.0
         var i: Int = 0
         while i < Int(N):
-            var xv = Float64(x.unsafe_offset(i * Int(C) + j)[])
-            var sq: Float64 = 0.0
+            var xv = Float32(x.unsafe_offset(i * Int(C) + j)[])
+            var sq: Float32 = 0.0
             # recomputed row stat — each column thread re-walks the row
             var k: Int = 0
             while k < Int(C):
-                var xv2 = Float64(x.unsafe_offset(i * Int(C) + k)[])
+                var xv2 = Float32(x.unsafe_offset(i * Int(C) + k)[])
                 sq += xv2 * xv2
                 k += 1
             var r = 1.0 / sqrt(sq * inv_c + eps)
-            acc += Float64(dy.unsafe_offset(i * Int(C) + j)[]) * (xv * r)
+            acc += Float32(dy.unsafe_offset(i * Int(C) + j)[]) * (xv * r)
             i += 1
         dw.unsafe_offset(j)[] = Float32(acc)
 
@@ -178,9 +178,9 @@ def run_case[N: Int, C: Int](ctx: DeviceContext, eps: Float64,
     ctx.enqueue_copy(dst_buf=dw, src_buf=hw)
     ctx.synchronize()
     ctx.enqueue_function[dx_kernel](dx_, ddy, dw, ddx, Int32(c_n),
-        Float64(eps), grid_dim=n, block_dim=1)
+        Float32(eps), grid_dim=n, block_dim=1)
     ctx.enqueue_function[dw_kernel](dx_, ddy, dw, ddw, Int32(n),
-        Int32(c_n), Float64(eps), grid_dim=(c_n + 255) // 256,
+        Int32(c_n), Float32(eps), grid_dim=(c_n + 255) // 256,
         block_dim=256)
     ctx.enqueue_copy(dst_buf=hdx, src_buf=ddx)
     ctx.enqueue_copy(dst_buf=hdw, src_buf=ddw)

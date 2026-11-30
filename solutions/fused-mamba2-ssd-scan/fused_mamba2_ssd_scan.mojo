@@ -20,7 +20,7 @@ def scan_kernel(x: Pointer[Float32, MutAnyOrigin],
                 dtb: Pointer[Float32, MutAnyOrigin],
                 A: Pointer[Float32, MutAnyOrigin],
                 B: Pointer[Float32, MutAnyOrigin],
-                S: Pointer[Float64, MutAnyOrigin],
+                S: Pointer[Float32, MutAnyOrigin],
                 Bt: Int32, seq: Int32, H: Int32, P: Int32, G: Int32,
                 N: Int32):
     var t = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
@@ -29,20 +29,20 @@ def scan_kernel(x: Pointer[Float32, MutAnyOrigin],
         var p = (t // Int(N)) % Int(P)
         var h = (t // (Int(N) * Int(P))) % Int(H)
         var b = t // (Int(N) * Int(P) * Int(H))
-        var av = Float64(A.unsafe_offset(h)[])
-        var dtbv = Float64(dtb.unsafe_offset(h)[])
-        var st: Float64 = 0.0
+        var av = Float32(A.unsafe_offset(h)[])
+        var dtbv = Float32(dtb.unsafe_offset(h)[])
+        var st: Float32 = 0.0
         var tt: Int = 0
         while tt < Int(seq):
-            var u = Float64(dt.unsafe_offset(
+            var u = Float32(dt.unsafe_offset(
                 (b * Int(seq) + tt) * Int(H) + h)[]) + dtbv
             var au = u if u >= 0 else -u
             var delta = (u if u > 0 else 0.0) + log(1.0 + exp(-au))
             var decay = exp(av * delta)
             st *= decay
-            var xv = Float64(x.unsafe_offset(
+            var xv = Float32(x.unsafe_offset(
                 ((b * Int(seq) + tt) * Int(H) + h) * Int(P) + p)[])
-            var bv = Float64(B.unsafe_offset(
+            var bv = Float32(B.unsafe_offset(
                 ((b * Int(seq) + tt) * Int(G) + h // (Int(H) // Int(G))) *
                 Int(N) + s)[])
             st += delta * xv * bv
@@ -56,7 +56,7 @@ def readout_kernel(x: Pointer[Float32, MutAnyOrigin],
                    C: Pointer[Float32, MutAnyOrigin],
                    D: Pointer[Float32, MutAnyOrigin],
                    z: Pointer[Float32, MutAnyOrigin],
-                   S: Pointer[Float64, MutAnyOrigin],
+                   S: Pointer[Float32, MutAnyOrigin],
                    y: Pointer[Float32, MutAnyOrigin],
                    Bt: Int32, seq: Int32, H: Int32, P: Int32, G: Int32,
                    N: Int32):
@@ -67,22 +67,22 @@ def readout_kernel(x: Pointer[Float32, MutAnyOrigin],
         var tt = (t // (Int(P) * Int(H))) % Int(seq)
         var b = t // (Int(P) * Int(H) * Int(seq))
         var g = h // (Int(H) // Int(G))
-        var acc2: Float64 = 0.0
+        var acc2: Float32 = 0.0
         var s: Int = 0
         while s < Int(N):
             acc2 += S.unsafe_offset(
                 (((b * Int(seq) + tt) * Int(H) + h) * Int(P) + p) *
-                Int(N) + s)[] * Float64(C.unsafe_offset(
+                Int(N) + s)[] * Float32(C.unsafe_offset(
                     ((b * Int(seq) + tt) * Int(G) + g) * Int(N) + s)[])
             s += 1
-        var xv = Float64(x.unsafe_offset(
+        var xv = Float32(x.unsafe_offset(
             ((b * Int(seq) + tt) * Int(H) + h) * Int(P) + p)[])
-        var zv = Float64(z.unsafe_offset(
+        var zv = Float32(z.unsafe_offset(
             ((b * Int(seq) + tt) * Int(H) + h) * Int(P) + p)[])
         var silu = zv / (1.0 + exp(-zv))
         y.unsafe_offset(
             ((b * Int(seq) + tt) * Int(H) + h) * Int(P) + p)[] = \
-            Float32((acc2 + Float64(D.unsafe_offset(h)[]) * xv) * silu)
+            Float32((acc2 + Float32(D.unsafe_offset(h)[]) * xv) * silu)
 
 
 def run_case[B: Int, SEQ: Int, H: Int, P: Int, G: Int, N: Int](
@@ -206,7 +206,7 @@ def run_case[B: Int, SEQ: Int, H: Int, P: Int, G: Int, N: Int](
         b_n * seq_n * h_n * p_n)
     var dy = ctx.enqueue_create_buffer[DType.float32](
         b_n * seq_n * h_n * p_n)
-    var dS = ctx.enqueue_create_buffer[DType.float64](
+    var dS = ctx.enqueue_create_buffer[DType.float32](
         b_n * seq_n * h_n * p_n * n_n)
     var hzero = ctx.enqueue_create_host_buffer[DType.float32](
         b_n * seq_n * h_n * p_n)

@@ -13,7 +13,7 @@ from max.gpu import block_dim, block_idx, thread_idx
 
 
 def max_kernel(lse: Pointer[Float32, MutAnyOrigin],
-               mb: Pointer[Float64, MutAnyOrigin],
+               mb: Pointer[Float32, MutAnyOrigin],
                S: Int32, H: Int32, NS: Int32):
     # thread per (h, s-chunk of NS): private max over its stripe to a
     # disjoint slot mb[h, chunk]
@@ -21,10 +21,10 @@ def max_kernel(lse: Pointer[Float32, MutAnyOrigin],
     if t < Int(H) * Int(NS):
         var h = t // Int(NS)
         var c = t % Int(NS)
-        var mx: Float64 = -1e30
+        var mx: Float32 = -1e30
         var s: Int = c
         while s < Int(S):
-            var lv = Float64(lse.unsafe_offset(s * Int(H) + h)[])
+            var lv = Float32(lse.unsafe_offset(s * Int(H) + h)[])
             if lv > mx:
                 mx = lv
             s += Int(NS)
@@ -33,7 +33,7 @@ def max_kernel(lse: Pointer[Float32, MutAnyOrigin],
 
 def merge_kernel(po: Pointer[Float32, MutAnyOrigin],
                  lse: Pointer[Float32, MutAnyOrigin],
-                 mb: Pointer[Float64, MutAnyOrigin],
+                 mb: Pointer[Float32, MutAnyOrigin],
                  o: Pointer[Float32, MutAnyOrigin],
                  S: Int32, H: Int32, D: Int32, NS: Int32):
     # thread per (h, d): fold the NS max slots, then w/z/acc over S
@@ -41,21 +41,21 @@ def merge_kernel(po: Pointer[Float32, MutAnyOrigin],
     if t < Int(H) * Int(D):
         var h = t // Int(D)
         var d = t % Int(D)
-        var m: Float64 = -1e30
+        var m: Float32 = -1e30
         var c: Int = 0
         while c < Int(NS):
             var v = mb.unsafe_offset(h * Int(NS) + c)[]
             if v > m:
                 m = v
             c += 1
-        var z: Float64 = 0.0
-        var acc: Float64 = 0.0
+        var z: Float32 = 0.0
+        var acc: Float32 = 0.0
         var s: Int = 0
         while s < Int(S):
-            var lv = Float64(lse.unsafe_offset(s * Int(H) + h)[])
+            var lv = Float32(lse.unsafe_offset(s * Int(H) + h)[])
             var w = exp(lv - m)
             z += w
-            acc += w * Float64(po.unsafe_offset(
+            acc += w * Float32(po.unsafe_offset(
                 s * Int(H) * Int(D) + h * Int(D) + d)[])
             s += 1
         o.unsafe_offset(t)[] = Float32(acc / z)
@@ -120,7 +120,7 @@ def run_case[S: Int, H: Int, D: Int](ctx: DeviceContext, kind: Int) raises -> Bo
     var dpo = ctx.enqueue_create_buffer[DType.float32](s_n * h_n * d_n)
     var dlse = ctx.enqueue_create_buffer[DType.float32](s_n * h_n)
     var do_ = ctx.enqueue_create_buffer[DType.float32](h_n * d_n)
-    var dmb = ctx.enqueue_create_buffer[DType.float64](h_n * 4)
+    var dmb = ctx.enqueue_create_buffer[DType.float32](h_n * 4)
     ctx.enqueue_copy(dst_buf=dpo, src_buf=hpo)
     ctx.enqueue_copy(dst_buf=dlse, src_buf=hlse)
     ctx.synchronize()

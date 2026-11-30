@@ -11,19 +11,19 @@ from max.gpu.host import DeviceContext
 from max.gpu import block_dim, block_idx, thread_idx
 
 
-def e4m3_decode(b: UInt8) -> Float64:
+def e4m3_decode(b: UInt8) -> Float32:
     var bi = UInt32(b)
-    var sign: Float64 = 1.0
+    var sign: Float32 = 1.0
     if bi >= 128:
         sign = -1.0
         bi -= 128
     var e = bi >> 3
-    var mant = Float64(bi & 7) / 8.0
-    var val: Float64
+    var mant = Float32(bi & 7) / 8.0
+    var val: Float32
     if e >= 1:
-        val = exp2(Float64(e) - 7.0) * (1.0 + mant)
+        val = exp2(Float32(e) - 7.0) * (1.0 + mant)
     else:
-        val = exp2(-6.0) * mant
+        val = Float32(exp2(-6.0)) * mant
     return sign * val
 
 
@@ -37,12 +37,12 @@ def gemm_kernel(xq: Pointer[UInt8, MutAnyOrigin],
     if t < Int(M) * Int(N):
         var m = t // Int(N)
         var n = t % Int(N)
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var kb: Int = 0
         while kb < Int(K):
-            var xscl = Float64(xs.unsafe_offset(
+            var xscl = Float32(xs.unsafe_offset(
                 m * (Int(K) // 128) + kb // 128)[])
-            var wscl = Float64(ws.unsafe_offset(
+            var wscl = Float32(ws.unsafe_offset(
                 n * (Int(K) // 128) + kb // 128)[])
             var k: Int = 0
             while k < 128 and kb + k < Int(K):
@@ -145,9 +145,9 @@ def run_case[Mn: Int, Nn: Int, Kn: Int](ctx: DeviceContext,
     ctx.synchronize()
     var bad = 0
     for i in range(m_n * n_n):
-        var got = Float64(hy[i])
+        var got = Float32(hy[i])
         var want = href[i]
-        var diff = got - want
+        var diff = Float64(got) - want
         if diff < 0:
             diff = -diff
         var awant = want if want > 0 else -want
