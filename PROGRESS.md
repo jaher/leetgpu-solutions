@@ -119,7 +119,7 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 91 | MoE Token Dispatch | M | 2026-11-28 22:06 · P2 30/11 15:58 | done-verified |
 | 92 | Decaying Causal Attention | M | 2026-11-28 23:51 · P2 30/11 16:05 | done-verified |
 | 94 | SSM Selective Scan | M | 2026-11-28 23:54 · P2 30/11 16:37 | done-verified |
-| 96 | INT8 KV-Cache Attention | M | 2026-11-28 23:59 | done-verified |
+| 96 | INT8 KV-Cache Attention | M | 2026-11-28 23:59 · P2 30/11 17:07 | done-verified |
 | 98 | Beam Search Step | M | 2026-11-28 22:07 · P2 30/11 06:06 | done-verified |
 | 99 | Grouped GEMM | M | 2026-11-29 00:03 · P2 30/11 06:27 | done-verified |
 | 101 | N-body Gravitational Force | M | 2026-11-29 00:05 · P2 30/11 06:36 | done-verified |
