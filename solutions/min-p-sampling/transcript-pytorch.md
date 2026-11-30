@@ -1,40 +1,28 @@
-# min-p-sampling — PyTorch transcript
+# PyTorch Transcript — Min-P Sampling (LeetGPU #104, medium)
 
 ## Goal
 
-LeetGPU #104 (medium), phase 2, pure-torch path: row-wise min-p filter
-on the GB10; `solve(logits, probs, min_p, b, v)` fills `probs`. No
-custom CUDA.
-
-## Toolchain gate
-
-Carried over from vector-addition (torch 2.14.1+cu130, capability (12,1)).
+Phase-2 pure-PyTorch port (no custom CUDA): stable softmax, min-p mask
+in the e domain, renormalize.
 
 ## Design
 
-In-place chain using the out buffer as workspace:
-`torch.exp(logits − mx, out=probs)` → `probs.masked_fill_(probs <
-min_p, 0)` → rowwise `sum` → `probs.div_(denom)`. No allocation beyond
-the (B, 1) scalars.
+Four ops: m = logits.max(dim=1, keepdim=True).values; e = exp(logits −
+m); e = where(e < min_p, 0, e); probs.copy_(e / e.sum(dim=1,
+keepdim=True)). The where-form is safe here (full-tensor op, no
+masked-lane issue). Rows sum to exactly 1 (e/e.sum), masked exactly 0.
 
 ## Development
 
-Single pass.
+### Attempt 1: passed first try
 
-## Verification
+All 11 spec cases pass — including the statement example ([0, 0.09,
+0.2447, 0.6652] rows). One spec authoring bug fixed en route: the
+case-3 handmade logits (all-integer Python list) built as int64 —
+torch.tensor dtype inference — silently breaking the Triton path
+(fixed with .float(); documented in the Triton transcript).
 
-`python3 harness/test_phase2.py pytorch min-p-sampling` → PASS (6
-cases, 1e-5).
+## Result
 
-## Benchmarks (GB10, sm_121; B=64, V=128000, 20-run mean)
-
-| variant | time | effective bandwidth |
-|---|---|---|
-| triton 4-kernel | 0.906 ms | 108 GB/s |
-| pytorch in-place chain — kept | 1.540 ms | 64 GB/s |
-
-## Teaching pass
-
-- exp(out=) + masked_fill_ + div_ is the allocation-free min-p chain —
-  the threshold replaces the reference's where-with-zeros (same op,
-  in-place).
+PASS all 11 shapes. Files: solutions/min-p-sampling/pytorch.py.
+Verified with harness/test_phase2.py pytorch min-p-sampling.

@@ -1,7 +1,6 @@
-# Min-P sampling (LeetGPU #104) — Modular Mojo host module for the GB10.
-#
-# The kernel is min_p_sampling.mojo (self-verifying main); this module
-# drives it for the phase-2 harness (same pattern as the other mojo.py files).
+# Min-P Sampling (LeetGPU #104) — Mojo wrapper. Runs the .mojo program
+# (which self-checks against an fp64 host reference) and reports
+# PASS/FAIL via exit status + stdout.
 import os
 import subprocess
 import sys
@@ -11,14 +10,9 @@ MOJO = os.environ.get("MOJO_BIN", "/tmp/p2env/bin/mojo")
 
 
 def build_and_run():
-    """Compile and run the Mojo kernel binary; returns its printed output."""
     r = subprocess.run([MOJO, os.path.join(HERE, "min_p_sampling.mojo")],
                        capture_output=True, text=True)
     if r.returncode != 0:
         sys.stderr.write(r.stderr)
         raise RuntimeError("mojo build/run failed")
     return r.stdout.strip()
-
-
-if __name__ == "__main__":
-    print(build_and_run())

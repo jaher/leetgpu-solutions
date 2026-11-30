@@ -1,50 +1,52 @@
-# min-p-sampling — Triton transcript
+# Triton Transcript — Min-P Sampling (LeetGPU #104, medium)
 
 ## Goal
 
-LeetGPU #104 (medium), phase 2, Triton path: row-wise min-p filtering —
-shift by row max, exp, keep exp ≥ min_p (zero the rest), renormalize
-over survivors. atol=rtol=1e-5. Perf B=64, V=128000.
-
-## Toolchain gate
-
-Carried over from vector-addition (torch 2.14.1+cu130, triton 3.8.0,
-uv CPython 3.11.18 at /tmp/p2env, capability (12,1)).
+Phase-2 Triton port of batched min-p sampling: stable softmax per row,
+mask e < min_p in the e domain (the reference compares exp(z − rowmax)
+against min_p directly), renormalize; masked positions exactly 0, rows
+sum to 1. fp32, tol atol=rtol=1e-5 (fp64 reference). Perf B=64,
+V=128000.
 
 ## Design
 
-Four kernels over a 2D grid (row, V-chunk): rowmax (chunked atomic_max
-into per-row scalars — B addresses, low contention), maskexp (exp(x−m)
-with the min_p threshold folded into the where), rowsum (one program
-per row, chunk-loop accumulation — no atomics), norm (grid-wide divide
-by the per-row sum).
+One program per row (grid (B,), 8 warps, BV=4096), three chunked
+passes over V: row max → exp+mask+fp32 denominator → recompute exp and
+store e/denom. exp recomputed rather than stored (V ≤ 200k scratch
+not worth it). Masked-out and out-of-range lanes must BOTH zero:
+`e = tl.where(vm & (e >= min_p), e, 0.0)` — the keep-condition form.
 
 ## Development
 
-First try passed.
+### Attempt 1: keep-direction inverted for out-of-range lanes
 
-## Verification
+First draft used `where(vm & (e < min_p), 0.0, e)` — for lanes
+beyond V, vm is false so the condition is false and e stays
+exp(0 − m) = exp(−m), which can exceed min_p and pollutes the
+denominator (64×4096 case: garbage mass diluted the true max token's
+probability 0.26 vs 1.0). The memory rule ("masked lanes: other
+values flow into all downstream math — use identities") applies to
+where() conditions too: write the KEEP condition, not the drop
+condition.
 
-`python3 harness/test_phase2.py triton min-p-sampling` → PASS (6 cases:
-[1,2,3] mp=0.05, tied maxima [3,3,1,−2] mp=0.5, min_p=0 (plain softmax,
-constant row), 4×16, 8×1023, and the 64×128000 perf shape, 1e-5).
+### Attempt 2 (after the keep fix): case 3 NaN — spec dtype bug, not kernel
 
-## Benchmarks (GB10, sm_121; B=64, V=128000, 20-run mean)
+With V=6 the row produced all-NaN after any prior launch. Root cause:
+the spec's case-3 handmade logits were built from an ALL-INTEGER
+Python list → torch.tensor inferred int64 — the kernel loaded int64
+bits as float32 garbage (exp overflow → inf/inf = NaN). The fp64
+reference converted int64→double correctly, so check() blamed only
+the kernel. Fixed with .float() in the spec. (The int64 tensor also
+explains the eerie state-dependence: fresh hand-built float tensors
+of identical values worked.)
 
-| variant | time | effective bandwidth |
-|---|---|---|
-| triton 4-kernel | 0.906 ms | 108 GB/s |
-| pytorch in-place chain | 1.540 ms | 64 GB/s |
-| CUDA rowwise (phase-1) | — | ~110 GB/s |
+### Attempt 3: PASS
 
-108 GB/s across the 3-pass working set (read logits, write masked exps,
-read+write for the norm — the rowsum pass is a third read).
+All 11 spec cases pass (tied maxima, min_p=0, 0.99 near-1, all-zero
+logits, peaked spikes, 64×128000 perf).
 
-## Teaching pass
+## Result
 
-- min-p is softmax with a threshold folded into the exp pass — one
-  extra `tl.where`, no extra pass.
-- Per-row scalars (max, sum) via B atomic addresses scale fine (64
-  rows); the rowsum chunk-loop avoids any sum atomics.
-- The in-place torch chain (exp out= → masked_fill_ → div_) is 1.7×
-  off — masked_fill_ is a separate kernel.
+PASS all 11 shapes. Files: solutions/min-p-sampling/triton.py.
+Verified with harness/test_phase2.py triton min-p-sampling and
+tests/run_exercise.sh min-p-sampling.

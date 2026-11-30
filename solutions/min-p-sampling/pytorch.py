@@ -1,14 +1,13 @@
-# Min-P sampling (LeetGPU #104) — pure PyTorch on the GB10.
-# Row-wise: shift by row max, exp, threshold at min_p, renormalize.
-# The rowwise sum has out= via torch.sum? No — use the mask + div chain
-# with the pre-allocated buffer as workspace.
+# Min-P Sampling (LeetGPU #104) — pure PyTorch (no custom CUDA) on the
+# GB10. Stable softmax (subtract rowmax), mask e < min_p in the e
+# domain, renormalize. Row sums exactly 1, masked exactly 0. Output
+# via copy_.
 import torch
 
 
 def solve(logits: torch.Tensor, probs: torch.Tensor, min_p: float,
-          b: int, v: int):
-    mx = torch.max(logits, dim=-1, keepdim=True).values
-    torch.exp(logits - mx, out=probs)
-    probs.masked_fill_(probs < min_p, 0.0)
-    denom = torch.sum(probs, dim=-1, keepdim=True)
-    probs.div_(denom)
+          B: int, V: int):
+    m = logits.max(dim=1, keepdim=True).values
+    e = torch.exp(logits - m)
+    e = torch.where(e < min_p, torch.zeros_like(e), e)
+    probs.copy_(e / e.sum(dim=1, keepdim=True))

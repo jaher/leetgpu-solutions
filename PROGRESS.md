@@ -124,7 +124,7 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 99 | Grouped GEMM | M | 2026-11-29 00:03 · P2 30/11 06:27 | done-verified |
 | 101 | N-body Gravitational Force | M | 2026-11-29 00:05 · P2 30/11 06:36 | done-verified |
 | 102 | Variable-Length Causal Attention | M | 2026-11-29 00:07 · P2 30/11 06:55 | done-verified |
-| 103 | Hadamard Transform | M | 2026-11-29 00:09 | done-verified |
+| 103 | Hadamard Transform | M | 2026-11-29 00:09 · P2 30/11 07:17 | done-verified |
 | 104 | Min-P Sampling | M | 2026-11-29 00:12 · P2 29/11 19:46 | done-verified |
 | 105 | Group Normalization | M | 2026-11-29 00:14 | done-verified |
 | 106 | Token Embedding Layer | M | 2026-11-29 00:16 · P2 29/11 20:19 | done-verified |
