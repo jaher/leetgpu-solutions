@@ -22,7 +22,7 @@ def msda_kernel(v: Pointer[Float32, MutAnyOrigin],
         var d = t % Int(D)
         var h = (t // Int(D)) % Int(H)
         var q = t // (Int(D) * Int(H))
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var l: Int = 0
         while l < Int(L):
             var hl = Int(shapes.unsafe_offset(l * 2)[])
@@ -31,11 +31,11 @@ def msda_kernel(v: Pointer[Float32, MutAnyOrigin],
             var p: Int = 0
             while p < Int(P):
                 var base = ((q * Int(H) + h) * Int(L) + l) * Int(P) + p
-                var lx = Float64(loc.unsafe_offset(base * 2)[])
-                var ly = Float64(loc.unsafe_offset(base * 2 + 1)[])
-                var aw = Float64(w.unsafe_offset(base)[])
-                var x = lx * Float64(wl) - 0.5
-                var y = ly * Float64(hl) - 0.5
+                var lx = Float32(loc.unsafe_offset(base * 2)[])
+                var ly = Float32(loc.unsafe_offset(base * 2 + 1)[])
+                var aw = Float32(w.unsafe_offset(base)[])
+                var x = lx * Float32(wl) - 0.5
+                var y = ly * Float32(hl) - 0.5
                 var x0 = floor(x)
                 var y0 = floor(y)
                 var dx = x - x0
@@ -46,12 +46,12 @@ def msda_kernel(v: Pointer[Float32, MutAnyOrigin],
                     while j < 2:
                         var rr = Int(y0) + i
                         var cc = Int(x0) + j
-                        var wy: Float64 = dy if i == 1 else (1.0 - dy)
-                        var wx: Float64 = dx if j == 1 else (1.0 - dx)
+                        var wy: Float32 = dy if i == 1 else (1.0 - dy)
+                        var wx: Float32 = dx if j == 1 else (1.0 - dx)
                         var ww = aw * wy * wx
                         if rr >= 0 and rr < hl and cc >= 0 and cc < wl:
                             var vidx = st + rr * wl + cc
-                            acc += ww * Float64(v.unsafe_offset(
+                            acc += ww * Float32(v.unsafe_offset(
                                 vidx * Int(H) * Int(D) + h * Int(D) + d)[])
                         j += 1
                     i += 1

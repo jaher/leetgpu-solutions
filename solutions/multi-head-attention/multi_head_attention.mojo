@@ -22,18 +22,18 @@ def mha_kernel(q: Pointer[Float32, MutAnyOrigin],
     var H = Int(dm) // Int(dk)
     if head < H:
         var off = head * Int(dk)
-        var scale = 1.0 / sqrt(Float64(dk))
+        var scale = 1.0 / sqrt(Float32(dk))
         var qbase = i * Int(dm) + off
         var kbase = off
         var nkeys = Int(N)
         # pass 1: row max over the head's keys
-        var m: Float64 = -1e30
+        var m: Float32 = -1e30
         var j: Int = 0
         while j < nkeys:
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e: Int = 0
             while e < Int(dk):
-                acc += Float64(q.unsafe_offset(qbase + e)[]) * Float64(
+                acc += Float32(q.unsafe_offset(qbase + e)[]) * Float32(
                     k.unsafe_offset((j * Int(dm) + off) + e)[])
                 e += 1
             var sc = acc * scale
@@ -41,13 +41,13 @@ def mha_kernel(q: Pointer[Float32, MutAnyOrigin],
                 m = sc
             j += 1
         # pass 2: denominator (own pass)
-        var dsum: Float64 = 0.0
+        var dsum: Float32 = 0.0
         j = 0
         while j < nkeys:
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e: Int = 0
             while e < Int(dk):
-                acc += Float64(q.unsafe_offset(qbase + e)[]) * Float64(
+                acc += Float32(q.unsafe_offset(qbase + e)[]) * Float32(
                     k.unsafe_offset((j * Int(dm) + off) + e)[])
                 e += 1
             dsum += exp(acc * scale - m)
@@ -55,16 +55,16 @@ def mha_kernel(q: Pointer[Float32, MutAnyOrigin],
         # pass 3: output per dk element
         var e: Int = 0
         while e < Int(dk):
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             j = 0
             while j < nkeys:
-                var acc2: Float64 = 0.0
+                var acc2: Float32 = 0.0
                 var ee: Int = 0
                 while ee < Int(dk):
-                    acc2 += Float64(q.unsafe_offset(qbase + ee)[]) * Float64(
+                    acc2 += Float32(q.unsafe_offset(qbase + ee)[]) * Float32(
                         k.unsafe_offset((j * Int(dm) + off) + ee)[])
                     ee += 1
-                acc += exp(acc2 * scale - m) * Float64(
+                acc += exp(acc2 * scale - m) * Float32(
                     v.unsafe_offset((j * Int(dm) + off) + e)[])
                 j += 1
             o.unsafe_offset(i * Int(dm) + off + e)[] = Float32(acc / dsum)

@@ -18,16 +18,16 @@ def dx_kernel(x: Pointer[Float32, MutAnyOrigin],
               dx: Pointer[Float32, MutAnyOrigin],
               C: Int32):
     var i = Int(block_idx.x)
-    var mu = Float64(m.unsafe_offset(i)[])
-    var rr = Float64(r.unsafe_offset(i)[])
-    var inv_c = 1.0 / Float64(C)
-    var mg: Float64 = 0.0
-    var mgx: Float64 = 0.0
+    var mu = Float32(m.unsafe_offset(i)[])
+    var rr = Float32(r.unsafe_offset(i)[])
+    var inv_c = 1.0 / Float32(C)
+    var mg: Float32 = 0.0
+    var mgx: Float32 = 0.0
     var j: Int = 0
     while j < Int(C):
-        var gv = Float64(dy.unsafe_offset(i * Int(C) + j)[]) * \
-            Float64(g.unsafe_offset(j)[])
-        var xhat = (Float64(x.unsafe_offset(i * Int(C) + j)[]) - mu) * rr
+        var gv = Float32(dy.unsafe_offset(i * Int(C) + j)[]) * \
+            Float32(g.unsafe_offset(j)[])
+        var xhat = (Float32(x.unsafe_offset(i * Int(C) + j)[]) - mu) * rr
         mg += gv
         mgx += gv * xhat
         j += 1
@@ -35,9 +35,9 @@ def dx_kernel(x: Pointer[Float32, MutAnyOrigin],
     mgx *= inv_c
     j = 0
     while j < Int(C):
-        var gv = Float64(dy.unsafe_offset(i * Int(C) + j)[]) * \
-            Float64(g.unsafe_offset(j)[])
-        var xhat = (Float64(x.unsafe_offset(i * Int(C) + j)[]) - mu) * rr
+        var gv = Float32(dy.unsafe_offset(i * Int(C) + j)[]) * \
+            Float32(g.unsafe_offset(j)[])
+        var xhat = (Float32(x.unsafe_offset(i * Int(C) + j)[]) - mu) * rr
         dx.unsafe_offset(i * Int(C) + j)[] = Float32(
             rr * (gv - mg - xhat * mgx))
         j += 1
@@ -52,13 +52,13 @@ def dgamma_kernel(x: Pointer[Float32, MutAnyOrigin],
                   N: Int32, C: Int32):
     var j = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if j < Int(C):
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var i: Int = 0
         while i < Int(N):
-            var mu = Float64(m.unsafe_offset(i)[])
-            var rr = Float64(r.unsafe_offset(i)[])
-            var xhat = (Float64(x.unsafe_offset(i * Int(C) + j)[]) - mu) * rr
-            acc += Float64(dy.unsafe_offset(i * Int(C) + j)[]) * xhat
+            var mu = Float32(m.unsafe_offset(i)[])
+            var rr = Float32(r.unsafe_offset(i)[])
+            var xhat = (Float32(x.unsafe_offset(i * Int(C) + j)[]) - mu) * rr
+            acc += Float32(dy.unsafe_offset(i * Int(C) + j)[]) * xhat
             i += 1
         dg.unsafe_offset(j)[] = Float32(acc)
 
@@ -68,10 +68,10 @@ def dbeta_kernel(dy: Pointer[Float32, MutAnyOrigin],
                  N: Int32, C: Int32):
     var j = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if j < Int(C):
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var i: Int = 0
         while i < Int(N):
-            acc += Float64(dy.unsafe_offset(i * Int(C) + j)[])
+            acc += Float32(dy.unsafe_offset(i * Int(C) + j)[])
             i += 1
         db.unsafe_offset(j)[] = Float32(acc)
 

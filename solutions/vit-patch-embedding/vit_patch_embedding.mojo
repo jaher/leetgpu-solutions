@@ -42,25 +42,25 @@ def patch_kernel(img: Pointer[Float32, MutAnyOrigin],
         var d = rem % Int(D)
         var py = n // Int(GW)
         var px = n % Int(GW)
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var c: Int = 0
         while c < Int(C):
             var i: Int = 0
             while i < Int(P):
                 var j: Int = 0
                 while j < Int(P):
-                    var iv = Float64(img.unsafe_offset(
+                    var iv = Float32(img.unsafe_offset(
                         ((b * Int(C) + c) * Int(H) + py * Int(P) + i) *
                         Int(W) + px * Int(P) + j)[])
-                    var wv = Float64(w.unsafe_offset(
+                    var wv = Float32(w.unsafe_offset(
                         d * Int(C) * Int(P) * Int(P) +
                         (c * Int(P) + i) * Int(P) + j)[])
                     acc += iv * wv
                     j += 1
                 i += 1
             c += 1
-        var v = acc + Float64(bias.unsafe_offset(d)[]) + \
-            Float64(pos.unsafe_offset((n + 1) * Int(D) + d)[])
+        var v = acc + Float32(bias.unsafe_offset(d)[]) + \
+            Float32(pos.unsafe_offset((n + 1) * Int(D) + d)[])
         o.unsafe_offset((b * Int(N1) + n + 1) * Int(D) + d)[] = Float32(v)
 
 

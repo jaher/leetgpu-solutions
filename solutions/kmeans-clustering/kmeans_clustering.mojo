@@ -54,14 +54,14 @@ def update_kernel(dx: Pointer[Float32, MutAnyOrigin],
                   N: Int32, K: Int32):
     var c = Int(block_idx.x)
     if c < Int(K):
-        var sx: Float64 = 0.0
-        var sy: Float64 = 0.0
-        var cnt: Float64 = 0.0
+        var sx: Float32 = 0.0
+        var sy: Float32 = 0.0
+        var cnt: Float32 = 0.0
         var i: Int = 0
         while i < Int(N):
             if lab.unsafe_offset(i)[] == Int32(c):
-                sx += Float64(dx.unsafe_offset(i)[])
-                sy += Float64(dy.unsafe_offset(i)[])
+                sx += Float32(dx.unsafe_offset(i)[])
+                sy += Float32(dy.unsafe_offset(i)[])
                 cnt += 1.0
             i += 1
         if cnt > 0.0:

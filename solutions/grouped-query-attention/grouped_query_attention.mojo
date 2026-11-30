@@ -25,16 +25,16 @@ def score_kernel(q: Pointer[Float32, MutAnyOrigin],
         var nd = Int(d)
         var base_q = ph * Int(s) * nd + t * nd
         var base_k = kv * Int(s) * nd
-        var m: Float64 = -1e30
+        var m: Float32 = -1e30
         var j: Int = 0
         while j < Int(s):
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e: Int = 0
             while e < nd:
-                acc += Float64(q.unsafe_offset(base_q + e)[]) * Float64(
+                acc += Float32(q.unsafe_offset(base_q + e)[]) * Float32(
                     k.unsafe_offset(base_k + j * nd + e)[])
                 e += 1
-            var sc = acc / sqrt(Float64(d))
+            var sc = acc / sqrt(Float32(d))
             if sc > m:
                 m = sc
             j += 1
@@ -56,34 +56,34 @@ def attn_kernel(q: Pointer[Float32, MutAnyOrigin],
         var nd = Int(d)
         var base_q = ph * Int(s) * nd + t * nd
         var base_kv = kv * Int(s) * nd
-        var m = Float64(mx.unsafe_offset(ph * Int(s) + t)[])
+        var m = Float32(mx.unsafe_offset(ph * Int(s) + t)[])
         # denominator pass: sum_j exp(score_j - m) — MUST be its own pass,
         # not inside the e-loop (a running dsum across e divides element
         # e by (e+1)*sum: got[e] = v[e]/(e+1))
-        var dsum: Float64 = 0.0
+        var dsum: Float32 = 0.0
         var j: Int = 0
         while j < Int(s):
-            var acc2: Float64 = 0.0
+            var acc2: Float32 = 0.0
             var ee: Int = 0
             while ee < nd:
-                acc2 += Float64(q.unsafe_offset(base_q + ee)[]) * Float64(
+                acc2 += Float32(q.unsafe_offset(base_q + ee)[]) * Float32(
                     k.unsafe_offset(base_kv + j * nd + ee)[])
                 ee += 1
-            dsum += exp(acc2 / sqrt(Float64(d)) - m)
+            dsum += exp(acc2 / sqrt(Float32(d)) - m)
             j += 1
         # output pass per d element
         var e: Int = 0
         while e < nd:
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             j = 0
             while j < Int(s):
-                var acc2: Float64 = 0.0
+                var acc2: Float32 = 0.0
                 var ee: Int = 0
                 while ee < nd:
-                    acc2 += Float64(q.unsafe_offset(base_q + ee)[]) * Float64(
+                    acc2 += Float32(q.unsafe_offset(base_q + ee)[]) * Float32(
                         k.unsafe_offset(base_kv + j * nd + ee)[])
                     ee += 1
-                acc += exp(acc2 / sqrt(Float64(d)) - m) * Float64(
+                acc += exp(acc2 / sqrt(Float32(d)) - m) * Float32(
                     v.unsafe_offset(base_kv + j * nd + e)[])
                 j += 1
             o.unsafe_offset(ph * Int(s) * nd + t * nd + e)[] = Float32(

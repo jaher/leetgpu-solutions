@@ -33,18 +33,18 @@ def kv_ks_kernel(kp: Pointer[Float32, MutAnyOrigin],
                  M: Int32, d: Int32):
     var c = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if c < Int(d):
-        var ksum: Float64 = 0.0
+        var ksum: Float32 = 0.0
         var m: Int = 0
         while m < Int(M):
-            ksum += Float64(kp.unsafe_offset(m * Int(d) + c)[])
+            ksum += Float32(kp.unsafe_offset(m * Int(d) + c)[])
             m += 1
         ks.unsafe_offset(c)[] = Float32(ksum)
         var k: Int = 0
         while k < Int(d):
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             m = 0
             while m < Int(M):
-                acc += Float64(kp.unsafe_offset(m * Int(d) + k)[]) * Float64(
+                acc += Float32(kp.unsafe_offset(m * Int(d) + k)[]) * Float32(
                     v.unsafe_offset(m * Int(d) + c)[])
                 m += 1
             kv.unsafe_offset(k * Int(d) + c)[] = Float32(acc)
@@ -58,18 +58,18 @@ def out_kernel(qp: Pointer[Float32, MutAnyOrigin],
                M: Int32, d: Int32):
     var m = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if m < Int(M):
-        var den: Float64 = 0.0
+        var den: Float32 = 0.0
         var k: Int = 0
         while k < Int(d):
-            den += Float64(qp.unsafe_offset(m * Int(d) + k)[]) * Float64(
+            den += Float32(qp.unsafe_offset(m * Int(d) + k)[]) * Float32(
                 ks.unsafe_offset(k)[])
             k += 1
         var c: Int = 0
         while c < Int(d):
-            var s: Float64 = 0.0
+            var s: Float32 = 0.0
             k = 0
             while k < Int(d):
-                s += Float64(qp.unsafe_offset(m * Int(d) + k)[]) * Float64(
+                s += Float32(qp.unsafe_offset(m * Int(d) + k)[]) * Float32(
                     kv.unsafe_offset(k * Int(d) + c)[])
                 k += 1
             o.unsafe_offset(m * Int(d) + c)[] = Float32(s / den)

@@ -36,43 +36,43 @@ def paged_kernel(q: Pointer[Float32, MutAnyOrigin],
         var n = Int(cu.unsafe_offset(s + 1)[]) - lo
         var p = L - n + (i - lo)
         var g = h // (Int(Hq) // Int(Hkv))
-        var scale = 1.0 / sqrt(Float64(D))
+        var scale = 1.0 / sqrt(Float32(D))
         var qbase = (i * Int(Hq) + h) * Int(D)
         # pass 1: max over the causal prefix
-        var mx: Float64 = -1e30
+        var mx: Float32 = -1e30
         var t: Int = 0
         while t <= p:
             var blk = Int(bt.unsafe_offset(s * Int(MAXB) + t // Int(BS))[])
             var row = (blk * Int(BS) + t % Int(BS)) * Int(Hkv) + g
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e: Int = 0
             while e < Int(D):
-                acc += Float64(q.unsafe_offset(qbase + e)[]) * \
-                    Float64(kc.unsafe_offset(row * Int(D) + e)[])
+                acc += Float32(q.unsafe_offset(qbase + e)[]) * \
+                    Float32(kc.unsafe_offset(row * Int(D) + e)[])
                 e += 1
             var sc = acc * scale
             if sc > mx:
                 mx = sc
             t += 1
         # pass 2: z + V-accumulator
-        var z: Float64 = 0.0
+        var z: Float32 = 0.0
         var e: Int = 0
         while e < Int(D):
-            var acc2: Float64 = 0.0
+            var acc2: Float32 = 0.0
             t = 0
             while t <= p:
                 var blk = Int(bt.unsafe_offset(
                     s * Int(MAXB) + t // Int(BS))[])
                 var row = (blk * Int(BS) + t % Int(BS)) * Int(Hkv) + g
-                var acc: Float64 = 0.0
+                var acc: Float32 = 0.0
                 var e2: Int = 0
                 while e2 < Int(D):
-                    acc += Float64(q.unsafe_offset(qbase + e2)[]) * \
-                        Float64(kc.unsafe_offset(row * Int(D) + e2)[])
+                    acc += Float32(q.unsafe_offset(qbase + e2)[]) * \
+                        Float32(kc.unsafe_offset(row * Int(D) + e2)[])
                     e2 += 1
                 var w = exp(acc * scale - mx)
                 z += w
-                acc2 += w * Float64(vc.unsafe_offset(
+                acc2 += w * Float32(vc.unsafe_offset(
                     row * Int(D) + e)[])
                 t += 1
             o.unsafe_offset(qbase + e)[] = Float32(acc2 / z)

@@ -26,17 +26,17 @@ def treeattn_kernel(q: Pointer[Float32, MutAnyOrigin],
         var d = t % Int(D)
         var h = (t // Int(D)) % Int(H)
         var i = t // (Int(D) * Int(H))
-        var scale = 1.0 / sqrt(Float64(D))
+        var scale = 1.0 / sqrt(Float32(D))
         var base = (i * Int(H) + h) * Int(D)
         # pass 1: max over the P context positions then the chain
-        var mx: Float64 = -1e30
+        var mx: Float32 = -1e30
         var s: Int = 0
         while s < Int(P):
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e: Int = 0
             while e < Int(D):
-                acc += Float64(q.unsafe_offset(base + e)[]) * \
-                    Float64(kc.unsafe_offset(
+                acc += Float32(q.unsafe_offset(base + e)[]) * \
+                    Float32(kc.unsafe_offset(
                         (s * Int(H) + h) * Int(D) + e)[])
                 e += 1
             var sc = acc * scale
@@ -47,11 +47,11 @@ def treeattn_kernel(q: Pointer[Float32, MutAnyOrigin],
         var p = i
         var steps: Int = 0
         while p >= 0 and steps < Int(T):
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e: Int = 0
             while e < Int(D):
-                acc += Float64(q.unsafe_offset(base + e)[]) * \
-                    Float64(kt.unsafe_offset(
+                acc += Float32(q.unsafe_offset(base + e)[]) * \
+                    Float32(kt.unsafe_offset(
                         (p * Int(H) + h) * Int(D) + e)[])
                 e += 1
             var sc = acc * scale
@@ -60,35 +60,35 @@ def treeattn_kernel(q: Pointer[Float32, MutAnyOrigin],
             p = Int(par.unsafe_offset(p)[])
             steps += 1
         # pass 2: z + this thread's V lane; context then chain
-        var z: Float64 = 0.0
-        var acc2: Float64 = 0.0
+        var z: Float32 = 0.0
+        var acc2: Float32 = 0.0
         var s2: Int = 0
         while s2 < Int(P):
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e2: Int = 0
             while e2 < Int(D):
-                acc += Float64(q.unsafe_offset(base + e2)[]) * \
-                    Float64(kc.unsafe_offset(
+                acc += Float32(q.unsafe_offset(base + e2)[]) * \
+                    Float32(kc.unsafe_offset(
                         (s2 * Int(H) + h) * Int(D) + e2)[])
                 e2 += 1
             var w = exp(acc * scale - mx)
             z += w
-            acc2 += w * Float64(vc.unsafe_offset(
+            acc2 += w * Float32(vc.unsafe_offset(
                 (s2 * Int(H) + h) * Int(D) + d)[])
             s2 += 1
         var p2 = i
         var steps2: Int = 0
         while p2 >= 0 and steps2 < Int(T):
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e2: Int = 0
             while e2 < Int(D):
-                acc += Float64(q.unsafe_offset(base + e2)[]) * \
-                    Float64(kt.unsafe_offset(
+                acc += Float32(q.unsafe_offset(base + e2)[]) * \
+                    Float32(kt.unsafe_offset(
                         (p2 * Int(H) + h) * Int(D) + e2)[])
                 e2 += 1
             var w = exp(acc * scale - mx)
             z += w
-            acc2 += w * Float64(vt.unsafe_offset(
+            acc2 += w * Float32(vt.unsafe_offset(
                 (p2 * Int(H) + h) * Int(D) + d)[])
             p2 = Int(par.unsafe_offset(p2)[])
             steps2 += 1

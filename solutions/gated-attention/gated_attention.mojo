@@ -21,11 +21,11 @@ def gate_kernel(x: Pointer[Float32, MutAnyOrigin],
     if t < Int(M) * Int(DM):
         var m = t // Int(DM)
         var n = t % Int(DM)
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var k: Int = 0
         while k < Int(DM):
-            acc += Float64(x.unsafe_offset(m * Int(DM) + k)[]) * \
-                Float64(w.unsafe_offset(k * Int(DM) + n)[])
+            acc += Float32(x.unsafe_offset(m * Int(DM) + k)[]) * \
+                Float32(w.unsafe_offset(k * Int(DM) + n)[])
             k += 1
         g.unsafe_offset(t)[] = Float32(1.0 / (1.0 + exp(-acc)))
 
@@ -41,43 +41,43 @@ def attn_kernel(q: Pointer[Float32, MutAnyOrigin],
         var j = t // Int(M)
         var i = t % Int(M)
         var off = j * Int(dk)
-        var scale = 1.0 / sqrt(Float64(dk))
-        var mx: Float64 = -1e30
+        var scale = 1.0 / sqrt(Float32(dk))
+        var mx: Float32 = -1e30
         var n: Int = 0
         while n <= i:
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e: Int = 0
             while e < Int(dk):
-                acc += Float64(q.unsafe_offset(i * Int(DM) + off + e)[]) * \
-                    Float64(k.unsafe_offset(n * Int(DM) + off + e)[])
+                acc += Float32(q.unsafe_offset(i * Int(DM) + off + e)[]) * \
+                    Float32(k.unsafe_offset(n * Int(DM) + off + e)[])
                 e += 1
             var sc = acc * scale
             if sc > mx:
                 mx = sc
             n += 1
-        var z: Float64 = 0.0
+        var z: Float32 = 0.0
         n = 0
         while n <= i:
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e: Int = 0
             while e < Int(dk):
-                acc += Float64(q.unsafe_offset(i * Int(DM) + off + e)[]) * \
-                    Float64(k.unsafe_offset(n * Int(DM) + off + e)[])
+                acc += Float32(q.unsafe_offset(i * Int(DM) + off + e)[]) * \
+                    Float32(k.unsafe_offset(n * Int(DM) + off + e)[])
                 e += 1
             z += exp(acc * scale - mx)
             n += 1
         var e2: Int = 0
         while e2 < Int(dk):
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             n = 0
             while n <= i:
-                var acc2: Float64 = 0.0
+                var acc2: Float32 = 0.0
                 var e: Int = 0
                 while e < Int(dk):
-                    acc2 += Float64(q.unsafe_offset(i * Int(DM) + off + e)[]) * \
-                        Float64(k.unsafe_offset(n * Int(DM) + off + e)[])
+                    acc2 += Float32(q.unsafe_offset(i * Int(DM) + off + e)[]) * \
+                        Float32(k.unsafe_offset(n * Int(DM) + off + e)[])
                     e += 1
-                acc += exp(acc2 * scale - mx) * Float64(
+                acc += exp(acc2 * scale - mx) * Float32(
                     v.unsafe_offset(n * Int(DM) + off + e2)[])
                 n += 1
             o.unsafe_offset(i * Int(DM) + off + e2)[] = Float32(acc / z)

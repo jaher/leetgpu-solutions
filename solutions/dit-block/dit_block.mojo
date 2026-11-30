@@ -41,15 +41,15 @@ def modrow_kernel(c: Pointer[Float32, MutAnyOrigin],
     if t < Int(B) * Int(O):
         var b = t // Int(O)
         var o = t % Int(O)
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var k: Int = 0
         while k < C:
-            var cv = Float64(c.unsafe_offset(b * C + k)[])
+            var cv = Float32(c.unsafe_offset(b * C + k)[])
             var silu = cv / (1.0 + exp(-cv))
-            acc += silu * Float64(w.unsafe_offset(o * C + k)[])
+            acc += silu * Float32(w.unsafe_offset(o * C + k)[])
             k += 1
         mod.unsafe_offset(t)[] = Float32(acc +
-            Float64(w.unsafe_offset(OFF_ADA_B + o)[]))
+            Float32(w.unsafe_offset(OFF_ADA_B + o)[]))
 
 
 def ln_kernel(x: Pointer[Float32, MutAnyOrigin],
@@ -60,25 +60,25 @@ def ln_kernel(x: Pointer[Float32, MutAnyOrigin],
     var t = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if t < Int(BT):
         var b = t // Int(T)
-        var mu: Float64 = 0.0
+        var mu: Float32 = 0.0
         var j: Int = 0
         while j < C:
-            mu += Float64(x.unsafe_offset(t * C + j)[])
+            mu += Float32(x.unsafe_offset(t * C + j)[])
             j += 1
-        mu /= Float64(C)
-        var v2: Float64 = 0.0
+        mu /= Float32(C)
+        var v2: Float32 = 0.0
         j = 0
         while j < C:
-            var df = Float64(x.unsafe_offset(t * C + j)[]) - mu
+            var df = Float32(x.unsafe_offset(t * C + j)[]) - mu
             v2 += df * df
             j += 1
-        var r = 1.0 / sqrt(v2 / Float64(C) + 1e-6)
+        var r = 1.0 / sqrt(v2 / Float32(C) + 1e-6)
         j = 0
         while j < C:
-            var xv = (Float64(x.unsafe_offset(t * C + j)[]) - mu) * r
-            var alp = Float64(mod.unsafe_offset(
+            var xv = (Float32(x.unsafe_offset(t * C + j)[]) - mu) * r
+            var alp = Float32(mod.unsafe_offset(
                 b * 6 * C + Int(off_alp) + j)[])
-            var gam = Float64(mod.unsafe_offset(
+            var gam = Float32(mod.unsafe_offset(
                 b * 6 * C + Int(off_gam) + j)[])
             o.unsafe_offset(t * C + j)[] = Float32(
                 xv * (1.0 + alp) + gam)
@@ -96,14 +96,14 @@ def gemv_kernel(h: Pointer[Float32, MutAnyOrigin],
     if t < Int(BT) * Int(N_OUT):
         var bt = t // Int(N_OUT)
         var n = t % Int(N_OUT)
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var k: Int = 0
         while k < Int(IN):
-            acc += Float64(h.unsafe_offset(bt * Int(IN) + k)[]) * \
-                Float64(w.unsafe_offset(Int(w_off) + n * Int(IN) + k)[])
+            acc += Float32(h.unsafe_offset(bt * Int(IN) + k)[]) * \
+                Float32(w.unsafe_offset(Int(w_off) + n * Int(IN) + k)[])
             k += 1
         o.unsafe_offset(t)[] = Float32(acc +
-            Float64(w.unsafe_offset(Int(b_off) + n)[]))
+            Float32(w.unsafe_offset(Int(b_off) + n)[]))
 
 
 def attn_kernel(qkv: Pointer[Float32, MutAnyOrigin],
@@ -118,45 +118,45 @@ def attn_kernel(qkv: Pointer[Float32, MutAnyOrigin],
         var tq = bt % Int(T)
         var off = h * HD
         var qrow = bt * (3 * C) + off
-        var mx: Float64 = -1e30
+        var mx: Float32 = -1e30
         var n: Int = 0
         while n < Int(T):
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e: Int = 0
             while e < HD:
-                acc += Float64(qkv.unsafe_offset(qrow + e)[]) * \
-                    Float64(qkv.unsafe_offset(
+                acc += Float32(qkv.unsafe_offset(qrow + e)[]) * \
+                    Float32(qkv.unsafe_offset(
                         (b * Int(T) + n) * (3 * C) + C + off + e)[])
                 e += 1
             var sc = acc * 0.125
             if sc > mx:
                 mx = sc
             n += 1
-        var z: Float64 = 0.0
+        var z: Float32 = 0.0
         n = 0
         while n < Int(T):
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e: Int = 0
             while e < HD:
-                acc += Float64(qkv.unsafe_offset(qrow + e)[]) * \
-                    Float64(qkv.unsafe_offset(
+                acc += Float32(qkv.unsafe_offset(qrow + e)[]) * \
+                    Float32(qkv.unsafe_offset(
                         (b * Int(T) + n) * (3 * C) + C + off + e)[])
                 e += 1
             z += exp(acc * 0.125 - mx)
             n += 1
         var e2: Int = 0
         while e2 < HD:
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             n = 0
             while n < Int(T):
-                var acc2: Float64 = 0.0
+                var acc2: Float32 = 0.0
                 var e: Int = 0
                 while e < HD:
-                    acc2 += Float64(qkv.unsafe_offset(qrow + e)[]) * \
-                        Float64(qkv.unsafe_offset(
+                    acc2 += Float32(qkv.unsafe_offset(qrow + e)[]) * \
+                        Float32(qkv.unsafe_offset(
                             (b * Int(T) + n) * (3 * C) + C + off + e)[])
                     e += 1
-                acc += exp(acc2 * 0.125 - mx) * Float64(qkv.unsafe_offset(
+                acc += exp(acc2 * 0.125 - mx) * Float32(qkv.unsafe_offset(
                     (b * Int(T) + n) * (3 * C) + 2 * C + off + e2)[])
                 n += 1
             o.unsafe_offset(bt * C + off + e2)[] = Float32(acc / z)
@@ -175,15 +175,15 @@ def projadd_kernel(attn: Pointer[Float32, MutAnyOrigin],
         var bt = t // C
         var n = t % C
         var b = bt // Int(T)
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var k: Int = 0
         while k < C:
-            acc += Float64(attn.unsafe_offset(bt * C + k)[]) * \
-                Float64(w.unsafe_offset(OFF_O_W + n * C + k)[])
+            acc += Float32(attn.unsafe_offset(bt * C + k)[]) * \
+                Float32(w.unsafe_offset(OFF_O_W + n * C + k)[])
             k += 1
-        acc += Float64(w.unsafe_offset(OFF_O_B + n)[])
-        var gm = Float64(mod.unsafe_offset(b * 6 * C + 2 * C + n)[])
-        var xv = Float64(x.unsafe_offset(t)[])
+        acc += Float32(w.unsafe_offset(OFF_O_B + n)[])
+        var gm = Float32(mod.unsafe_offset(b * 6 * C + 2 * C + n)[])
+        var xv = Float32(x.unsafe_offset(t)[])
         o.unsafe_offset(t)[] = Float32(xv + gm * acc)
 
 
@@ -199,18 +199,18 @@ def geluadd_kernel(fcn: Pointer[Float32, MutAnyOrigin],
         var bt = t // C
         var n = t % C
         var b = bt // Int(T)
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var k: Int = 0
         while k < F:
-            var fv = Float64(fcn.unsafe_offset(bt * F + k)[])
+            var fv = Float32(fcn.unsafe_offset(bt * F + k)[])
             var inner = 0.7978845608028654 * (fv + 0.044715 * fv * fv * fv)
             var g = 0.5 * fv * (2.0 / (1.0 + exp(-2.0 * inner)))
-            acc += g * Float64(w.unsafe_offset(
+            acc += g * Float32(w.unsafe_offset(
                 OFF_F2_W + n * F + k)[])
             k += 1
-        acc += Float64(w.unsafe_offset(OFF_F2_B + n)[])
-        var gm = Float64(mod.unsafe_offset(b * 6 * C + 5 * C + n)[])
-        var xv = Float64(x.unsafe_offset(t)[])
+        acc += Float32(w.unsafe_offset(OFF_F2_B + n)[])
+        var gm = Float32(mod.unsafe_offset(b * 6 * C + 5 * C + n)[])
+        var xv = Float32(x.unsafe_offset(t)[])
         o.unsafe_offset(t)[] = Float32(xv + gm * acc)
 
 

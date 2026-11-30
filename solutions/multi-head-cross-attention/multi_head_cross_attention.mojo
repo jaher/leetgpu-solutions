@@ -28,44 +28,44 @@ def attn_kernel(q: Pointer[Float32, MutAnyOrigin],
         var off = hd * Int(D)
         var qrow = Int(m) * Int(HD) + off
         # pass 1: row max over all N keys
-        var mx: Float64 = -1e30
+        var mx: Float32 = -1e30
         var n: Int = 0
         while n < Int(N):
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e: Int = 0
             while e < Int(D):
-                acc += Float64(q.unsafe_offset(qrow + e)[]) * Float64(
+                acc += Float32(q.unsafe_offset(qrow + e)[]) * Float32(
                     k.unsafe_offset(Int(n) * Int(HD) + off + e)[])
                 e += 1
-            var sc = acc * Float64(scale)
+            var sc = acc * Float32(scale)
             if sc > mx:
                 mx = sc
             n += 1
         # pass 2: denominator (own pass)
-        var dsum: Float64 = 0.0
+        var dsum: Float32 = 0.0
         n = 0
         while n < Int(N):
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e: Int = 0
             while e < Int(D):
-                acc += Float64(q.unsafe_offset(qrow + e)[]) * Float64(
+                acc += Float32(q.unsafe_offset(qrow + e)[]) * Float32(
                     k.unsafe_offset(Int(n) * Int(HD) + off + e)[])
                 e += 1
-            dsum += exp(acc * Float64(scale) - mx)
+            dsum += exp(acc * Float32(scale) - mx)
             n += 1
         # pass 3: output per d element
         var e: Int = 0
         while e < Int(D):
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             n = 0
             while n < Int(N):
-                var acc2: Float64 = 0.0
+                var acc2: Float32 = 0.0
                 var ee: Int = 0
                 while ee < Int(D):
-                    acc2 += Float64(q.unsafe_offset(qrow + ee)[]) * Float64(
+                    acc2 += Float32(q.unsafe_offset(qrow + ee)[]) * Float32(
                         k.unsafe_offset(Int(n) * Int(HD) + off + ee)[])
                     ee += 1
-                acc += exp(acc2 * Float64(scale) - mx) * Float64(
+                acc += exp(acc2 * Float32(scale) - mx) * Float32(
                     v.unsafe_offset(Int(n) * Int(HD) + off + e)[])
                 n += 1
             o.unsafe_offset(qrow + e)[] = Float32(acc / dsum)

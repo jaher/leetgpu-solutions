@@ -21,11 +21,11 @@ def dw_kernel(x: Pointer[Float32, MutAnyOrigin],
         var g = t // (Int(N) * Int(K))
         var s = Int(offs.unsafe_offset(g)[])
         var e = Int(offs.unsafe_offset(g + 1)[])
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var m: Int = s
         while m < e:
-            acc += Float64(x.unsafe_offset(m * Int(K) + k)[]) * \
-                Float64(dy.unsafe_offset(m * Int(N) + n)[])
+            acc += Float32(x.unsafe_offset(m * Int(K) + k)[]) * \
+                Float32(dy.unsafe_offset(m * Int(N) + n)[])
             m += 1
         dw.unsafe_offset(t)[] = Float32(acc)
 

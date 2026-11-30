@@ -16,13 +16,13 @@ def gateup_kernel(x: Pointer[Float32, MutAnyOrigin],
     if t < Int(M) * Int(I):
         var m = t // Int(I)
         var i = t % Int(I)
-        var accg: Float64 = 0.0
-        var accu: Float64 = 0.0
+        var accg: Float32 = 0.0
+        var accu: Float32 = 0.0
         var h: Int = 0
         while h < Int(H):
-            var xv = Float64(x.unsafe_offset(m * Int(H) + h)[])
-            accg += xv * Float64(w.unsafe_offset(h * 2 * Int(I) + i)[])
-            accu += xv * Float64(w.unsafe_offset(h * 2 * Int(I) + Int(I) + i)[])
+            var xv = Float32(x.unsafe_offset(m * Int(H) + h)[])
+            accg += xv * Float32(w.unsafe_offset(h * 2 * Int(I) + i)[])
+            accu += xv * Float32(w.unsafe_offset(h * 2 * Int(I) + Int(I) + i)[])
             h += 1
         var g = accg
         o.unsafe_offset(t)[] = Float32(g / (1.0 + exp(-g)) * accu)

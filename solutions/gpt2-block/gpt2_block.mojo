@@ -22,26 +22,26 @@ def ln_kernel(x: Pointer[Float32, MutAnyOrigin],
     # pointer aliasing in enqueue_function args)
     var row = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if row < Int(T):
-        var mu: Float64 = 0.0
+        var mu: Float32 = 0.0
         var j: Int = 0
         while j < Int(C):
-            mu += Float64(x.unsafe_offset(row * Int(C) + j)[])
+            mu += Float32(x.unsafe_offset(row * Int(C) + j)[])
             j += 1
-        mu /= Float64(C)
-        var var2: Float64 = 0.0
+        mu /= Float32(C)
+        var var2: Float32 = 0.0
         j = 0
         while j < Int(C):
-            var df = Float64(x.unsafe_offset(row * Int(C) + j)[]) - mu
+            var df = Float32(x.unsafe_offset(row * Int(C) + j)[]) - mu
             var2 += df * df
             j += 1
-        var2 /= Float64(C)
+        var2 /= Float32(C)
         var rstd = 1.0 / sqrt(var2 + 1e-5)
         j = 0
         while j < Int(C):
-            var nv = (Float64(x.unsafe_offset(row * Int(C) + j)[]) - mu) * rstd
+            var nv = (Float32(x.unsafe_offset(row * Int(C) + j)[]) - mu) * rstd
             o.unsafe_offset(row * Int(C) + j)[] = Float32(
-                nv * Float64(w.unsafe_offset(Int(goff) + j)[]) +
-                Float64(w.unsafe_offset(Int(boff) + j)[]))
+                nv * Float32(w.unsafe_offset(Int(goff) + j)[]) +
+                Float32(w.unsafe_offset(Int(boff) + j)[]))
             j += 1
 
 
@@ -55,10 +55,10 @@ def gemm_bias_kernel(inmat: Pointer[Float32, MutAnyOrigin],
     if t < Int(M) * Int(N):
         var m = t // Int(N)
         var n = t % Int(N)
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var k: Int = 0
         while k < Int(K):
-            acc += Float64(inmat.unsafe_offset(m * Int(K) + k)[]) * Float64(
+            acc += Float32(inmat.unsafe_offset(m * Int(K) + k)[]) * Float32(
                 w.unsafe_offset(Int(woff) + k * Int(N) + n)[])
             k += 1
         o.unsafe_offset(m * Int(N) + n)[] = Float32(acc) + \
@@ -78,44 +78,44 @@ def attn_kernel(qkv: Pointer[Float32, MutAnyOrigin],
         var kcol = 768 + off
         var vcol = 1536 + off
         # pass 1: row max over all T keys
-        var mx: Float64 = -1e30
+        var mx: Float32 = -1e30
         var n: Int = 0
         while n < Int(T):
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e: Int = 0
             while e < 64:
-                acc += Float64(qkv.unsafe_offset(qrow + e)[]) * Float64(
+                acc += Float32(qkv.unsafe_offset(qrow + e)[]) * Float32(
                     qkv.unsafe_offset(n * 2304 + kcol + e)[])
                 e += 1
-            var sc = acc * Float64(scale)
+            var sc = acc * Float32(scale)
             if sc > mx:
                 mx = sc
             n += 1
         # pass 2: denominator
-        var dsum: Float64 = 0.0
+        var dsum: Float32 = 0.0
         n = 0
         while n < Int(T):
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e: Int = 0
             while e < 64:
-                acc += Float64(qkv.unsafe_offset(qrow + e)[]) * Float64(
+                acc += Float32(qkv.unsafe_offset(qrow + e)[]) * Float32(
                     qkv.unsafe_offset(n * 2304 + kcol + e)[])
                 e += 1
-            dsum += exp(acc * Float64(scale) - mx)
+            dsum += exp(acc * Float32(scale) - mx)
             n += 1
         # pass 3: output per dk element
         var e: Int = 0
         while e < 64:
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             n = 0
             while n < Int(T):
-                var acc2: Float64 = 0.0
+                var acc2: Float32 = 0.0
                 var ee: Int = 0
                 while ee < 64:
-                    acc2 += Float64(qkv.unsafe_offset(qrow + ee)[]) * Float64(
+                    acc2 += Float32(qkv.unsafe_offset(qrow + ee)[]) * Float32(
                         qkv.unsafe_offset(n * 2304 + kcol + ee)[])
                     ee += 1
-                acc += exp(acc2 * Float64(scale) - mx) * Float64(
+                acc += exp(acc2 * Float32(scale) - mx) * Float32(
                     qkv.unsafe_offset(n * 2304 + vcol + e)[])
                 n += 1
             o.unsafe_offset(m * 768 + off + e)[] = Float32(acc / dsum)

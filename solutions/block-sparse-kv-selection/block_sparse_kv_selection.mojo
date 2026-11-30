@@ -27,13 +27,13 @@ def pool_kernel2(k: Pointer[Float32, MutAnyOrigin],
         var hi = lo + Int(bs)
         if hi > Int(S):
             hi = Int(S)
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var tt = lo
         while tt < hi:
-            acc += Float64(k.unsafe_offset(
+            acc += Float32(k.unsafe_offset(
                 (h * Int(S) + tt) * Int(D) + d)[])
             tt += 1
-        kbar.unsafe_offset(t)[] = Float32(acc / Float64(hi - lo))
+        kbar.unsafe_offset(t)[] = Float32(acc / Float32(hi - lo))
 
 
 def select_kernel(q: Pointer[Float32, MutAnyOrigin],
@@ -47,11 +47,11 @@ def select_kernel(q: Pointer[Float32, MutAnyOrigin],
         var keep_n = Int(ns)
         var b: Int = 0
         while b < n:
-            var sc: Float64 = 0.0
+            var sc: Float32 = 0.0
             var j: Int = 0
             while j < Int(D):
-                sc += Float64(q.unsafe_offset(h * Int(D) + j)[]) * \
-                    Float64(kbar.unsafe_offset(
+                sc += Float32(q.unsafe_offset(h * Int(D) + j)[]) * \
+                    Float32(kbar.unsafe_offset(
                         (h * n + b) * Int(D) + j)[])
                 j += 1
             # stable rank: #{b': sc' > sc} + #{b' < b : sc' == sc}
@@ -59,11 +59,11 @@ def select_kernel(q: Pointer[Float32, MutAnyOrigin],
             var eqlt: Int = 0
             var b2: Int = 0
             while b2 < n:
-                var sc2: Float64 = 0.0
+                var sc2: Float32 = 0.0
                 j = 0
                 while j < Int(D):
-                    sc2 += Float64(q.unsafe_offset(h * Int(D) + j)[]) * \
-                        Float64(kbar.unsafe_offset(
+                    sc2 += Float32(q.unsafe_offset(h * Int(D) + j)[]) * \
+                        Float32(kbar.unsafe_offset(
                             (h * n + b2) * Int(D) + j)[])
                     j += 1
                 if sc2 > sc:
@@ -90,39 +90,39 @@ def attn_kernel(k: Pointer[Float32, MutAnyOrigin],
     if t < Int(H) * Int(D):
         var h = t // Int(D)
         var d = t % Int(D)
-        var inv_scale = 1.0 / sqrt(Float64(D))
-        var mx: Float64 = -1e30
+        var inv_scale = 1.0 / sqrt(Float32(D))
+        var mx: Float32 = -1e30
         var tt: Int = 0
         while tt < Int(S):
             var b = tt // Int(bs)
             if sel.unsafe_offset(h * Int(nb) + b)[] == 1:
-                var dot: Float64 = 0.0
+                var dot: Float32 = 0.0
                 var j: Int = 0
                 while j < Int(D):
-                    dot += Float64(q.unsafe_offset(h * Int(D) + j)[]) * \
-                        Float64(k.unsafe_offset(
+                    dot += Float32(q.unsafe_offset(h * Int(D) + j)[]) * \
+                        Float32(k.unsafe_offset(
                             (h * Int(S) + tt) * Int(D) + j)[])
                     j += 1
                 var sc = dot * inv_scale
                 if sc > mx:
                     mx = sc
             tt += 1
-        var z: Float64 = 0.0
-        var acc: Float64 = 0.0
+        var z: Float32 = 0.0
+        var acc: Float32 = 0.0
         tt = 0
         while tt < Int(S):
             var b = tt // Int(bs)
             if sel.unsafe_offset(h * Int(nb) + b)[] == 1:
-                var dot: Float64 = 0.0
+                var dot: Float32 = 0.0
                 var j: Int = 0
                 while j < Int(D):
-                    dot += Float64(q.unsafe_offset(h * Int(D) + j)[]) * \
-                        Float64(k.unsafe_offset(
+                    dot += Float32(q.unsafe_offset(h * Int(D) + j)[]) * \
+                        Float32(k.unsafe_offset(
                             (h * Int(S) + tt) * Int(D) + j)[])
                     j += 1
                 var w = exp(dot * inv_scale - mx)
                 z += w
-                acc += w * Float64(v.unsafe_offset(
+                acc += w * Float32(v.unsafe_offset(
                     (h * Int(S) + tt) * Int(D) + d)[])
             tt += 1
         o.unsafe_offset(t)[] = Float32(acc / z)

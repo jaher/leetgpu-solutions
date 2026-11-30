@@ -29,19 +29,19 @@ def scores_kernel(q: Pointer[Float32, MutAnyOrigin],
     var h = Int(block_idx.x)
     var nt = Int(block_dim.x)
     var tid = Int(thread_idx.x)
-    var mx: Float64 = -1e30
+    var mx: Float32 = -1e30
     var s = tid
     while s < Int(S):
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var d: Int = 0
         while d < Int(D):
-            acc += Float64(q.unsafe_offset(h * Int(D) + d)[]) * \
-                Float64(k8.unsafe_offset(h * Int(S) * Int(D) + s * Int(D) + d)[]) * \
-                Float64(ks.unsafe_offset(h * Int(S) + s)[])
+            acc += Float32(q.unsafe_offset(h * Int(D) + d)[]) * \
+                Float32(k8.unsafe_offset(h * Int(S) * Int(D) + s * Int(D) + d)[]) * \
+                Float32(ks.unsafe_offset(h * Int(S) + s)[])
             d += 1
-        var v = Float32(acc / sqrt(Float64(D)))
+        var v = Float32(acc / sqrt(Float32(D)))
         sc.unsafe_offset(h * Int(S) + s)[] = v
-        var fv = Float64(v)
+        var fv = Float32(v)
         if fv > mx:
             mx = fv
         s += nt
@@ -70,38 +70,38 @@ def final_kernel2(q: Pointer[Float32, MutAnyOrigin],
     if d < Int(D):
         # fold the per-thread max slots into a true head max (NT
         # slots, deterministic fold, no races)
-        var m: Float64 = -1e30
+        var m: Float32 = -1e30
         var t: Int = 0
         while t < 256:
-            var v = Float64(mb.unsafe_offset(h * 256 + t)[])
+            var v = Float32(mb.unsafe_offset(h * 256 + t)[])
             if v > m:
                 m = v
             t += 1
-        var z: Float64 = 0.0
+        var z: Float32 = 0.0
         var s: Int = 0
         while s < Int(S):
-            var dot: Float64 = 0.0
+            var dot: Float32 = 0.0
             var dd: Int = 0
             while dd < Int(D):
-                dot += Float64(q.unsafe_offset(h * Int(D) + dd)[]) * \
-                    Float64(k8.unsafe_offset(h * Int(S) * Int(D) + s * Int(D) + dd)[]) * \
-                    Float64(ks.unsafe_offset(h * Int(S) + s)[])
+                dot += Float32(q.unsafe_offset(h * Int(D) + dd)[]) * \
+                    Float32(k8.unsafe_offset(h * Int(S) * Int(D) + s * Int(D) + dd)[]) * \
+                    Float32(ks.unsafe_offset(h * Int(S) + s)[])
                 dd += 1
-            z += exp(dot / sqrt(Float64(D)) - m)
+            z += exp(dot / sqrt(Float32(D)) - m)
             s += 1
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         s = 0
         while s < Int(S):
-            var dot: Float64 = 0.0
+            var dot: Float32 = 0.0
             var dd: Int = 0
             while dd < Int(D):
-                dot += Float64(q.unsafe_offset(h * Int(D) + dd)[]) * \
-                    Float64(k8.unsafe_offset(h * Int(S) * Int(D) + s * Int(D) + dd)[]) * \
-                    Float64(ks.unsafe_offset(h * Int(S) + s)[])
+                dot += Float32(q.unsafe_offset(h * Int(D) + dd)[]) * \
+                    Float32(k8.unsafe_offset(h * Int(S) * Int(D) + s * Int(D) + dd)[]) * \
+                    Float32(ks.unsafe_offset(h * Int(S) + s)[])
                 dd += 1
-            var w = exp(dot / sqrt(Float64(D)) - m)
-            acc += w * Float64(v8.unsafe_offset(h * Int(S) * Int(D) + s * Int(D) + d)[]) * \
-                Float64(vs.unsafe_offset(h * Int(S) + s)[])
+            var w = exp(dot / sqrt(Float32(D)) - m)
+            acc += w * Float32(v8.unsafe_offset(h * Int(S) * Int(D) + s * Int(D) + d)[]) * \
+                Float32(vs.unsafe_offset(h * Int(S) + s)[])
             s += 1
         o.unsafe_offset(h * Int(D) + d)[] = Float32(acc / z)
 

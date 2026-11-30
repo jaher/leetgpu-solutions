@@ -22,11 +22,11 @@ def qkv_kernel(x: Pointer[Float32, MutAnyOrigin],
         var idx = t
         var n = idx % Int(N)
         var b = idx // Int(N)
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var k: Int = 0
         while k < Int(DM):
-            acc += Float64(x.unsafe_offset(b * Int(DM) + k)[]) * \
-                Float64(w.unsafe_offset(k * Int(N) + n)[])
+            acc += Float32(x.unsafe_offset(b * Int(DM) + k)[]) * \
+                Float32(w.unsafe_offset(k * Int(N) + n)[])
             k += 1
         o.unsafe_offset(idx)[] = Float32(acc)
 
@@ -51,23 +51,23 @@ def rope_scatter_kernel(qkv: Pointer[Float32, MutAnyOrigin],
         var p = Int(pos.unsafe_offset(b)[])
         var lc = lane % half
         var lp = (lane + half) % lanes
-        var c = Float64(cs.unsafe_offset(p * lanes + lc)[])
-        var sv = Float64(cs.unsafe_offset(p * lanes + half + lc)[])
-        var sgn: Float64 = -1.0 if lane < half else 1.0
+        var c = Float32(cs.unsafe_offset(p * lanes + lc)[])
+        var sv = Float32(cs.unsafe_offset(p * lanes + half + lc)[])
+        var sgn: Float32 = -1.0 if lane < half else 1.0
         # q head
         var base = b * Int(N) + hq * lanes
-        var tv = Float64(qkv.unsafe_offset(base + lane)[])
-        var tp = Float64(qkv.unsafe_offset(base + lp)[])
+        var tv = Float32(qkv.unsafe_offset(base + lane)[])
+        var tp = Float32(qkv.unsafe_offset(base + lp)[])
         qo.unsafe_offset((b * heads + hq) * lanes + lane)[] = \
             Float32(tv * c + sgn * tp * sv)
         # KV head hq (GQA: first HKV heads only)
         if hq < Int(HKV):
             var kbase = b * Int(N) + Int(HQ) * lanes + hq * lanes
-            var kt = Float64(qkv.unsafe_offset(kbase + lane)[])
-            var ktp = Float64(qkv.unsafe_offset(kbase + lp)[])
+            var kt = Float32(qkv.unsafe_offset(kbase + lane)[])
+            var ktp = Float32(qkv.unsafe_offset(kbase + lp)[])
             var krow = ((b * Int(HKV) + hq) * Int(SM) + p) * lanes
             kc.unsafe_offset(krow + lane)[] = Float32(kt * c + sgn * ktp * sv)
-            var vt = Float64(qkv.unsafe_offset(kbase + Int(HKV) * lanes + lane)[])
+            var vt = Float32(qkv.unsafe_offset(kbase + Int(HKV) * lanes + lane)[])
             vc.unsafe_offset(krow + lane)[] = Float32(vt)
 
 

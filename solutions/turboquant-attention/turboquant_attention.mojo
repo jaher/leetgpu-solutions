@@ -20,10 +20,10 @@ def qproj_kernel(q: Pointer[Float32, MutAnyOrigin],
     if t < Int(B) * Int(D):
         var b = t // Int(D)
         var dd = t % Int(D)
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var k: Int = 0
         while k < Int(D):
-            acc += Float64(q.unsafe_offset(b * Int(D) + k)[]) * Float64(
+            acc += Float32(q.unsafe_offset(b * Int(D) + k)[]) * Float32(
                 m.unsafe_offset(k * Int(D) + dd)[])
             k += 1
         o.unsafe_offset(t)[] = Float32(acc)
@@ -41,15 +41,15 @@ def score_kernel(qp: Pointer[Float32, MutAnyOrigin],
     if t < Int(B) * Int(S):
         var b = t // Int(S)
         var s = t % Int(S)
-        var acc: Float64 = 0.0
+        var acc: Float32 = 0.0
         var d: Int = 0
         while d < Int(D):
             var idx = Int(ki.unsafe_offset(s * Int(D) + d)[])
-            var cbv = Float64(cb.unsafe_offset(idx)[])
-            var sgx = Float64(sg.unsafe_offset(s * Int(D) + d)[])
-            acc += cbv * Float64(qp.unsafe_offset(b * Int(D) + d)[]) + \
-                Float64(scale) * Float64(gm.unsafe_offset(s)[]) * sgx * \
-                Float64(qs.unsafe_offset(b * Int(D) + d)[])
+            var cbv = Float32(cb.unsafe_offset(idx)[])
+            var sgx = Float32(sg.unsafe_offset(s * Int(D) + d)[])
+            acc += cbv * Float32(qp.unsafe_offset(b * Int(D) + d)[]) + \
+                Float32(scale) * Float32(gm.unsafe_offset(s)[]) * sgx * \
+                Float32(qs.unsafe_offset(b * Int(D) + d)[])
             d += 1
         o.unsafe_offset(t)[] = Float32(acc)
 

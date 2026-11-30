@@ -19,21 +19,21 @@ def decay_attn_kernel(q: Pointer[Float32, MutAnyOrigin],
                       N: Int32, D: Int32, gamma: Float32):
     var n = Int(block_idx.x) * Int(block_dim.x) + Int(thread_idx.x)
     if n < Int(N):
-        var scale = 1.0 / sqrt(Float64(D))
-        var lg = log(Float64(gamma))
+        var scale = 1.0 / sqrt(Float32(D))
+        var lg = log(Float32(gamma))
         var e: Int = 0
         while e < Int(D):
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var m: Int = 0
             while m <= n:
-                var acc2: Float64 = 0.0
+                var acc2: Float32 = 0.0
                 var dd: Int = 0
                 while dd < Int(D):
-                    acc2 += Float64(q.unsafe_offset(n * Int(D) + dd)[]) * Float64(
+                    acc2 += Float32(q.unsafe_offset(n * Int(D) + dd)[]) * Float32(
                         k.unsafe_offset(m * Int(D) + dd)[])
                     dd += 1
-                var age = Float64(n - m)
-                acc += acc2 * scale * exp(age * lg) * Float64(
+                var age = Float32(n - m)
+                acc += acc2 * scale * exp(age * lg) * Float32(
                     v.unsafe_offset(m * Int(D) + e)[])
                 m += 1
             o.unsafe_offset(n * Int(D) + e)[] = Float32(acc)

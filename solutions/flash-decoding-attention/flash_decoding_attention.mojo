@@ -21,37 +21,37 @@ def fd_kernel2(q: Pointer[Float32, MutAnyOrigin],
         var d = t % Int(D)
         var h = (t // Int(D)) % Int(H)
         var ti = t // (Int(D) * Int(H))
-        var scale = 1.0 / sqrt(Float64(D))
-        var mx: Float64 = -1e30
+        var scale = 1.0 / sqrt(Float32(D))
+        var mx: Float32 = -1e30
         var s: Int = 0
         while s < Int(S):
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e: Int = 0
             while e < Int(D):
-                acc += Float64(q.unsafe_offset(
+                acc += Float32(q.unsafe_offset(
                     (ti * Int(H) + h) * Int(D) + e)[]) * \
-                    Float64(k.unsafe_offset(
+                    Float32(k.unsafe_offset(
                         (s * Int(H) + h) * Int(D) + e)[])
                 e += 1
             var sc = acc * scale
             if sc > mx:
                 mx = sc
             s += 1
-        var z: Float64 = 0.0
-        var accv: Float64 = 0.0
+        var z: Float32 = 0.0
+        var accv: Float32 = 0.0
         s = 0
         while s < Int(S):
-            var acc: Float64 = 0.0
+            var acc: Float32 = 0.0
             var e: Int = 0
             while e < Int(D):
-                acc += Float64(q.unsafe_offset(
+                acc += Float32(q.unsafe_offset(
                     (ti * Int(H) + h) * Int(D) + e)[]) * \
-                    Float64(k.unsafe_offset(
+                    Float32(k.unsafe_offset(
                         (s * Int(H) + h) * Int(D) + e)[])
                 e += 1
             var w = exp(acc * scale - mx)
             z += w
-            accv += w * Float64(v.unsafe_offset(
+            accv += w * Float32(v.unsafe_offset(
                 (s * Int(H) + h) * Int(D) + d)[])
             s += 1
         o.unsafe_offset((ti * Int(H) + h) * Int(D) + d)[] = \
