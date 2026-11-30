@@ -106,7 +106,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 82 | Linear Recurrence | Medium | linear-recurrence | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 83 | Fused Residual Add and RMS Norm | Medium | fused-residual-add-rms-norm | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 84 | SwiGLU MLP Block | Medium | swiglu-mlp-block | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 85 | LoRA Linear | Medium | lora-linear | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 85 | LoRA Linear | Medium | lora-linear | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 86 | Paged KV-Cache Attention | Medium | paged-attention | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 87 | Speculative Decoding Verification | Medium | speculative-decoding-verification | done-verified | PASS (11 cases) | sm_90 ok | sm_100 ok | — | — | — |
 | 88 | Shared-Prefix Cascade Attention | Medium | shared-prefix-attention | done-verified | PASS (10 cases), 162 ms perf | sm_90 ok | sm_100 ok | — | — | — |
