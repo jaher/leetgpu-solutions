@@ -122,7 +122,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 98 | Beam Search Step | Medium | beam-search-step | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 99 | Grouped GEMM | Medium | grouped-gemm | done-verified | PASS (10 cases), 6437 GFLOPS | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 101 | N-body Gravitational Force | Medium | n-body-force | done-verified | PASS (11 cases), 0.19 ms | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 102 | Variable-Length Causal Attention | Medium | varlen-causal-attention | done-verified | PASS (10 cases), 0.57 ms | sm_90 ok | sm_100 ok | — | — | — |
+| 102 | Variable-Length Causal Attention | Medium | varlen-causal-attention | done-verified | PASS (10 cases), 0.57 ms | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 103 | Hadamard Transform | Medium | hadamard-transform | done-verified | PASS (11 cases), 1.19 ms | sm_90 ok | sm_100 ok | — | — | — |
 | 104 | Min-P Sampling | Medium | min-p-sampling | done-verified | PASS (11 cases), 243 GB/s | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 105 | Group Normalization | Medium | group-normalization | done-verified | PASS (10 cases), 228 GB/s | sm_90 ok | sm_100 ok | — | — | — |
