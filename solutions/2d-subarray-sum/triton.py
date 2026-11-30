@@ -24,9 +24,9 @@ def _rowsum_kernel(x_ptr, part_ptr, m, sr, er, sc, ec, BLOCK_C: tl.constexpr):
 def solve(inp: torch.Tensor, out: torch.Tensor, n: int, m: int,
           s_row: int, e_row: int, s_col: int, e_col: int):
     nrows = e_row - s_row + 1
-    BLOCK_C = 1024
+    BLOCK_C = 2048
     grid = (nrows,)
     part = torch.empty(nrows, device=inp.device, dtype=torch.int32)
     _rowsum_kernel[grid](inp, part, m, s_row, e_row, s_col, e_col,
-                         BLOCK_C=BLOCK_C, num_warps=4)
+                         BLOCK_C=BLOCK_C, num_warps=8)
     out.fill_(int(part.long().sum().item()))

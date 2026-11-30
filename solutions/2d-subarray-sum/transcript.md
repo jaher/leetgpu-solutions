@@ -44,3 +44,7 @@ exclusion + scalar tail: **1.687 ms (237 GB/s, 15%)**, warps/block sweep
 column 0 (int4 index c4base covers [c4base·4, c4base·4+4) which includes
 columns before S_COL) — caught by the bench's full-value check, fixed by
 subtracting the head columns per row.
+
+Phase-2 languages: **Triton** BLOCK_C sweep 1024→4096 flat at 2.04–2.16 ms
+(kept 2048/w8 at 2.05); **PyTorch** int32 accumulation 9.15 → 2.15 ms (4x;
+int64 exact for the spec's value ranges — the perf case sums to ~6.6e8).
