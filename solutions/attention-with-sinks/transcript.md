@@ -76,3 +76,21 @@ v1 vs v3 max diff: 0
   the softmax bookkeeping shares cycles with async MMA — not in a CUDA-core fold.
 - **Decision**: reverted everywhere; recorded as OPT (evaluated, measured no-win) in
   TECHNIQUE_COVERAGE.md. The online-softmax structure itself stays (it is the core win).
+
+## Deep optimization round (audit 2026-11-30)
+
+CUDA (perf shape M=4096 d=128 ns=8 ws=1024, best of 5): the bench's v3
+`__ldg` variant (2.96 ms) beat the shipped kernel (3.11 ms) consistently
+in re-runs (the original audit's 3.86 reading was variance); promoted
+`__ldg` into `fold_key` — **3.11 → 3.00 ms**, bit-identical (v1 vs v3 max
+diff 0). rpb sweep re-confirmed 8 rows/block.
+
+Phase-2 languages (M=4096, d=128, ns=8, ws=1024):
+- **Triton** — fp64 flash state was the wall: 28.2 ms. fp32 throughout
+  (spec tol 1e-3; measured 2.4e-7 vs the fp64 reference): **26.7 → 1.36 ms
+  (20x)**. BLOCK_N/warps swept (32–128 × w2–w8, flat ±5%).
+- **PyTorch** — fp64 (M, M) matmul 31.4 ms → fp32 chain **4.2 ms (7.5x)**,
+  8.3e-7 error.
+- **Mojo** — thread-per-(row, column) fp64 redundancy → fp32: the 50-rep
+  perf slot (M=512, d=128) drops from ~57 ms/launch (fp64 binary wall
+  4.75 s vs 1.96 s over 50 reps) — fp32 verified on all cases.

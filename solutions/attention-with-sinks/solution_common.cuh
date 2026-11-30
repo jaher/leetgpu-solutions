@@ -25,7 +25,7 @@ __device__ __forceinline__ void fold_key(const float* __restrict__ krow,
     float part = 0.0f;
     for (int t = 0; t < dl; t++) {
         int idx = lane * dl + t;
-        if (idx < d) part += qv[t] * krow[idx];
+        if (idx < d) part += qv[t] * __ldg(&krow[idx]);
     }
     for (int off = 16; off > 0; off >>= 1)
         part += __shfl_down_sync(0xffffffffu, part, off);
@@ -36,7 +36,7 @@ __device__ __forceinline__ void fold_key(const float* __restrict__ krow,
     *sum = *sum * scale_old + w_new;
     for (int t = 0; t < dl; t++) {
         int idx = lane * dl + t;
-        if (idx < d) acc[t] = acc[t] * scale_old + w_new * vrow[idx];
+        if (idx < d) acc[t] = acc[t] * scale_old + w_new * __ldg(&vrow[idx]);
     }
     *m = m2;
 }
