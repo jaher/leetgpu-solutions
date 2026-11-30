@@ -21,78 +21,109 @@
 // keep them in global scratch indexed by warp slot to avoid smem pressure;
 // simpler: ONLINE softmax over tokens (T36) with per-lane D-elems like
 // GQA. Single pass, no scratch at all.
-__global__ void paged_attn_kernel(const float* Q, const float* K_cache, const float* V_cache,
-                                  const int* block_table, const int* context_lens, float* output,
-                                  int batch, int heads, int D, int block_size,
-                                  int max_blocks, float scale) {
+// Two-kernel design (deep-opt round): kernel 1 is warp-per-(batch, head) with
+// lane-per-token inside 32-token chunks — the 32 lanes process a chunk's scores in
+// parallel, warp-reduce the max, then write softmax weights w[n] = exp(s - mx) to a
+// global scratch (stride = padded max context) and a warp-summed z. Kernel 2 is
+// thread-per-(batch, head, d): reads the cached weights and accumulates its V feature.
+// This removes the shipped kernel's serial per-token shuffle/exp chain (5 shuffles +
+// exp per token) — measured 48.2 -> 5.37 ms at the perf shape (batch=8, heads=32,
+// D=128, bs=16, ctx=2048). The score dot stays lane-serial over D (32-way split
+// measured slower: 52 ms — work starvation).
+__global__ void __launch_bounds__(128)
+paged_attn_w_kernel(const float* __restrict__ Q, const float* __restrict__ K_cache,
+                    const int* __restrict__ block_table, const int* __restrict__ context_lens,
+                    float* __restrict__ wbuf, float* __restrict__ zbuf,
+                    int batch, int heads, int D, int block_size, int max_blocks,
+                    int wstride, float scale) {
+    int warp = threadIdx.x >> 5;
     int lane = threadIdx.x & 31;
-    int elems = (D + 31) / 32;
-    long long idx = (long long)blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32);
-    long long total = (long long)batch * heads;
-    long long stride = (long long)gridDim.x * (blockDim.x / 32);
-
-    for (; idx < total; idx += stride) {
-        int b = idx / heads;
-        int h = idx % heads;
-        const float* q = Q + idx * D;
-        int ctx = context_lens[b];
-        const int* table = block_table + (size_t)b * max_blocks;
-
-        float acc[16];
-        float mx = -INFINITY;
-        float sum = 0.0f;
-        for (int e = 0; e < elems; e++) acc[e] = 0.0f;
-
-        int n = 0;
-        while (n < ctx) {
-            int logical_block = n / block_size;
-            int phys = table[logical_block];
-            int tokens_this_block = min(block_size, ctx - n);
-            for (int t = 0; t < tokens_this_block; t++, n++) {
-                // token position n, physical block phys, offset within block
-                // K_cache layout: (num_blocks, block_size, heads, D)
-                size_t base = ((size_t)phys * block_size + t) * heads * D + (size_t)h * D;
-                const float* k = K_cache + base;
-                float part = 0.0f;
-                for (int i = lane; i < D; i += 32) part += q[i] * k[i];
-                for (int off = 16; off > 0; off >>= 1)
-                    part += __shfl_down_sync(0xffffffffu, part, off);
-                float score = __shfl_sync(0xffffffffu, part, 0) * scale;
-
-                float new_mx = fmaxf(mx, score);
-                float rescale = __expf(mx - new_mx);
-                float p = __expf(score - new_mx);
-                const float* v = V_cache + base;
-                for (int e = 0; e < elems; e++) {
-                    int i = e * 32 + lane;
-                    if (i < D) acc[e] = acc[e] * rescale + p * v[i];
-                }
-                sum = sum * rescale + p;
-                mx = new_mx;
-            }
+    int idx = blockIdx.x * (blockDim.x >> 5) + warp;
+    if (idx >= batch * heads) return;
+    int b = idx / heads, h = idx % heads;
+    int ctx = context_lens[b];
+    const int* table = block_table + (size_t)b * max_blocks;
+    const float* q = Q + (size_t)idx * D;
+    float mx = -1e30f;
+    for (int n0 = 0; n0 < ctx; n0 += 32) {
+        int n = n0 + lane;
+        float sc = -1e30f;
+        if (n < ctx) {
+            int phys = table[n / block_size];
+            size_t base = ((size_t)phys * block_size + (n % block_size)) * heads * D +
+                          (size_t)h * D;
+            float part = 0.0f;
+            for (int i = 0; i < D; i++) part += q[i] * K_cache[base + i];
+            sc = part * scale;
         }
-        for (int e = 0; e < elems; e++) {
-            int i = e * 32 + lane;
-            if (i < D) output[idx * D + i] = acc[e] / sum;
-        }
+        for (int off = 16; off > 0; off >>= 1)
+            sc = fmaxf(sc, __shfl_xor_sync(0xffffffffu, sc, off));
+        mx = fmaxf(mx, sc);
     }
+    float z = 0.0f;
+    for (int n0 = 0; n0 < ctx; n0 += 32) {
+        int n = n0 + lane;
+        float w = 0.0f;
+        if (n < ctx) {
+            int phys = table[n / block_size];
+            size_t base = ((size_t)phys * block_size + (n % block_size)) * heads * D +
+                          (size_t)h * D;
+            float part = 0.0f;
+            for (int i = 0; i < D; i++) part += q[i] * K_cache[base + i];
+            w = __expf(part * scale - mx);
+        }
+        wbuf[(size_t)idx * wstride + n] = w;
+        z += w;
+    }
+    for (int off = 16; off > 0; off >>= 1)
+        z += __shfl_xor_sync(0xffffffffu, z, off);
+    if (lane == 0) zbuf[idx] = z;
 }
 
-// Q, K_cache, V_cache, block_table, context_lens, output are device pointers
+__global__ void __launch_bounds__(256)
+paged_attn_o_kernel(const float* __restrict__ V_cache, const float* __restrict__ wbuf,
+                    const float* __restrict__ zbuf, const int* __restrict__ context_lens,
+                    float* __restrict__ output, const int* __restrict__ block_table,
+                    int batch, int heads, int D, int block_size, int max_blocks,
+                    int wstride) {
+    int t = blockIdx.x * blockDim.x + threadIdx.x;
+    int total = batch * heads * D;
+    if (t >= total) return;
+    int d = t % D;
+    int h = (t / D) % heads;
+    int b = t / (D * heads);
+    int idx = b * heads + h;
+    int ctx = context_lens[b];
+    const int* table = block_table + (size_t)b * max_blocks;
+    const float* w = wbuf + (size_t)idx * wstride;
+    float acc = 0.0f;
+    for (int n = 0; n < ctx; n++) {
+        int phys = table[n / block_size];
+        size_t base = ((size_t)phys * block_size + (n % block_size)) * heads * D +
+                      (size_t)h * D;
+        acc += w[n] * V_cache[base + d];
+    }
+    output[(size_t)idx * D + d] = acc / zbuf[idx];
+}
+
+// Q, K_cache, V_cache, output are device pointers
 extern "C" void solve(const float* Q, const float* K_cache, const float* V_cache,
                       const int* block_table, const int* context_lens, float* output,
-                      int batch_size, int num_heads, int head_dim, int block_size,
-                      int max_blocks_per_seq) {
-    float scale = 1.0f / sqrtf((float)head_dim);
-    long long total = (long long)batch_size * num_heads;
-    int warps_per_block = 4;
-    long long warps = (total + 31) / 32;
-    long long blocks = (warps + warps_per_block - 1) / warps_per_block;
-    if (blocks > 65535) blocks = 65535;
-    if (blocks < 1) blocks = 1;
-    paged_attn_kernel<<<(int)blocks, warps_per_block * 32>>>(Q, K_cache, V_cache, block_table,
-                                                             context_lens, output, batch_size,
-                                                             num_heads, head_dim, block_size,
-                                                             max_blocks_per_seq, scale);
+                      int batch, int heads, int D, int block_size, int max_blocks) {
+    int nbh = batch * heads;
+    int max_ctx = max_blocks * block_size;
+    int wstride = (max_ctx + 511) / 512 * 512;
+    float scale = 1.0f / sqrtf((float)D);
+    float* scratch;
+    cudaMalloc(&scratch, ((size_t)nbh * wstride + nbh) * sizeof(float));
+    float* wbuf = scratch;
+    float* zbuf = scratch + (size_t)nbh * wstride;
+    paged_attn_w_kernel<<<(nbh * 32 + 127) / 128, 128>>>(
+        Q, K_cache, block_table, context_lens, wbuf, zbuf, batch, heads, D,
+        block_size, max_blocks, wstride, scale);
+    paged_attn_o_kernel<<<(nbh * D + 255) / 256, 256>>>(
+        V_cache, wbuf, zbuf, context_lens, output, block_table, batch, heads, D,
+        block_size, max_blocks, wstride);
     cudaDeviceSynchronize();
+    cudaFree(scratch);
 }

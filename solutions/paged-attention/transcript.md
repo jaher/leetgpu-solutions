@@ -62,3 +62,26 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
 - Same online-softmax skeleton as GQA — third reuse (GQA, this, and the
   softmax-attention family). The per-lane (max,sum,acc) state with
   rescale-on-max is now the standard tool for attention variants.
+
+## Deep optimization round (audit 2026-11-30)
+
+Perf shape batch=8, heads=32, D=128, block_size=16, ctx=2048 (0.5 GFLOP).
+Baseline (warp-per-(b,h), serial per-token online softmax): **48.19 ms** —
+5 shuffles + 2 exps per token serialized.
+
+Shipped replacement: two kernels — (1) warp-per-(b,h) with lane-per-token
+inside 32-token chunks (warp-reduce max per chunk, write weights
+w[n] = exp(s − mx) to a padded global scratch, warp-summed z), (2)
+thread-per-(b,h,d) reading the cached weights and accumulating its V
+feature. **48.2 → 5.60 ms (8.6x)**. Debug notes: the last solve() argument
+is max_blocks_PER_SEQ (blocks, not tokens — the first install computed a
+32x-oversized scratch and still passed, masking the bug until the bench
+used the right value); z must be warp-SUMMED (each lane holds only its own
+tokens' partial).
+
+Measured rejections: thread-per-(b,h,d) full-redundancy single kernel
+34.4 ms (34x score redundancy overflows L2); lane-split-dot 52.5 ms
+(work starvation); block-per-(b,h) score kernel 5.62 ms (extra syncs).
+PyTorch batched-gather einsum 13.5 ms vs shipped per-seq loop 7.34 ms
+(the (B, maxL, H, D) gather materializes 268 MB×2 — rejected); Triton
+stands at 2.28 ms.
