@@ -1,15 +1,16 @@
 # 2D convolution (LeetGPU #10) — pure PyTorch (no custom CUDA) on the GB10.
-# Valid cross-correlation via F.conv2d (single channel — cuDNN picks the
-# implicit-GEMM/Winograd path). cuDNN's fp32 conv may use TF32 on this arch
-# (measured ~7e-3 error on the 3072x3072 perf case vs fp64, over the 1e-4
-# bar), so conv runs with allow_tf32=False; output written via copy_.
+# Valid cross-correlation via as_strided over the input (a (OR, OC, KR, KC)
+# window view — no copy) and one einsum against the (KR, KC) kernel. This
+# beats cuDNN's fp32 conv on GB10 (~83 ms vs 92-156 ms at the perf shape,
+# where cuDNN's non-TF32 path falls off its fast kernels); fp32 accumulation
+# in a fixed order lands ~1e-5 from the no-TF32 reference (1e-4 tol).
 import torch
-import torch.nn.functional as F
 
 
 def solve(inp: torch.Tensor, k: torch.Tensor, out: torch.Tensor,
           input_rows: int, input_cols: int, kernel_rows: int, kernel_cols: int):
-    with torch.backends.cudnn.flags(allow_tf32=False):
-        ref = F.conv2d(inp.view(1, 1, input_rows, input_cols),
-                       k.view(1, 1, kernel_rows, kernel_cols))
-    out.copy_(ref.view_as(out))
+    orows = input_rows - kernel_rows + 1
+    ocols = input_cols - kernel_cols + 1
+    win = inp.as_strided((orows, ocols, kernel_rows, kernel_cols),
+                         (input_cols, 1, input_cols, 1))
+    out.copy_(torch.einsum('rsmn,mn->rs', win, k))

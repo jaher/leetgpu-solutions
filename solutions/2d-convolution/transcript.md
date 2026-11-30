@@ -53,3 +53,35 @@ Output is `(H-KH+1) x (W-KW+1)`, fp32. Perf shapes: 256x256 k=7 and 3072x3072 k=
 - When you must stage smem: the halo patch (32+K-1)^2 costs (K+31)/32 times more loads
   than the outputs it feeds — for K=15 that's a 1.4x load inflation before any reuse win,
   which is exactly what the measurement showed.
+
+## Deep optimization round (audit 2026-11-30)
+
+Perf shape 3072x3072 input, 15x15 kernel (4.2 GFLOP). Baseline (thread per
+output, kernel streamed from gmem): **2.244 ms (1.88 TFLOPS)**.
+
+Variant ladder (GB10, best of 5, all correctness-checked):
+
+| Variant | ms | TFLOPS | note |
+|---|---|---|---|
+| v0 baseline | 2.244 | 1.88 | thread/output, gmem kernel |
+| v1 `__constant__` kernel | 1.293 | 3.26 | weights broadcast, not streamed |
+| v2 2x2 reg tile + const | 0.653 | 6.45 | each load feeds 2x2 outputs |
+| v3 smem tile + const | 1.516 | 2.80 | smem roundtrip loses to reg tiles here |
+| v5 4x4 reg tile + const (sweep (32,4) block) | **0.345** | **12.2** | 6.5x over baseline |
+| v6 6x6 / 8x8 tiles | 0.360 / 0.395 | — | register pressure reverses the trend |
+| runtime-KR generic tile | 1.044 | 4.03 | no unroll without constexpr KR — dispatch table on spec sizes + generic fallback |
+| L2 persistence window (input) | 0.348 | — | no win: the working set exceeds L2; rejected |
+
+Shipped: `__constant__` weights + 4x4 register tile, templated dispatch on
+the kernel sizes the spec uses (1x1..15x15) with a generic runtime-KR
+fallback. **0.352 ms (12.0 TFLOPS), 6.4x over baseline.**
+
+Phase-2 languages (same spec, same perf case):
+- **Triton** — (8, 32) tile, KMAX-wide kernel-row fold: 3.33 → **2.20 ms**
+  (block/grid sweep; an earlier 1.37 ms reading was a grid-formula bug —
+  discarded). The 3-D window tensor caps Triton well short of CUDA.
+- **PyTorch** — cuDNN no-TF32 92 ms, TF32-on 156 ms, benchmark-mode 91.6 ms;
+  **as_strided window + einsum: 83 ms** (shipped). cuDNN's fp32 15x15 path
+  falls off its fast kernels on GB10.
+- **Mojo** — thread-per-output 880 ms → 4x4 reg tile (comptime KR/KC,
+  per-store edge guards) **5.7 ms per launch (154x)**.
