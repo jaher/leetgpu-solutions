@@ -53,7 +53,7 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 143 | Fused Residual Add and LayerNorm with Saved Statistics | H | 2026-11-29 13:21 · P2 30/11 18:52 | done-verified |
 | 145 | Paged Chunked Prefill Attention | H | 2026-11-29 15:36 | done-verified |
 | 146 | Fused Gate-Up Projection with SiLU | H | 2026-11-29 13:11 · P2 30/11 18:07 | done-verified |
-| 147 | Gated Attention | H | 2026-11-29 13:37 | done-verified |
+| 147 | Gated Attention | H | 2026-11-29 13:37 · P2 30/11 18:56 | done-verified |
 | 148 | Differential Attention | H | 2026-11-29 14:43 | done-verified |
 | 149 | Fused RMSNorm and W8A8 Linear | H | 2026-11-29 08:14 | done-verified |
 | 152 | Softcapped Sliding Window Attention | H | 2026-11-29 15:48 | done-verified |

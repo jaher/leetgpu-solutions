@@ -162,7 +162,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 145 | Paged Chunked Prefill Attention | Hard | paged-chunked-prefill-attention | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 146 | Fused Gate-Up Projection with SiLU | Hard | fused-gate-up-silu | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 147 | Gated Attention | Hard | gated-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 148 | Differential Attention | Hard | differential-attention | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 148 | Differential Attention | Hard | differential-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 149 | Fused RMSNorm and W8A8 Linear | Hard | rmsnorm-w8a8-linear | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 150 | Distillation KL Divergence | Medium | distillation-kl-divergence | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 151 | Muon Optimizer | Medium | muon-optimizer | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
