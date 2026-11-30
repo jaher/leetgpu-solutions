@@ -133,7 +133,7 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 109 | GRPO Surrogate Loss | M | 2026-11-29 11:37 · P2 30/11 09:38 | done-verified |
 | 110 | Parallel Reverse Scan (GAE) | M | 2026-11-29 00:19 · P2 30/11 10:12 | done-verified |
 | 111 | Softmax Attention Backward | M | 2026-11-29 00:25 · P2 30/11 10:29 | done-verified |
-| 112 | Attention with Sinks | M | 2026-11-29 00:27 | done-verified |
+| 112 | Attention with Sinks | M | 2026-11-29 00:27 · P2 30/11 17:10 | done-verified |
 | 113 | Layer Normalization | M | 2026-11-29 00:29 · P2 29/11 21:05 | done-verified |
 | 115 | Fused QKV Projection with RoPE and KV Cache Update | M | 2026-11-29 00:32 | done-verified |
 | 118 | Vision Transformer Patch Embedding | M | 2026-11-29 00:35 | done-verified |
