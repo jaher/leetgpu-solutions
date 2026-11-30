@@ -54,3 +54,25 @@ and reproduce the solution from scratch.
   logs, git diff, harness output). They may be reconstructed where the live
   pane no longer holds the output — but never invented: mark a section
   "reconstructed from <source>" when it is.
+
+## Deep optimization pass (audit 2026-11-30, ongoing)
+
+Committed rounds so far (all spec-verified before landing):
+- 2d-convolution 6.4x CUDA; Triton/PyTorch/Mojo re-optimized (403cbca)
+- 2d-max-pooling audited at the L2 floor (df5629c)
+- 3d-convolution 3.5x CUDA, Triton 6.5x, Mojo tiled (1f538c1)
+- 2d-fft CUDA 2.1x (workspace cache), Triton 70x (c3797e5)
+- 2d-subarray-sum 15% (int4 unaligned spans) + PyTorch int32 4x (cbb7489, 1da63b5)
+- attention-with-sinks __ldg + fp32 across languages (b66dcb9)
+- fp32 sweep: 39 problems' Triton/PyTorch converted where spec tolerance
+  admits (a86611d); Mojo device-kernel fp32 sweep (56c6b07)
+- multi-head-attention audited — wide-head two-pass stands (4806d78)
+- gemm verified at 22-28 TFLOPS (pipelined WMMA path already shipped)
+
+Pending per-problem hand-work: 17 Mojo conversions where the auto-converter
+hits typed-param contracts (Float64 kernel params need Float32 at the enqueue
+site) — differential-attention, distillation-kl-divergence, mha-latent,
+split-kv, rms-norm-backward, multi-lora, muon, kimi-delta, segmented-prefix-
+sum, ssm-selective-scan, fused-mamba2-ssd-scan, fused-residual-add-layernorm,
+fused-linear-cross-entropy, adder-transformer, llama-block (done), fp8-gemm,
+fp4-matmul.
