@@ -134,7 +134,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 111 | Softmax Attention Backward | Medium | softmax-attention-backward | done-verified | PASS (9 cases), 9.68 ms | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 112 | Attention with Sinks | Medium | attention-with-sinks | done-verified | PASS (10 cases), 3.40 ms | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 113 | Layer Normalization | Medium | layer-normalization | done-verified | PASS (8 cases), 232 GB/s | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 114 | Multi-Head Latent Attention Decode | Hard | multi-head-latent-attention | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 114 | Multi-Head Latent Attention Decode | Hard | multi-head-latent-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 115 | Fused QKV Projection with RoPE and KV Cache Update | Medium | fused-qkv-rope-kv-cache-update | done-verified | PASS (11 cases), 0.47 ms | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 116 | Diffusion Transformer Block | Hard | dit-block | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 117 | Non-Maximum Suppression | Hard | non-max-suppression | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
