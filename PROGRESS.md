@@ -109,7 +109,7 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 80 | Grouped Query Attention | M | 2026-11-28 21:54 · P2 30/11 03:36 | done-verified |
 | 81 | INT4 Weight-Only Quantized MatMul | M | 2026-11-28 21:54 · P2 30/11 04:10 | done-verified |
 | 82 | Linear Recurrence | M | 2026-11-28 21:54 · P2 30/11 04:24 | done-verified |
-| 83 | Fused Residual Add and RMS Norm | M | 2026-11-28 22:00 | done-verified |
+| 83 | Fused Residual Add and RMS Norm | M | 2026-11-28 22:00 · P2 30/11 04:36 | done-verified |
 | 84 | SwiGLU MLP Block | M | 2026-11-29 11:08 | done-verified |
 | 85 | LoRA Linear | M | 2026-11-28 22:00 | done-verified |
 | 86 | Paged KV-Cache Attention | M | 2026-11-28 22:00 | done-verified |
