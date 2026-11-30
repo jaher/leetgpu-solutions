@@ -137,7 +137,7 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 113 | Layer Normalization | M | 2026-11-29 00:29 · P2 29/11 21:05 | done-verified |
 | 115 | Fused QKV Projection with RoPE and KV Cache Update | M | 2026-11-29 00:32 · P2 30/11 17:18 | done-verified |
 | 118 | Vision Transformer Patch Embedding | M | 2026-11-29 00:35 · P2 30/11 17:25 | done-verified |
-| 120 | Kimi Delta Attention | M | 2026-11-29 00:38 | done-verified |
+| 120 | Kimi Delta Attention | M | 2026-11-29 00:38 · P2 30/11 17:52 | done-verified |
 | 121 | Fused Logit Penalties | M | 2026-11-29 04:05 · P2 30/11 11:13 | done-verified |
 | 122 | Hamming Top-K Search | M | 2026-11-29 04:01 | done-verified |
 | 125 | Scatter Add | M | 2026-11-29 02:56 · P2 29/11 18:44 | done-verified |
