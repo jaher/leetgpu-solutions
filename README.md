@@ -154,7 +154,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 131 | Fused LayerNorm Linear GELU | Medium | fused-layernorm-linear-gelu | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 132 | Speculative Tree Attention | Hard | speculative-tree-attention | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 133 | Multi-LoRA Batched Linear | Medium | multi-lora-batched-linear | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 140 | FP8 Block-Scaled GEMM | Hard | fp8-block-scaled-gemm | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 140 | FP8 Block-Scaled GEMM | Hard | fp8-block-scaled-gemm | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 141 | Flash Decoding Attention | Hard | flash-decoding-attention | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 142 | RMS Norm Backward | Medium | rms-norm-backward | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 143 | Fused Residual Add and LayerNorm with Saved Statistics | Hard | fused-residual-add-layernorm | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
