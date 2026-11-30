@@ -69,10 +69,8 @@ Committed rounds so far (all spec-verified before landing):
 - multi-head-attention audited — wide-head two-pass stands (4806d78)
 - gemm verified at 22-28 TFLOPS (pipelined WMMA path already shipped)
 
-Pending per-problem hand-work: 17 Mojo conversions where the auto-converter
-hits typed-param contracts (Float64 kernel params need Float32 at the enqueue
-site) — differential-attention, distillation-kl-divergence, mha-latent,
-split-kv, rms-norm-backward, multi-lora, muon, kimi-delta, segmented-prefix-
-sum, ssm-selective-scan, fused-mamba2-ssd-scan, fused-residual-add-layernorm,
-fused-linear-cross-entropy, adder-transformer, llama-block (done), fp8-gemm,
-fp4-matmul.
+Mojo fp32 ledger COMPLETE (e5d7d4e): all 17 files converted and spec-verified —
+4 surgical (b1e3112), 12 via the copy-graph converter (device fp64 intermediates
+and their host staging partners swap together; decode helpers convert with the
+kernels since their values are exact in fp32; host references stay fp64), plus
+llama-block. Next: CUDA per-problem deep rounds continue.
