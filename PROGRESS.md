@@ -147,7 +147,7 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 131 | Fused LayerNorm Linear GELU | M | 2026-11-29 04:44 | done-verified |
 | 133 | Multi-LoRA Batched Linear | M | 2026-11-29 05:52 | done-verified |
 | 142 | RMS Norm Backward | M | 2026-11-29 05:17 · P2 30/11 18:02 | done-verified |
-| 144 | Layer Norm Backward | M | 2026-11-29 05:25 | done-verified |
+| 144 | Layer Norm Backward | M | 2026-11-29 05:25 · P2 30/11 18:05 | done-verified |
 | 150 | Distillation KL Divergence | M | 2026-11-29 05:28 · P2 30/11 18:00 | done-verified |
 | 151 | Muon Optimizer | M | 2026-11-29 05:33 | done-verified |
 | 155 | MoE Expert Weight Gradient | M | 2026-11-29 05:36 | done-verified |
