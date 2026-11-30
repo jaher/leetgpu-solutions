@@ -55,7 +55,7 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 146 | Fused Gate-Up Projection with SiLU | H | 2026-11-29 13:11 · P2 30/11 18:07 | done-verified |
 | 147 | Gated Attention | H | 2026-11-29 13:37 · P2 30/11 18:56 | done-verified |
 | 148 | Differential Attention | H | 2026-11-29 14:43 · P2 30/11 18:59 | done-verified |
-| 149 | Fused RMSNorm and W8A8 Linear | H | 2026-11-29 08:14 | done-verified |
+| 149 | Fused RMSNorm and W8A8 Linear | H | 2026-11-29 08:14 · P2 30/11 19:06 | done-verified |
 | 152 | Softcapped Sliding Window Attention | H | 2026-11-29 15:48 | done-verified |
 | 153 | Fused RoPE Causal Attention | H | 2026-11-29 16:27 | done-verified |
 | 154 | Fused Mamba-2 SSD Scan | H | 2026-11-29 08:08 | done-verified |
