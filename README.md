@@ -98,7 +98,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 74 | GPT-2 Transformer Block | Hard | gpt2-block | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 75 | Sparse Matrix-Dense Matrix Multiplication | Medium | sparse-matrix-dense-matmul | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 76 | Adder Transformer Inference | Medium | adder-transformer | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
-| 77 | Integral Image | Medium | integral-image | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 77 | Integral Image | Medium | integral-image | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 78 | 2D FFT | Medium | 2d-fft | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 79 | Connected Components | Medium | connected-components | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 80 | Grouped Query Attention | Medium | grouped-query-attention | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
