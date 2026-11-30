@@ -35,7 +35,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 11 | 3D Convolution | Medium | 3d-convolution | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 12 | Multi-Head Attention | Hard | multi-head-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 13 | Histogramming | Medium | histogramming | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 14 | Multi-Agent Simulation | Hard | multi-agent-sim | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 14 | Multi-Agent Simulation | Hard | multi-agent-sim | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 15 | Sorting | Hard | sorting | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 16 | Prefix Sum | Medium | prefix-sum | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 17 | Dot Product | Medium | dot-product | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
