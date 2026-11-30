@@ -100,7 +100,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 76 | Adder Transformer Inference | Medium | adder-transformer | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 77 | Integral Image | Medium | integral-image | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 78 | 2D FFT | Medium | 2d-fft | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 79 | Connected Components | Medium | connected-components | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 79 | Connected Components | Medium | connected-components | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 80 | Grouped Query Attention | Medium | grouped-query-attention | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 81 | INT4 Weight-Only Quantized MatMul | Medium | int4-matmul | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
 | 82 | Linear Recurrence | Medium | linear-recurrence | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
