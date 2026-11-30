@@ -60,3 +60,24 @@ sm_90 / sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
   coalesced; get it wrong and the kernel is store-bound for no reason.
 - Window walks generalize to conv/avg-pool/pooling family — this kernel is
   the template for #28 gaussian-blur and #10/#11 convolutions already done.
+
+## Deep optimization round (audit 2026-11-30)
+
+Perf shape N=4 C=64 256x256, k=3 s=2 p=1 (4.2M outputs, 9-max each).
+Baseline (thread/output, grid-stride): **0.3514 ms** (21 MB DRAM traffic →
+60 GB/s; the read amplification is served by L2, so the kernel sits on the
+L2-to-SM bandwidth wall, not DRAM).
+
+Variants (GB10, best of 5):
+- 2x2-output tile per thread: 0.3514 ms — no change (same L2 traffic).
+- specialized k=3/s=2/p=1 unrolled 3x3 (no continue-guards): 0.354 ms — no change.
+- smem (34x34) input tile, block-wide load + 2x2 outputs/thread: 0.446 ms —
+  sync + occupancy cost exceeds the L2 saving; rejected.
+- paired outputs/thread with a 6-wide row read: 0.334 ms but WRONG (the
+  second window is [2wo+1, 2wo+3], not the [2wo+2, 2wo+4] the 6-wide read
+  implies); the corrected form is 0.350 ms — no win, rejected.
+- block sweep 128/256/512: all within 0.351–0.356 ms.
+
+Verdict: the shipped kernel is already at the L2-bandwidth floor for this
+family (0.351 ms); every restructure that reduces L2 reads adds enough
+overhead to cancel the saving at this shape. Recorded as measured OPTs.
