@@ -42,7 +42,7 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 95 | TurboQuant KV Cache Attention | H | 2026-11-29 14:11 · P2 30/11 17:00 | done-verified |
 | 114 | Multi-Head Latent Attention Decode | H | 2026-11-29 15:08 · P2 30/11 17:40 | done-verified |
 | 116 | Diffusion Transformer Block | H | 2026-11-29 13:01 | done-verified |
-| 117 | Non-Maximum Suppression | H | 2026-11-29 07:16 | done-verified |
+| 117 | Non-Maximum Suppression | H | 2026-11-29 07:16 · P2 30/11 17:46 | done-verified |
 | 119 | Block-Sparse KV Selection Attention | H | 2026-11-29 14:56 | done-verified |
 | 123 | Multi-Scale Deformable Attention | H | 2026-11-29 15:59 | done-verified |
 | 129 | Fused Linear Cross Entropy | H | 2026-11-29 07:03 | done-verified |
