@@ -163,7 +163,7 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 146 | Fused Gate-Up Projection with SiLU | Hard | fused-gate-up-silu | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 147 | Gated Attention | Hard | gated-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 148 | Differential Attention | Hard | differential-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 149 | Fused RMSNorm and W8A8 Linear | Hard | rmsnorm-w8a8-linear | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |
+| 149 | Fused RMSNorm and W8A8 Linear | Hard | rmsnorm-w8a8-linear | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 150 | Distillation KL Divergence | Medium | distillation-kl-divergence | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 151 | Muon Optimizer | Medium | muon-optimizer | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 152 | Softcapped Sliding Window Attention | Hard | softcapped-sliding-window-attention | done-verified | yes | sm_90 ok | sm_100 ok | — | — | — |

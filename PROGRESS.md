@@ -48,7 +48,7 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 129 | Fused Linear Cross Entropy | H | 2026-11-29 07:03 | done-verified |
 | 130 | Fused MoE SwiGLU Layer | H | 2026-11-29 07:11 | done-verified |
 | 132 | Speculative Tree Attention | H | 2026-11-29 16:15 | done-verified |
-| 140 | FP8 Block-Scaled GEMM | H | 2026-11-29 06:17 | done-verified |
+| 140 | FP8 Block-Scaled GEMM | H | 2026-11-29 06:17 · P2 30/11 19:03 | done-verified |
 | 141 | Flash Decoding Attention | H | 2026-11-29 15:19 | done-verified |
 | 143 | Fused Residual Add and LayerNorm with Saved Statistics | H | 2026-11-29 13:21 · P2 30/11 18:52 | done-verified |
 | 145 | Paged Chunked Prefill Attention | H | 2026-11-29 15:36 | done-verified |
