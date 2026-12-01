@@ -7,8 +7,11 @@
 //   m     = b1*m + (1-b1)*g
 //   v     = b2*v + (1-b2)*g*g
 //   theta = theta - lr * (m/bc1) / (sqrtf(v/bc2) + eps)
-// N % 4 == 0 takes the float4 path (2 floats/thread padding-free); the scalar twin
-// handles any N. Every element: 3 loads + 3 stores, zero reuse — DRAM-bound.
+// Bulk + tail (T59): the float4 path ALWAYS runs over the first N/4*4
+// elements; when N % 4 != 0 a tiny tail kernel updates the remaining <4
+// elements (3 loads + 3 stores each) — the all-or-nothing `if (N % 4 == 0)`
+// gate is gone (a few leftover elements never downgrade the whole array to
+// scalar).
 #include <cuda_runtime.h>
 
 __global__ void __launch_bounds__(256)
@@ -57,20 +60,37 @@ adamw_kernel(float* __restrict__ params, const float* __restrict__ grad,
     }
 }
 
+// scalar tail: at most 3 elements
+__global__ void __launch_bounds__(4)
+adamw_tail_kernel(float* __restrict__ params, const float* __restrict__ grad,
+                  float* __restrict__ m, float* __restrict__ v, int n4, int N,
+                  float lr, float b1, float b2, float eps, float wd,
+                  float bc1, float bc2) {
+    int i = n4 * 4 + threadIdx.x;
+    if (i < N) {
+        float p = params[i] * (1.0f - lr * wd);
+        float g = grad[i];
+        float mn = b1 * m[i] + (1.0f - b1) * g;
+        float vn = b2 * v[i] + (1.0f - b2) * g * g;
+        params[i] = p - lr * (mn / bc1) / (sqrtf(vn / bc2) + eps);
+        m[i] = mn;
+        v[i] = vn;
+    }
+}
+
 // params, grad, m, v are device pointers
 extern "C" void solve(float* params, const float* grad, float* m, float* v, int N, float lr,
                       float beta1, float beta2, float eps, float weight_decay, int t) {
     float bc1 = 1.0f - powf(beta1, (float)t);
     float bc2 = 1.0f - powf(beta2, (float)t);
     int threads = 256;
-    if (N % 4 == 0) {
-        int n4 = N / 4;
-        adamw_f4_kernel<<<(n4 + threads - 1) / threads, threads>>>(
-            (float4*)params, (const float4*)grad, (float4*)m, (float4*)v, n4,
-            lr, beta1, beta2, eps, weight_decay, bc1, bc2);
-    } else {
-        adamw_kernel<<<(N + threads - 1) / threads, threads>>>(
-            params, grad, m, v, N, lr, beta1, beta2, eps, weight_decay, bc1, bc2);
-    }
+    int n4 = N / 4;
+    adamw_f4_kernel<<<(n4 + threads - 1) / threads, threads>>>(
+        (float4*)params, (const float4*)grad, (float4*)m, (float4*)v, n4,
+        lr, beta1, beta2, eps, weight_decay, bc1, bc2);
+    int rem = N - n4 * 4;
+    if (rem > 0)
+        adamw_tail_kernel<<<1, 4>>>(params, grad, m, v, n4, N, lr, beta1, beta2, eps,
+                                    weight_decay, bc1, bc2);
     cudaDeviceSynchronize();
 }
