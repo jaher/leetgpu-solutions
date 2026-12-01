@@ -160,3 +160,18 @@ larger tiles (256x128/128x256), swizzled smem to kill bank conflicts,
 split-K for the 48-SM fill at mid sizes, warp specialization, register
 blocking. Constraint: the 1e-4 tolerance rules out plain TF32 — the gap
 must be closed on the 3xTF32 schedule or a better fp32 path.
+
+## Gap-closing round 1: cp.async 3-stage pipeline (2026-12-01)
+
+Main session took over after the subagent died on an API outage. Two bugs in
+the handoff kernel, both fixed and verified:
+1. The odd-K scalar epilogue lost the gn+1 stores (the second element of
+   each lane's column pair) — column 1 of the 3x3 debug case was never
+   written (the zero column). Restored in both scalar branches.
+2. The 3xTF32 correction accumulators (Ah·Bl + Al·Bh) were merged into the
+   main accumulator PER k8-CHUNK instead of once per BK=32 block — the T52
+   double-count trap (measured as a 1.039x-of-tolerance failure at
+   128x64x96). Hoisted the merge out of the ks loop.
+
+**44.2 -> 39.51 ms / 10.44 TFLOPS** (perf shape), harness PASS, corner
+2.9e-5 vs the 1e-4 bar. vs cuBLAS 24.28 ms: ratio 0.61x (was 0.56x).
