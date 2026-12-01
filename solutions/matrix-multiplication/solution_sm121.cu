@@ -1,17 +1,58 @@
-// 3xTF32 GEMM via mma.sync.aligned.m16n8k8.row.col.f32.tf32.tf32.f32
-// 128x128 tile, 8 warps, BK=32 k-block, cp.async 3-stage pipeline.
-// Shared layout: A tile [m][k] row-major stride 32; B tile [k][n] row-major
-// stride 136 (padded +8 to kill the 4-way fragment-load bank conflict).
-// Both tiles staged with cp.async.ca 4B (16 elements/thread/tile) so arbitrary
-// M/N/K alignments work; tf32 hi/lo split in registers at consume time.
+// =====================================================================================
+// matrix-multiplication (LeetGPU #2) — GB10 (sm_121) variant.
+// C(M,K) = A(M,N) * B(N,K), fp32 row-major. NOTE THE PROBLEM'S NAMING:
+// N is the INNER (contraction) dimension, K the output width — opposite of
+// BLAS convention. Perf shape 8192 x 6144 x 4096.
+//
+// ACCURACY CONTRACT: atol=rtol=1e-4 against an fp32-accumulated reference.
+// Plain TF32 tensor cores lose ~1e-3 (10-bit mantissa on the inputs) and
+// FAIL. The winning scheme is 3xTF32 split-precision (T52): split every
+// input x into hi = tf32(x) and lo = x - hi (both tf32-exact), then
+//
+//     C = Ah*Bh + Ah*Bl + Al*Bh
+//
+// — three tensor-core passes whose total per-product error is ~2^-21
+// relative instead of tf32's 2^-11. Measured: corner err 2.9e-5 (fp64
+// reference) vs the 1e-4 bar; plain-tf32 measured 1e-3-class on the same
+// data. WGMMA/tcgen05 are not compilable on this toolchain (ptxas rejects
+// them for sm_90/sm_100 — verified 2026-11-29/12-01); mma.sync m16n8k8
+// tf32 is the densest tensor instruction available here.
+//
+// STRUCTURE: 128x128 output tile per block, 8 warps (one 16-row band each,
+// 16 m16n8 column fragments per warp), BK=32 k-block, cp.async 3-stage
+// software pipeline. Current standing: 30.9-31.6 ms / 13.0-13.4 TFLOPS at
+// the perf shape vs cuBLAS SGEMM 24.28 ms / 16.98 (ratio 0.78x; was 0.56x
+// when this round started). See transcript.md for every variant tried.
+// =====================================================================================
 #include <cuda_runtime.h>
 
+// ---- tiling constants ---------------------------------------------------------------
+// 128x128 tile: largest square tile whose 3-stage pipeline fits the GB10's
+// 99 KB dynamic-smem optin cap (3 * (128*32 + 32*136) * 4B = exactly 99.0 KB).
+// 256-wide tiles need > 99 KB at BK=32 x 3 stages — measured as a dead end
+// (the launch silently fails past the cap).
+// BK=32: 4 k8 mma-chunks per stage; deeper stages measured worse (4-stage
+// BK=16 = 37.1 ms — less k-depth per pipeline slot), shallower wastes
+// the pipeline.
 #define MM_BM 128
 #define MM_BN 128
 #define MM_BK 32
 #define MM_STAGES 3
-#define MM_B_STRIDE (MM_BN + 8)     // 136: pad kills bank conflicts on B frags
+// B tile is [k][n] with n fastest; the +8 pad spreads the fragment-load bank
+// pattern. Fragment loads read B[(ks+t)][f*8+g] for lanes (t,g): with stride
+// 128 the bank index would be (8f+g)%32 for ALL t — a 4-way conflict across
+// the four t-lanes; with 136 the row stride contributes 8 per t, giving
+// banks 8t+8f+g — all 32 distinct. (The pad also keeps every 16B vector
+// aligned: 136*4 = 544 = 34*16.)
+// A tile padding does NOT work the same way: stride 33/36 breaks the 16B
+// alignment of the vector cp.async writes (m*33*4 is not a multiple of 16B
+// — measured as an illegal-instruction crash). A uses an in-row XOR swizzle
+// instead (see the consume loop).
+#define MM_B_STRIDE (MM_BN + 8)     // 136
 
+// tf32 conversion: cvt.rna.tf32.f32 with round-to-nearest. The .b32-register
+// form is REQUIRED on sm_90/sm_100 (a bare float-register cvt fails ptxas
+// with "arguments mismatch" there); sm_121 accepts both, this form everywhere.
 __device__ __forceinline__ float to_tf32(float x) {
     float r;
     asm("{\n  .reg .b32 t;\n   cvt.rna.tf32.f32 t, %1;\n   mov.b32 %0, t;\n}"
@@ -19,6 +60,13 @@ __device__ __forceinline__ float to_tf32(float x) {
     return r;
 }
 
+// mma.sync m16n8k8 tf32: D = A(16x8) * B(8x8) + C, fp32 accumulate.
+// Fragment layouts (verified with single-1 delta probes — uniform data HIDES
+// row/col swaps, so probe with deltas):
+//   A: lane l holds a[0..3]: a0=(g,t) a1=(g+8,t) a2=(g,t+4) a3=(g+8,t+4)
+//      with g = l>>2, t = l&3
+//   B: lane l holds b[0..1]: b0=(t,g) b1=(t+4,g)   [k-major rows, n = g]
+//   D: lane l holds d[0..3]: d0=(g, 2t) d1=(g, 2t+1) d2=(g+8, 2t) d3=(g+8, 2t+1)
 __device__ __forceinline__ void mma_tf32(float* d, const float* a, const float* b, const float* c) {
     asm volatile(
         "mma.sync.aligned.m16n8k8.row.col.f32.tf32.tf32.f32 "
@@ -29,12 +77,17 @@ __device__ __forceinline__ void mma_tf32(float* d, const float* a, const float* 
           "f"(c[0]), "f"(c[1]), "f"(c[2]), "f"(c[3]));
 }
 
+// =====================================================================================
+// split-K kernel: computes the partial product over [k_begin, k_end) and
+// atomicAdds it into C (the caller pre-zeroes C once per solve()).
+// Only used when the tile grid underfills the GPU (see the picker in solve()).
+// =====================================================================================
 __global__ void __launch_bounds__(256)
 mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
           float* __restrict__ C, int M, int N, int K,
           int k_begin, int k_end, float* /*unused*/, int) {
     extern __shared__ float smem[];
-    float* A_s = smem;                                   // [MM_STAGES][128][32]
+    float* A_s = smem;                                   // [MM_STAGES][128][32] (XOR-swizzled cols)
     float* B_s = smem + MM_STAGES * MM_BM * MM_BK;       // [MM_STAGES][32][136]
 
     const int tid = threadIdx.x;
@@ -43,6 +96,9 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
     const int col0 = blockIdx.x * MM_BN;
     const int g = lane >> 2, t = lane & 3;
 
+    // 16 accumulator fragments per warp = 16 columns x 16 rows = the warp's
+    // 16x128 output band. 64 registers of accumulator state — the reason
+    // 256 threads/block is the right occupancy point.
     float c[16][4];
     #pragma unroll
     for (int f = 0; f < 16; f++)
@@ -51,20 +107,21 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
 
     const int nkblk = (k_end - k_begin + MM_BK - 1) / MM_BK;
 
-    // --- staging ---------------------------------------------------------------
-    // 4096 elements per tile, 256 threads x 16 elements.
-    // A: element idx -> m = idx>>5, k = idx&31 (row-major, stride 32).
-    // B: element idx -> k = idx>>7, n = idx&127 (row-major, stride 136).
-    // Lanes within a warp write 32 consecutive elements of one row -> 32 banks,
-    // conflict-free for both layouts.
+    // --- staging: global -> shared via cp.async, 3-stage software pipeline ---
+    // Each thread moves 4 vec4s per tile (16 elements): A rows copy 4
+    // consecutive k (k-fast), B rows 4 consecutive n (n-fast) — 4x fewer copy
+    // instructions than the per-element 4B form (measured 39.5 -> 33.6 ms).
+    // 16B cp.async requires BOTH addresses 16B-aligned: k offsets must be
+    // multiples of 4 floats (why split-K ranges are BK-granular) and the smem
+    // row strides too (why A cannot be padded — see MM_B_STRIDE note above).
+    // Boundary tiles take a scalar per-element edge path INSIDE THE SAME
+    // LAUNCH (T59: the remainder is handled by the threads that own it — no
+    // second kernel, no whole-tile fallback).
     auto stage_ab = [&](int stage, int k0) {
-        // 16B cp.async vectors: A[m][k0+4j..+3] (k-fast rows), B[k0+k][n0+4j..+3]
-        // (n-fast) — 4x fewer copy instructions than the 4B form. Guards:
-        // full-16B tiles take the vector path; boundary tiles take a scalar
-        // edge path inside the same launch (T59 edge-strip principle).
         float* dstA = A_s + stage * MM_BM * MM_BK;
         float* dstB = B_s + stage * MM_BK * MM_B_STRIDE;
         const int vecs = 4;   // 16 elements per thread per tile (4096/256)
+        // Fast path when this thread's whole 16B row-span is in-bounds.
         bool a_full = (row0 + MM_BM <= M) && ((k0 + MM_BK) <= k_end);
         bool b_full = (col0 + MM_BN <= K) && ((k0 + MM_BK) <= k_end);
         #pragma unroll
@@ -73,6 +130,8 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
             {   // A[m][k] vector of 4 consecutive k
                 int m = idx >> 3, k4 = (idx & 7) * 4;   // 8 vec4 per 32-wide row
                 int gm = row0 + m, gk = k0 + k4;
+                // XOR swizzle: store column k4 ^ ((m&3)<<3). Spreads the
+                // fragment-load banks (below) without padding the stride.
                 unsigned daddr = (unsigned)__cvta_generic_to_shared(dstA + m * MM_BK + (k4 ^ ((m & 3) << 3)));
                 if (a_full) {
                     asm volatile("cp.async.ca.shared.global [%0], [%1], 16;\n"
@@ -106,9 +165,15 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
                 }
             }
         }
+        // One commit_group per stage: the wait below counts groups, so every
+        // path here (including the empty fallbacks) must commit exactly once.
         asm volatile("cp.async.commit_group;\n");
     };
 
+    // Prologue: fill stages 0..1 so the main loop can consume stage 0 while
+    // stage 1 is in flight and stage 2 is being filled. When the k-range is
+    // shorter than the prologue, commit EMPTY groups to keep the group count
+    // (and therefore wait_group's arithmetic) consistent.
     #pragma unroll
     for (int s = 0; s < MM_STAGES - 1; s++) {
         if (s < nkblk) stage_ab(s, k_begin + s * MM_BK);
@@ -119,21 +184,33 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
         int stage = kb % MM_STAGES;
         const float* sA = A_s + stage * MM_BM * MM_BK;
         const float* sB = B_s + stage * MM_BK * MM_B_STRIDE;
+        // wait until at most MM_STAGES-2 groups are outstanding = the stage
+        // we are about to consume is complete (the one being filled may stay
+        // in flight)
         asm volatile("cp.async.wait_group %0;\n" :: "n"(MM_STAGES - 2));
         __syncthreads();
 
+        // refill the stage that is now MM_STAGES-1 behind the consumer —
+        // issued BEFORE the mma work so the copy engine overlaps compute
         int next_kb = kb + MM_STAGES - 1;
         if (next_kb < nkblk) stage_ab(next_kb % MM_STAGES, k_begin + next_kb * MM_BK);
 
-        // --- consume: 4 k8-chunks; fragments from smem --------------------------
+        // --- consume: 4 k8-chunks per stage; fragments from smem ------------
         const int m0 = warp * 16 + g;
-        // A fragments are f-INDEPENDENT: load all 4 ks-chunks once per
-        // k-block and reuse across the 16 column fragments (4x fewer A
-        // loads per k-block)
+        // A fragments are f-INDEPENDENT: their values depend on (warp row,
+        // k-chunk, lane) but NOT on the column fragment f — load all 4
+        // ks-chunks once per k-block and reuse across the 16 column
+        // fragments (4x fewer A smem loads per k-block; measured 31.6 ->
+        // 30.8 ms).
         float A_all[4][4];
         {
             #pragma unroll
             for (int ks = 0; ks < MM_BK; ks += 8) {
+                // un-swizzle: physical column = logical k ^ ((row&3)<<3).
+                // Lane (g,t) reads bank (m*32 + swizzled k) % 32 — the XOR
+                // makes rows m and m+4 land in different bank phases, which
+                // is what kills the 4-way conflict (measured 33.6 -> 31.6 ms;
+                // padding the stride instead breaks cp.async 16B alignment).
                 int sw0 = (m0 & 3) << 3, sw8 = ((m0 + 8) & 3) << 3;
                 A_all[ks >> 3][0] = sA[m0 * MM_BK + (ks + t) ^ sw0];
                 A_all[ks >> 3][1] = sA[(m0 + 8) * MM_BK + (ks + t) ^ sw8];
@@ -154,15 +231,18 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
                 const float* araw = A_all[ks >> 3];
                 braw[0] = sB[(ks + t) * MM_B_STRIDE + n0];
                 braw[1] = sB[(ks + t + 4) * MM_B_STRIDE + n0];
-                // tf32 split in registers
+                // tf32 hi/lo split in registers: hi = tf32(x) (11-bit
+                // mantissa), lo = x - hi captures the next ~13 bits. The
+                // hi pass runs in the main accumulator; the two correction
+                // passes accumulate separately and merge ONCE per k-block.
                 float ah[4], al[4], bh[2], bl[2];
                 #pragma unroll
                 for (int e = 0; e < 4; e++) { ah[e] = to_tf32(araw[e]); al[e] = araw[e] - ah[e]; }
                 #pragma unroll
                 for (int e = 0; e < 2; e++) { bh[e] = to_tf32(braw[e]); bl[e] = braw[e] - bh[e]; }
-                mma_tf32(c[f], ah, bh, c[f]);       // Ah*Bh
-                mma_tf32(t1, ah, bl, t1);           // Ah*Bl
-                mma_tf32(t2, al, bh, t2);           // Al*Bh
+                mma_tf32(c[f], ah, bh, c[f]);       // Ah*Bh  (main product)
+                mma_tf32(t1, ah, bl, t1);           // Ah*Bl  (correction 1)
+                mma_tf32(t2, al, bh, t2);           // Al*Bh  (correction 2)
             }
             #pragma unroll
             for (int e = 0; e < 4; e++) c[f][e] += t1[e] + t2[e];
@@ -171,6 +251,12 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
     }
 
     // --- epilogue: atomicAdd partials (split-K safe; C pre-zeroed by caller)
+    // Each lane owns output columns gn = col0 + f*8 + t*2 AND gn+1 (the d0/d1
+    // fragment pair) for rows g and g+8. BOTH columns must be written in
+    // every branch — the original version stored only c[f][0]/c[f][2] in the
+    // scalar fallback, silently dropping every odd column (the zero-column
+    // bug in the 3x3 debug case: column 1 never written). When adding a
+    // fast path, keep the pairing: d0/d1 and d2/d3 are adjacent-column pairs.
     #pragma unroll
     for (int f = 0; f < 16; f++) {
         int gm = row0 + warp * 16 + g;
@@ -191,8 +277,12 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
     }
 }
 
-// single-K variant with direct vectorized stores (no atomics): the
-// whole-K-per-block path keeps its fast epilogue
+// =====================================================================================
+// whole-K kernel: the fast path when the tile grid fills the GPU. Identical
+// pipeline to mm_kernel; differs only in the k-range (always [0, N)) and the
+// epilogue — direct vectorized stores instead of atomicAdd (each output
+// element has exactly one writer, so the atomics would be pure overhead).
+// =====================================================================================
 __global__ void __launch_bounds__(256)
 mm_kernel_sk1(const float* __restrict__ A, const float* __restrict__ B,
               float* __restrict__ C, int M, int N, int K) {
@@ -214,6 +304,8 @@ mm_kernel_sk1(const float* __restrict__ A, const float* __restrict__ B,
 
     const int nkblk = (N + MM_BK - 1) / MM_BK;
 
+    // staging: same 16B-vector pipeline as mm_kernel (see that comment block
+    // for the alignment/edge-strip details)
     auto stage_ab = [&](int stage, int k0) {
         float* dstA = A_s + stage * MM_BM * MM_BK;
         float* dstB = B_s + stage * MM_BK * MM_B_STRIDE;
@@ -313,7 +405,16 @@ mm_kernel_sk1(const float* __restrict__ A, const float* __restrict__ B,
         __syncthreads();
     }
 
-    // direct vectorized epilogue (whole-K path, no atomics)
+    // epilogue: direct stores, vectorized when K is even.
+    // st.global.v2.f32 needs 8B alignment: (gm*K + gn) is even iff K is even
+    // (gn is always even). Odd-K shapes take the scalar path.
+    // THE ZERO-COLUMN RULE (bug fixed 2026-12-01): each lane owns the
+    // ADJACENT-PAIR (gn, gn+1) — c[f][0] and c[f][1] are a pair, c[f][2] and
+    // c[f][3] are a pair. The scalar fallback must store BOTH elements of
+    // each pair under its `gn + 1 < K` guard; storing only the even column
+    // silently zeroes every odd column on odd-K shapes (the 3x3 case wrote
+    // columns 0 and 2 and never 1). Any fast-path epilogue must keep the
+    // pairing in ALL branches.
     const bool v2_ok = ((K & 1) == 0);
     #pragma unroll
     for (int f = 0; f < 16; f++) {
@@ -339,9 +440,24 @@ mm_kernel_sk1(const float* __restrict__ A, const float* __restrict__ B,
 
 static bool smem_configured = false;
 
+// =====================================================================================
+// T55 per-shape picker: cuBLAS keeps an ensemble of kernels and picks per
+// shape; so do we. Two paths:
+//   - tiles < 96 AND enough inner work: SPLIT-K (T53) — the tile grid
+//     underfills 48 SMs, so partition the inner dim into sk BK-granular
+//     ranges, one atomicAdd-partial kernel per range, C pre-zeroed per call.
+//     sk is chosen to reach ~4 waves of 48 SMs.
+//   - otherwise: whole-K kernel (the perf shape lands here: 2048 tiles =
+//     42 waves — no quantization to fix).
+// Picker thresholds are compile-time constants tuned on the GB10; runtime
+// branching on shape only (never __CUDA_ARCH__).
+// =====================================================================================
 extern "C" void solve(const float* A, const float* B, float* C, int M, int N, int K) {
     size_t smem_bytes = (size_t)MM_STAGES * (MM_BM * MM_BK + MM_BK * MM_B_STRIDE) * sizeof(float);
     if (!smem_configured) {
+        // 99 KB exceeds the 48 KB default — opt in once per process.
+        // (GB10's sharedMemPerBlockOptin is 99.0 KB; the pipeline is sized
+        // to land exactly on it.)
         cudaFuncSetAttribute(mm_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)smem_bytes);
         cudaFuncSetAttribute(mm_kernel_sk1, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)smem_bytes);
         smem_configured = true;
@@ -349,7 +465,7 @@ extern "C" void solve(const float* A, const float* B, float* C, int M, int N, in
     int tiles = ((K + MM_BN - 1) / MM_BN) * ((M + MM_BM - 1) / MM_BM);
     long long inner_iters = (long long)M * K * N;   // rough work scale
     // split-K when the tile grid underfills (few waves) and there is work
-    // to spread: tiles < 2*SMs and inner iters large enough to matter
+    // spread worth the atomic+zeroing overhead
     if (tiles < 96 && inner_iters >= (1LL << 28)) {
         // choose SK to reach ~4+ waves of 48 SMs
         int sk = 1;
@@ -357,10 +473,15 @@ extern "C" void solve(const float* A, const float* B, float* C, int M, int N, in
         if (sk > 1) {
             // k boundaries at BK granularity: 16B cp.async needs 16B-aligned
             // global addresses (k offset multiple of 4 floats — BK granularity
-            // guarantees it)
+            // guarantees it; measured: a non-BK-aligned boundary crashed with
+            // a misaligned-address fault)
             int kper = ((N + sk - 1) / sk + MM_BK - 1) / MM_BK * MM_BK;
             cudaMemsetAsync(C, 0, (size_t)M * K * sizeof(float), 0);
-            dim3 grid((K + MM_BN - 1) / MM_BN, (M + MM_BM - 1) / MM_BM);  // grid.z must stay 1: each range launch covers all tiles
+            // grid.z MUST stay 1: each range launch already covers every
+            // output tile; z-multiplying the grid makes sk copies of each
+            // range atomicAdd (measured: error scaled linearly with sk —
+            // the per-range error map caught it)
+            dim3 grid((K + MM_BN - 1) / MM_BN, (M + MM_BM - 1) / MM_BM);
             for (int s = 0; s < sk; s++) {
                 int kb = s * kper, ke = (s + 1) * kper;
                 if (kb >= N) break;

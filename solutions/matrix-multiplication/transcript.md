@@ -3,6 +3,171 @@
 *Reconstructed from the session's harness output and git history (commit
 70e325b).*
 
+---
+
+## The kernel as it stands (deep-opt pass, updated as techniques land)
+
+**Read this section first** — it explains the CURRENT solution_sm121.cu top
+to bottom; the sections below are the chronological history of how it got
+here.
+
+### The problem and the accuracy contract
+
+`C(M,K) = A(M,N) · B(N,K)` fp32 row-major, N = the inner dimension (opposite
+of BLAS), perf shape 8192x6144x4096, tolerance atol=rtol=1e-4 against an
+fp32-accumulated reference. The tolerance is the binding constraint: plain
+TF32 tensor cores truncate the INPUTS to an 11-bit mantissa (~1e-3 relative
+error) and FAIL — measured. Every fast path must therefore either keep fp32
+inputs or recover the lost bits.
+
+### The accuracy scheme: 3xTF32 (T52)
+
+Split every input x into `hi = tf32(x)` and `lo = x - hi` (both tf32-exact),
+then compute
+
+```
+C = Ah*Bh + Ah*Bl + Al*Bh
+```
+
+three tf32 tensor-core GEMMs whose SUM has ~2^-21 per-product error —
+fp32-class. Measured on the perf shape: corner error 2.9e-5 vs the fp64
+reference (bar 1e-4); plain tf32 measured ~1e-3 on the same data. The
+scheme costs 3 tensor passes per fp32-dot — this is the structural gap to
+cuBLAS (below).
+
+Implementation traps, all measured on this repo (now documented in
+OPTIMIZATION_TRICKS.md T52):
+- the hi split needs the `.b32`-register cvt form (`cvt.rna.tf32.f32 t, %1`
+  inside a braced block) — a bare float-register cvt fails ptxas on
+  sm_90/sm_100 with "arguments mismatch";
+- the correction accumulators (Ah*Bl, Al*Bh) must live OUTSIDE the k8-chunk
+  loop and merge ONCE per BK=32 block — per-chunk merging double-counts
+  them (measured: uniform-K end-to-end off by exactly one correction pass;
+  random-data harness failure at 1.039x-of-tolerance on 128x64x96);
+- fragment layouts verified with SINGLE-1 DELTA PROBES — uniform test data
+  hides row/col swaps (a wrong A-layout guess passed uniform tests and
+  failed random ones).
+
+### The tile and the pipeline
+
+128x128 output tile per block, 8 warps (one 16-row band each, 16 m16n8
+column fragments per warp = 16x128 rows covered), BK=32 k-block. The tile
+size is set by the GB10's shared-memory optin cap — **99.0 KB** (queried;
+verified by a launch-failure at 105 KB): 3 stages x (128*32 A + 32*136 B)
+floats = exactly 99.0 KB. 256-wide tiles don't fit at 3 stages; a 4-stage
+BK=16 variant measured 37.1 ms (less k-depth per pipeline slot) — both
+recorded as rejections.
+
+cp.async 3-stage software pipeline: stage S is consumed while stage S+1 is
+in flight and stage S+2 is being copied. Prologue fills stages 0..1; the
+main loop waits until at most MM_STAGES-2 groups are outstanding (the stage
+being consumed is complete, the one being filled may stay in flight), then
+refills the MM_STAGES-1-behind stage BEFORE the mma work so the copy engine
+overlaps compute. Every path through stage_ab commits exactly one
+commit_group (including the empty prologue fallbacks) — the wait_group
+arithmetic depends on it.
+
+Staging moved from per-element 4B cp.async to 16B vectors (4 consecutive k
+on A rows, 4 consecutive n on B rows): 4x fewer copy instructions,
+measured **39.5 -> 33.6 ms**. 16B cp.async requires BOTH addresses 16B
+aligned — this is why split-K k boundaries must be BK-granular (a
+non-aligned boundary crashed with a misaligned-address fault) and why the
+A tile cannot be padded (below).
+
+### Bank conflicts: B pads, A swizzles
+
+B fragment loads read `B[(ks+t)][f*8+g]` for lanes (t,g). At stride 128 the
+bank index is (8f+g)%32 for ALL t — a 4-way conflict across the four
+t-lanes. The +8 pad makes the row stride contribute 8 per t: banks
+8t+8f+g — all 32 distinct. (136*4 = 544 = 34*16, so every 16B vector stays
+aligned.)
+
+A fragment loads have the mirrored problem: lanes (g,t) read bank
+(m*32+t)%32 = t repeated across 8 rows — 4-way. Padding A's stride breaks
+the 16B alignment of the vector cp.async writes (m*33*4 is not a multiple
+of 16 — measured as an illegal-instruction crash), so A uses an IN-ROW XOR
+SWIZZLE instead: store column `k ^ ((m&3)<<3)`, unswizzle at consume. Rows
+m and m+4 land in different bank phases; every 16B vector stays aligned;
+zero smem cost. Measured **33.6 -> 31.6 ms**.
+
+The consume loop then hoists the A fragments once per k-block (their values
+depend on warp row, k-chunk, and lane but NOT on the column fragment f —
+4x fewer A smem loads, measured **31.6 -> 30.8 ms**).
+
+### The picker: whole-K vs split-K (T55 + T53)
+
+solve() branches on shape (runtime shape branching only — __CUDA_ARCH__
+stays banned):
+- **tiles >= 96** (the perf shape: 2048 tiles = 42 waves on 48 SMs):
+  whole-K kernel, direct vectorized epilogue — nothing to fix, wave
+  quantization is absent.
+- **tiles < 96 and enough inner work**: SPLIT-K — the grid underfills the
+  GPU, so partition the inner dim into sk BK-granular ranges, one
+  atomicAdd-partial kernel per range over the full tile grid, C pre-zeroed
+  per call. sk grows until tiles*sk reaches ~4 waves.
+
+Split-K bugs found and fixed (both measured):
+- k boundaries at BK granularity, forced by the 16B cp.async alignment;
+- the launcher initially used grid.z=sk — WRONG: each range launch already
+  covers every output tile, so z-multiplying made sk copies of each range
+  atomicAdd (error scaled linearly with sk; the per-range error map caught
+  it — each range alone was correct, the sum was sk*x off).
+
+Result: perf shape unchanged (~31 ms, whole-K path as designed); 1024^3
+0.334 -> 0.293 ms (6.4 -> 7.34 TFLOPS).
+
+### The epilogue and the zero-column bug
+
+Each lane owns output columns `gn = col0 + f*8 + t*2` AND `gn+1` — the
+d0/d1 and d2/d3 fragment pairs are ADJACENT-COLUMN pairs. The whole-K
+epilogue stores `st.global.v2.f32 {c[f][0], c[f][1]}` when K is even (8B
+alignment holds iff K is even, since gn is always even); odd-K shapes take
+the scalar path, which must store BOTH columns under its `gn + 1 < K`
+guard.
+
+The zero-column bug (fixed 2026-12-01, found by the 3x3 debug case): an
+earlier edit lost the gn+1 stores in the scalar branches — every odd column
+of every odd-K output was never written (3x3 wrote columns 0 and 2, column
+1 stayed zero). The lesson is now a comment at the epilogue: ANY fast-path
+epilogue must keep the d0/d1 (and d2/d3) column pairing in ALL branches.
+The split-K epilogue carries the same structure with atomicAdd.
+
+### Where the kernel stands vs cuBLAS, honestly
+
+| shape | this kernel | cuBLAS SGEMM fp32 | ratio |
+|---|---|---|---|
+| 8192x6144x4096 (perf) | 30.9-31.6 ms / 13.0-13.4 TFLOPS | 24.28 ms / 16.98 TFLOPS | 0.78x |
+| 4096^3 | ~14 ms-class (measured 14.35 pre-round-2) | 7.23 ms / 19.02 | ~0.5x |
+| 2048^3 | 1.40 ms / 12.3 TFLOPS | 0.99 ms / 17.31 | 0.71x |
+| 1024^3 | 0.293 ms / 7.34 TFLOPS | 0.137 ms / 15.72 | 0.47x |
+
+What closed the gap so far (43.74 -> ~31 ms): 16B cp.async staging, the
+A-tile XOR swizzle, the f-independent A hoist, the 3-stage pipeline
+itself, split-K + picker for the small shapes.
+
+What does NOT close it, with numbers:
+- **The 3xTF32 tax**: three tensor passes per fp32-dot vs cuBLAS's single
+  fp32 FMA pass at ~60% of the FFMA peak. Our tf32 tensor rate divided by
+  3 lands right at the ~13 TFLOPS we measure — the scheme, not utilization,
+  is the ceiling at the perf shape.
+- **L2 block swizzle (T57)**: measured 40.2 ms — REJECTED; every tile
+  streams its operands from DRAM once regardless of scheduling order, L2
+  reuse is not the bottleneck.
+- **4-stage BK=16**: 37.1 ms — less k-depth per pipeline slot.
+- **A-split register hoist**: 30.9-32.2 ms band — neutral; the cvt+sub
+  cost is already off the critical path.
+- **256-wide tiles**: need > 99 KB smem at 3 stages — over the optin cap;
+  not attemptable without giving up pipeline depth.
+
+Remaining honest levers (recorded, not yet attempted): an Ozaki-scheme
+substitution (report G2 — more passes but cheaper ones), warp
+specialization (producer/consumer), or a plain-fp32 CUDA-core kernel
+pushed toward cuBLAS's ~60%-of-FFMA-peak (our fp32 regblock sits at 6
+TFLOPS vs the ~29.8 TFLOPS FFMA peak — the deepest gap on the board, and
+the hardest to close).
+
+---
+
 ## Goal
 
 LeetGPU challenge 2: `C(M,K) = A(M,N) · B(N,K)`, all float32, row-major,
