@@ -94,3 +94,15 @@ design problems use ALL applicable low-precision techniques; PyTorch gets
 compile/autotune/precision levers (no TensorFlow anywhere); Triton gets
 @triton.autotune per-arch config sets; every problem gets a real per-arch
 implementation or a recorded evaluation of why the shared kernel stands.
+
+Matmul cuBLAS gap-closing (2026-12-01, HIGH PRIORITY queue): rounds 1-2 took
+the perf shape 43.74 -> 30.9-31.6 ms / 13.0-13.4 TFLOPS (cuBLAS 24.28 /
+16.98; ratio 0.56x -> 0.78x). Landed: 16B cp.async staging, XOR A-tile
+swizzle, f-independent A hoist, split-K + per-shape picker (1024^3 6.4 ->
+7.34 TFLOPS), 3-stage pipeline. Rejected with numbers: L2 block swizzle,
+4-stage BK=16, A-split register hoist, larger tiles (> 99 KB smem cap).
+Docs: T53-T59 (cuBLAS family + bulk+tail) and T60-T106 (report mining, incl.
+Rubin-only entries marked not-for-target) landed; leaky-relu T59 conversion
+committed. fp8-block-scaled-gemm T51 evaluation: e4m3 mma path rejected on
+the GB10 QMMA write-back hazard (nondeterministic stale accumulator reads,
+measured); fp32-LUT kernel stands.
