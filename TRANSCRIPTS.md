@@ -116,3 +116,9 @@ ties (1.00x), small/split-K shapes trail (0.27-0.58x); the two
 synthetic-tolerance FAILs attributed to fp64 (cuBLAS fails the same bar).
 bf16/tf32 mma probe: 2.00x — Ozaki 2-slice ceiling ~15.4 ms, implement.
 Full suite after the campaign: 147/147 exercises, 4 languages, 0 failed.
+- matrix-multiplication solution_sm121.mojo (b9ce7f9): CUDA FFMA kernel
+rewritten in Mojo per steer (arch suffix in name). 8x8 SIMD register tile,
+32B B vector loads, whole-K; smem/atomics/barriers not expressible in the
+Mojo 1.2 driver path (documented in file). Measured 74.62 ms / 5.53 TFLOPS
+on the perf shape = 2.7x behind the CUDA kernel, 2.6x behind cuBLAS — the
+no-smem plateau. CUDA file stays the solution of record.
