@@ -18,6 +18,23 @@ thin forwarder so the harness keeps compiling with `-arch=sm_121`. No `__CUDA_AR
 macros anywhere — architecture selection happens purely at build time by choosing the
 file (`nvcc -arch=sm_90 solution_sm90.cu`, etc.).
 
+**T59 bulk+tail sweep (2026-12-01, float4-sweep branch):** all 37
+`solution_common.cuh` files matching `% 4 == 0` audited; per-problem
+results in each transcript's "T59 round". Outcome classes: bulk+tail
+implemented (relu, gelu, sigmoid, silu, value-clipping, matrix-addition,
+matrix-copy, vector-addition, rainbow-table, interleave, subarray-sum,
+2d/3d-subarray-sum, count-{,2d,3d}-array-element, fused-adamw, geglu,
+swiglu, group-normalization, decaying-causal-attention,
+reverse-array, color-inversion, weight-dequantization);
+per-stream/in-kernel handling already correct, rationale recorded
+(moe-token-dispatch, token-embedding-layer); alignment fallbacks
+documented (causal-depthwise-conv1d, fused-logit-penalties,
+fused-residual-add-rms-norm, hadamard-transform, layer-normalization,
+min-p-sampling, multi-head-attention, multi-head-cross-attention,
+shared-prefix-attention, softmax-attention — ragged row strides fault on
+float4 loads, scalar path is the only legal option). Matrix-multiplication
+excluded (owned by the main session).
+
 **Coverage state (2026-11-29):** all 145 solved problems have all three per-arch files.
 For arch-neutral problems (no tensor-core or pipeline path applies) the implementation
 lives in `solution_common.cuh` included by all three per-arch files — the header is
