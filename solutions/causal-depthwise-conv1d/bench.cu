@@ -14,6 +14,8 @@
 #include <random>
 #include <vector>
 
+extern "C" void solve(const float* x, const float* w, const float* bias, float* out, int B, int L, int D, int K);
+
 __global__ void conv_scalar(const float* __restrict__ x, const float* __restrict__ w,
                             const float* __restrict__ bias, float* __restrict__ out, int B, int L,
                             int D, int K) {
@@ -174,5 +176,9 @@ int main() {
         for (size_t j = 0; j < n; j++) maxd = fmaxf(maxd, fabsf(o1[j] - o2[j]));
         printf("v1 vs v2 max diff: %g\n", maxd);
     }
+    // shipped solve (T59 bulk+tail kernel) at the perf shape
+    time("shipped solve (bulk+tail)", [&](int) {
+        solve(dX, dW, dB, dO, B, L, D, K);
+    });
     return 0;
 }

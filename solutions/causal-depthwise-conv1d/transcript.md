@@ -79,3 +79,22 @@ v1 vs v2 max diff: 0
   overlap.
 - **87% of DRAM peak is the finish line** for streaming ops on GB10; below
   ~80% it's worth checking coalescing, above it you're done.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+Evaluated for bulk+tail and landed as an ALIGNMENT FALLBACK, not a
+downgrade: the natural vectorization unit is the 4-channel group inside
+one (b,l) row. When D % 4 != 0 (a) row bases in the (B,L,D) layout lose
+16B alignment — float4 channel groups FAULT (misaligned address, verified
+on the GB10 with a fused bulk+edge kernel, D=4095); (b) flat float4 groups
+would straddle row boundaries where the 4 elements have different (b,l)
+and cannot share the tap loop. So D % 4 == 0 always takes the float4 path
+(the perf shape does; there is no N-shaped gate on the main workload) and
+D % 4 != 0 takes the scalar kernel as a misalignment fallback — same class
+as the misaligned-start branch of subarray-sum. Two in-kernel bugs were
+found and fixed in the fused attempt (batch-base indexing for taps, edge
+channel addressing) before the fault settled the design question.
+
+Bench (perf shape B=8, L=2048, D=4096, K=4, shipped solve timed in
+bench.cu): 2.517 ms (213 GB/s) vs the variant kernels 2.44-2.48 ms —
+within noise of the v2 float4 variant it replaced. Harness PASS.
