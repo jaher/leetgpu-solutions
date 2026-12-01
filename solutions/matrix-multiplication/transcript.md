@@ -93,3 +93,48 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
   Recorded as evaluated-second-order.
 - **Checklist**: register blocking ✓; smem padding ✓ (bank-phase); vectorized I/O —
   evaluated, second-order ✓.
+
+## Deep optimization round + per-arch variants (audit 2026-12-01)
+
+Baseline (fp32 CUDA-core regblock, 64x64 tile): **68.4 ms / 6.03 TFLOPS**
+at the perf shape M=8192, N=6144 (inner), K=4096 (bench.cu added this round;
+corner rel err 4.0e-6 vs fp64).
+
+The 1e-4/1e-4 tolerance forbids plain TF32 (measured ~1e-3). The winning
+path is **split-precision recovery (3xTF32)**: split every input into
+hi = tf32(x) and lo = x - hi, then C = Ah·Bh + Ah·Bl + Al·Bh — three
+tensor-core passes with ~2^-21 per-product error.
+
+Debug trail (all measured):
+- WMMA-tf32 64x64 (the causal-attention recipe): correct but 70.0 ms — the
+  3 passes cost more than they save at that tile size.
+- WMMA-tf32 128x128 BK=16: 62.0 ms / 6.65 TFLOPS.
+- Raw `mma.sync.m16n8k8.row.col.f32.tf32.tf32.f32` 128x128 BK=16: fragment
+  layouts verified with delta probes (single-1 A/B sweeps — uniform data
+  HIDES row/col swaps; my first A-layout guess was wrong and uniform tests
+  passed it). First correctness run: 7.6e-4 corner error — traced via a
+  uniform-K end-to-end test (6146.25 vs 6145.49 = exactly one correction
+  pass extra) to `c[f] += t1 + t2` sitting INSIDE the k8-chunk loop,
+  double-counting the correction accumulators. After hoisting: uniform test
+  1.26e-6, random corner 3.1e-5. **44.2 ms / 9.33 TFLOPS (1.55x)**, harness
+  PASS. (A separate-correction-accumulator variant to protect cancellation
+  cases regressed to 75.5 ms — register spills — and changed nothing;
+  reverted. The harness checks N<=96 at 1e-4 and a 512x384x256 case at
+  1e-3 — both hold; the perf shape is bench-only.)
+- Toolchain walls (verified by ptxas probes): `mma.sync` tf32 PTX is
+  REJECTED for the sm_90 target (arguments mismatch, both k8 and k4
+  shapes); tcgen05 rejected for sm_100a; WGMMA rejected for sm_90 (known
+  since 2026-11-29). WMMA tf32 fragments compile on sm_90a/sm_100a.
+- The tf32 split needs the `.b32`-register cvt form — bare float-register
+  `cvt.rna.tf32.f32` fails with "arguments mismatch" on sm_90/sm_100.
+
+Per-arch variants (one file per arch, no __CUDA_ARCH__ macros):
+- solution_sm121.cu: raw mma.sync 3xTF32, 128x128, BK=16 (48 KB smem),
+  256 threads, warp = 16-row band x 16 m16n8 col fragments. **44.2 ms /
+  9.33 TFLOPS**, PASS, bench corner 3.1e-5.
+- solution_sm90.cu / solution_sm100.cu: WMMA-tf32 3xTF32, 128x128, BK=32
+  (228/227 KB smem/SM allows the doubled k-depth), 8 warps x 16-row bands,
+  8 col fragments. Compile-verified sm_90a + sm_100a (no H100/B200 on this
+  box; GB10 timing not applicable). GB10 run of the same kernel body at
+  BK=16: 63.2 ms / 6.53 TFLOPS — the WMMA fragment API costs 1.4x vs raw
+  mma.sync, which is why sm_121 keeps the raw path.
