@@ -122,3 +122,11 @@ rewritten in Mojo per steer (arch suffix in name). 8x8 SIMD register tile,
 Mojo 1.2 driver path (documented in file). Measured 74.62 ms / 5.53 TFLOPS
 on the perf shape = 2.7x behind the CUDA kernel, 2.6x behind cuBLAS — the
 no-smem plateau. CUDA file stays the solution of record.
+- matrix-multiplication Mojo round 2 (9b028a2): record corrected per steer —
+smem/barriers DO exist in Mojo 1.2 max.gpu (round-1 probes used stale import
+spellings); built the staged kernel (correct, all cases + 512^3 green) at
+0.18 TFLOPS = 31x behind no-smem, on a demonstrated Mojo/NVPTX codegen cliff
+(a wrong-twin of the same structure runs 5.4 TF; every isolated piece fast;
+no structural variant crosses the cliff). solution_sm121.mojo (no-smem,
+74.6 ms / 5.5 TF) stays the solution of record; staged variant shipped as
+solution_sm121_staged.mojo with the full bisect trail in transcript-mojo.md.
