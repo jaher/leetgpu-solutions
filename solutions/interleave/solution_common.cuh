@@ -6,8 +6,11 @@
 #include <cuda_runtime.h>
 
 // output = [A[0], B[0], A[1], B[1], ...]
-// Vectorized: each thread handles 4 elements from A and 4 from B via float4
-// loads and writes 2 consecutive float4s (interleaved pairs). Requires N % 4 == 0.
+// Bulk + tail (T59): the float4 path (4 elements from A and 4 from B per
+// thread, two consecutive float4 stores) ALWAYS runs over the first
+// N/4*4 elements; when N % 4 != 0 a tiny tail kernel handles the remaining
+// <4 elements — the all-or-nothing `if (N % 4 == 0)` gate is gone (a few
+// leftover elements never downgrade the whole array to scalar).
 __global__ void interleave_f4_kernel(const float4* __restrict__ A, const float4* __restrict__ B,
                                      float4* __restrict__ out4, int n4) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -22,9 +25,10 @@ __global__ void interleave_f4_kernel(const float4* __restrict__ A, const float4*
     }
 }
 
-__global__ void interleave_kernel(const float* __restrict__ A, const float* __restrict__ B,
-                                  float* __restrict__ output, int N) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
+// scalar tail: at most 3 elements (output at 2*(n4*4) onward, still 8B-aligned)
+__global__ void interleave_tail_kernel(const float* __restrict__ A, const float* __restrict__ B,
+                                       float* __restrict__ output, int n4, int N) {
+    int i = n4 * 4 + threadIdx.x;
     if (i < N) {
         output[2 * i] = A[i];
         output[2 * i + 1] = B[i];
@@ -33,12 +37,11 @@ __global__ void interleave_kernel(const float* __restrict__ A, const float* __re
 
 // A, B, output are device pointers (i.e. pointers to memory on the GPU)
 extern "C" void solve(const float* A, const float* B, float* output, int N) {
-    if (N % 4 == 0) {
-        int n4 = N / 4;
-        interleave_f4_kernel<<<(n4 + 255) / 256, 256>>>((const float4*)A, (const float4*)B,
-                                                        (float4*)output, n4);
-    } else {
-        interleave_kernel<<<(N + 255) / 256, 256>>>(A, B, output, N);
-    }
+    int n4 = N / 4;
+    interleave_f4_kernel<<<(n4 + 255) / 256, 256>>>((const float4*)A, (const float4*)B,
+                                                    (float4*)output, n4);
+    int rem = N - n4 * 4;
+    if (rem > 0)
+        interleave_tail_kernel<<<1, 4>>>(A, B, output, n4, N);
     cudaDeviceSynchronize();
 }
