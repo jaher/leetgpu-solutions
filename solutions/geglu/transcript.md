@@ -128,3 +128,18 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
 - **Bench** (8M output elems: 64 MB read + 32 MB write, 50 iters): v1 scalar **0.442 ms** (227.8 GB/s); v2 float4 **0.469 ms** (214.8 GB/s).
 - **Verdict**: DRAM-bound; delta is noise-to-slightly-worse. float4 kept per mandate (half the memory instructions).
 - **Checklist**: vectorized I/O ✓ (float4, `halfN%4==0`); coalescing ✓; smem tiling n/a (no reuse); shuffles n/a; tensor cores n/a.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+The `halfN % 4 == 0` all-or-nothing gate is replaced by per-stream
+bulk+tail INSIDE one kernel: the gate-half loads (input[i]) and output
+stores are 16B-aligned for ANY halfN (they start at the buffer base), so
+the float4 path ALWAYS runs over halfN/4*4 outputs; only the gelu-half
+reads (input[i + halfN]) lose alignment when halfN % 4 != 0 and fall back
+to scalar gathers for just those elements (plus a <=3-element scalar tail
+thread). 2 of 3 memory streams stay vectorized for ragged halfN instead
+of the whole problem dropping to the all-scalar kernel.
+
+Bench (perf shape N=1M and the ragged N=999,998 -> halfN=499,999):
+0.0078 ms / 0.0079 ms — latency-dominated at this size, identical. Worst
+spot-error 2.4e-07 (1 ulp of erff). Harness PASS. bench.cu added.

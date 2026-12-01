@@ -80,3 +80,13 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
   count; measured tie-to-slightly-better at DRAM peak. Kept per the vectorized-I/O mandate.
 - **Checklist**: vectorized I/O ✓ (float4, C%4 gate); warp shuffles ✓ (pre-existing);
   coalescing ✓; tensor cores n/a.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+Evaluated for bulk+tail; landed as an ALIGNMENT FALLBACK with the
+rationale recorded in the source: the gate is on C (rows of length C, so
+vectors never span rows), and for C % 4 != 0 every row base row*C is
+misaligned — float4 row groups would fault. The scalar kernel covers
+C % 4 != 0 as a misalignment fallback (same class as a misaligned-range
+subarray sum); the perf shape C=4096 always takes the float4 path.
+Harness PASS.

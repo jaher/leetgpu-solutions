@@ -99,3 +99,12 @@ per-expert ascending-order fill; counts exact.
   memory-instruction count at equal bytes. Same verdict class as the elementwise family.
 - **Checklist**: vectorized I/O ✓ (float4 row copies, D%4 gate); smem scan ✓ (pre-existing);
   coalescing ✓ (rows contiguous).
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+Evaluated; the scatter kernel ALREADY follows the 2-D+ rule — the D % 4
+test is inside the kernel (per-row interior/edge check, same launch, no
+whole-problem branch). For D % 4 != 0 the row bases (i*D, slot*D) are
+themselves misaligned, so the scalar row copy is the only legal path (a
+per-row alignment fallback, not a downgrade; perf shape D=512 always
+float4). Rationale recorded in source. Harness PASS.

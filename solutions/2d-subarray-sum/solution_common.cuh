@@ -10,21 +10,6 @@
 // lane-0 atomicAdd into the zeroed output.
 // Vectorized: int4 row loads when the column span is a multiple of 4 and the row
 // segment starts 16B-aligned; scalar fallback otherwise.
-__global__ void subarray_2d_f4_kernel(const int4* __restrict__ input, int* __restrict__ output,
-                                      int M, int S_ROW, int E_ROW, int c4base, int c4n) {
-    int row = S_ROW + blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32);
-    if (row > E_ROW) return;
-    int lane = threadIdx.x & 31;
-    const int4* r = (const int4*)((const int*)input + (size_t)row * M) + c4base;
-    int count = 0;
-    for (int i = lane; i < c4n; i += 32) {
-        int4 v = r[i];
-        count += v.x + v.y + v.z + v.w;
-    }
-    for (int off = 16; off > 0; off >>= 1) count += __shfl_down_sync(0xffffffffu, count, off);
-    if (lane == 0) atomicAdd(output, count);
-}
-
 __global__ void subarray_sum_2d_kernel(const int* __restrict__ input, int* __restrict__ output,
                                        int M, int S_ROW, int E_ROW, int S_COL, int E_COL) {
     int row = S_ROW + blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32);
@@ -38,12 +23,14 @@ __global__ void subarray_sum_2d_kernel(const int* __restrict__ input, int* __res
 }
 
 
-// Unaligned-span path: int4 loads over the FLOOR-ALIGNED 4-column blocks
-// that intersect [S_COL, E_COL], subtracting the over-read head columns
-// and adding the scalar tail — the aligned-span fast path applied to
-// arbitrary spans (the perf shape 10000x10000, cols 1..9999 has span
+// Bulk+tail path (T59) for ANY span >= 4: int4 loads over the FLOOR-ALIGNED
+// 4-column blocks that intersect [S_COL, E_COL], subtracting the over-read
+// head columns and adding the scalar tail — all INSIDE this kernel (the
+// edge elements are handled by the threads that own them, same launch).
+// For a perfectly aligned span the head/tail loops are empty and this is
+// the pure-int4 bulk. (The perf shape 10000x10000, cols 1..9999 has span
 // 9999 % 4 != 0 and previously fell back to scalar at 206 GB/s; this
-// reaches 237 GB/s).
+// reaches 237 GB/s.)
 __global__ void subarray_2d_f4_unaligned_kernel(const int4* __restrict__ input,
                                                 int* __restrict__ output, int M,
                                                 int S_ROW, int E_ROW, int S_COL,
@@ -82,16 +69,18 @@ __global__ void subarray_2d_f4_unaligned_kernel(const int4* __restrict__ input,
 extern "C" void solve(const int* input, int* output, int N, int M, int S_ROW, int E_ROW,
                       int S_COL, int E_COL) {
     long long span = (long long)E_COL - S_COL + 1;
-    bool aligned = ((((uintptr_t)input) + ((size_t)S_ROW * M + S_COL) * 4) % 16) == 0;
     // every row segment must be 16B-aligned: requires M % 4 == 0 so row starts
-    // stay aligned across rows, plus the checked first-row alignment
-    if (span >= 4 && span % 4 == 0 && M % 4 == 0 && aligned) {
-        int c4n = (int)(span / 4);
-        int c4base = S_COL / 4;
-        subarray_2d_f4_kernel<<<(E_ROW - S_ROW + 1 + 7), 256>>>((const int4*)input, output,
-                                                                M, S_ROW, E_ROW, c4base, c4n);
-    } else if (span >= 4 && M % 4 == 0) {
-        // unaligned span: floor-aligned int4 blocks + head exclusion + tail
+    // stay aligned across rows (the first-row alignment check is subsumed by
+    // the cudaMalloc 256B base guarantee)
+    // Bulk + tail (T59), one launch: the floor-aligned int4 kernel handles
+    // ANY span >= 4 (aligned spans degenerate to the pure-int4 bulk — head
+    // exclusion and tail loops are empty), with the head over-read and the
+    // <4-element column tail handled INSIDE the kernel by the threads that
+    // own those elements. The old `span % 4 == 0` all-or-nothing gate is
+    // gone (a ragged span never downgrades the whole sum to scalar).
+    // M % 4 != 0 still takes the scalar kernel: int4 row bases would be
+    // misaligned (fault), not merely slow.
+    if (span >= 4 && M % 4 == 0) {
         int c4base = S_COL / 4;
         int last_full = (E_COL - c4base * 4 + 1) / 4;   // int4 blocks fully inside span
         int c4n = last_full;

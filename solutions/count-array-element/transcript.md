@@ -94,3 +94,15 @@ As above — PASS on GB10 (sm_121), nvcc 13.0, `-O3 -Xptxas -O3`.
   halves the load instructions. Same verdict class as relu/sigmoid: instruction-count
   win at equal throughput. int4 kept per the vectorized-I/O mandate.
 - **Checklist**: vectorized I/O ✓ (int4); warp shuffles ✓ (pre-existing); coalescing ✓.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+The `total % 4 == 0` all-or-nothing gate is removed: the int4 kernel ALWAYS
+runs over total/4*4 elements (4 compares per load) when the base is
+16B-aligned, and the SAME kernel scalar-compares the remaining <4 elements
+(same launch; the count is order-independent so bulk and tail atomicAdd in
+any order). A ragged N no longer downgrades the whole count to scalar.
+
+Bench (perf shape N=100M, K absent — 400 MB read): 1.760 ms (227 GB/s)
+even-N; 1.758 ms (228 GB/s) ragged N=99,999,999 — DRAM-bound, identical.
+Harness PASS (exact counts, incl. the injected-777 case). bench.cu added.

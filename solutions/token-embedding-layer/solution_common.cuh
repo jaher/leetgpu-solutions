@@ -26,6 +26,12 @@ __global__ void tokemb_kernel(const int* __restrict__ token_ids, const int* __re
     int t = row % T;
     int tid = threadIdx.x;
     const bool f4_mode = ((D & 3) == 0);
+    // T59 note: this per-row check IS the 2-D+ interior/edge test (same
+    // launch, no whole-problem branch). For D % 4 != 0 the row bases
+    // tok*D / pos*D are misaligned, so the float4 gather would fault and
+    // the scalar row loop is the only legal path — an alignment fallback,
+    // not an all-or-nothing downgrade (the perf shape D=768 always takes
+    // the float4 gather).
 
     extern __shared__ float sx[];  // D floats
     int tok = token_ids[(size_t)b * T + t];

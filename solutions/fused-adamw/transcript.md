@@ -44,3 +44,17 @@ scalars, so the kernel body is 3 loads + 3 stores per element with no redundant 
   corrections (instead of a per-thread `powf(beta, t)`) removes a transcendental from
   the inner loop. With 16.7M threads that is 16.7M avoided powfs — small against 448
   MB of traffic, but free.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+The `if (N % 4 == 0)` all-or-nothing gate is removed: the float4 kernel
+ALWAYS updates N/4*4 elements (3 loads + 3 stores per element, DRAM-bound);
+when N % 4 != 0 a 1-launch 4-thread tail kernel updates the remaining <4
+elements. A ragged N no longer downgrades the whole optimizer step to
+scalar.
+
+Bench (perf shape N=16,777,216 — 448 MB traffic): 2.128 ms (211 GB/s),
+unchanged from the pre-sweep round (DRAM-bound; the tail launch is noise,
+and the perf shape never takes it). Harness PASS on all cases including
+the N=7 scalar-path case, which now exercises the fused bulk + 3-element
+tail instead. bench.cu unchanged.

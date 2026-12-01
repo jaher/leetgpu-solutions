@@ -84,3 +84,20 @@ As above — PASS on GB10 (sm_121), nvcc 13.0, `-O3 -Xptxas -O3`.
   session); int8/fp8 weight reads are byte-wide by dtype (int8 loads can't widen to
   float4 without conversion, and the dequant multiply is per-element).
 - **Checklist**: vectorized I/O ✓ (float4 fp32 side, alignment-gated); dequant-in-kernel ✓.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+The `N % 4 == 0 && TILE_SIZE % 4 == 0` all-or-nothing gate is split: the
+float4 path now ALWAYS runs when N % 4 == 0 (row bases aligned). Within a
+float4 group the scale is constant only when TILE_SIZE % 4 == 0 (fast
+single-scale load); otherwise each component gathers its own scale
+scalar-ly — 3 of 4 memory streams (X read, Y write) stay vectorized for
+ragged TILE_SIZE, which previously downgraded the ENTIRE matrix to scalar.
+N % 4 != 0 remains a scalar alignment fallback (row bases misaligned,
+float4 stores would fault).
+
+Bench (8192x8192, 512 MB traffic): T=128 2.574 ms (209 GB/s); T=100
+(ragged TILE_SIZE, new per-component path) 2.566 ms (209 GB/s) — the
+extra 4 scale lookups per group are invisible against the X/Y streams.
+Harness PASS on all spec cases incl. T=2/T=4 (ragged) and the N=63
+scalar case. bench.cu added (both T values).

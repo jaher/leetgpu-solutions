@@ -84,3 +84,11 @@ $ ./harness/multiarch.sh min-p-sampling
 - Already vectorized: float4 logits/probs loads and stores in both the max/exp pass and
   the normalize pass (`V%4==0` gate; scalar fallback). Warp-shuffle row reductions.
 - **Checklist**: vectorized I/O ✓ (float4, V%4 gate); warp shuffles ✓; coalescing ✓.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+Evaluated for bulk+tail; landed as an ALIGNMENT FALLBACK with the
+rationale in source: rows have stride V in both the logits read and the
+exp round-trip through the output buffer, so V % 4 != 0 misaligns every
+row base (float4 row loads would fault). V % 4 == 0 (perf shape 128000)
+always takes the float4 path. Harness PASS.

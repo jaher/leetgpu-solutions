@@ -65,3 +65,11 @@ v1 vs v3 max diff: 1.19e-06
   scalar fallback. The smem staging buffer (extern shared) is 16B-aligned by default.
 - **Checklist**: vectorized I/O ✓ (float4 gather, D%4 gate); smem staging ✓ (pre-existing);
   warp-shuffle LayerNorm reductions ✓ (pre-existing); coalescing ✓.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+Evaluated; the kernel ALREADY follows the 2-D+ rule — f4_mode is tested
+per-row inside the launch (no whole-problem branch). For D % 4 != 0 the
+embedding row bases tok*D / pos*D are misaligned, so the scalar row loop
+is the only legal path (alignment fallback, not a downgrade; perf shape
+D=768 always float4). Rationale recorded in source. Harness PASS.

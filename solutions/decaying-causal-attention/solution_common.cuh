@@ -163,13 +163,21 @@ __global__ void fused_rb_kernel(const float* __restrict__ Q, const float* __rest
 extern "C" void solve(const float* Q, const float* K, const float* V, float* output, int seq_len,
                       int d_model, float gamma) {
     float inv_scale = 1.0f / sqrtf((float)d_model);
-    if (d_model <= 64 && d_model % 4 == 0 && seq_len % 64 == 0) {
+    // Bulk + tail (T59), 2-D+ rule: the fused register-blocked kernel keeps
+    // its vectorized bulk for EVERY seq_len — the launch is ceil-div so the
+    // last (partial) block tile is an edge tile whose threads are already
+    // guarded in-kernel (staging fills 0 past N, O stores masked on
+    // my_n < N). The old `seq_len % 64 == 0` gate dropped ragged seq_len to
+    // the two-kernel whole-problem-scalar path. d_model % 4 != 0 stays on
+    // the fallback: the fused kernel's float4 O stores at row bases my_n*D
+    // would fault (alignment, not laziness).
+    if (d_model <= 64 && d_model % 4 == 0) {
         size_t smem = (size_t)(RRF + CKF) * KDF * 4 + (size_t)CKF * d_model * 4 +
                       (size_t)RRF * CKF * 4;
         cudaFuncSetAttribute(fused_rb_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize,
                              (int)smem);
-        fused_rb_kernel<<<seq_len / RRF, 256, smem>>>(Q, K, V, output, seq_len, d_model,
-                                                      inv_scale, gamma);
+        fused_rb_kernel<<<(seq_len + RRF - 1) / RRF, 256, smem>>>(Q, K, V, output, seq_len,
+                                                                  d_model, inv_scale, gamma);
     } else {
         size_t ns = (size_t)seq_len * seq_len;
         float* S;

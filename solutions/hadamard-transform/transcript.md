@@ -78,3 +78,12 @@ $ ./harness/multiarch.sh hadamard-transform
   scalar fallback kernel). The butterfly itself is smem-resident (global-load width is
   the only vectorization surface).
 - **Checklist**: vectorized I/O ✓ (float4, N%4 gate); smem butterfly ✓; coalescing ✓.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+Evaluated for bulk+tail; landed as an ALIGNMENT FALLBACK with the
+rationale in source: the only vectorizable work is the smem staging and
+output store, both addressed as base + row*N — for N % 4 != 0 every row
+base is misaligned (float4 would fault), and the butterfly passes are
+smem-resident scalar either way. N % 4 == 0 (perf shapes 4096/2048)
+always takes the float4 staging path. Harness PASS.

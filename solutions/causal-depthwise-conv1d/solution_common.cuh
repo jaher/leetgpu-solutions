@@ -8,13 +8,21 @@
 // Causal Depthwise Conv1d (LeetGPU #90): output[b,l,d] = bias[d] +
 // sum_k weight[d,k] * x[b, l-(K-1-k), d]  (x zero-padded left by K-1;
 // weight flipped so weight[d,K-1] taps the oldest position). x (B,L,D),
-// weight (D,K), bias (D). tol 1e-4.
-// Perf: B=8, L=2048, D=4096, K=4.
+// weight (D,K), bias (D). tol 1e-4. Perf: B=8, L=2048, D=4096, K=4.
 //
-// Design: one thread per (b, l, d) output with a float4-vectorized variant
-// for D%4==0 (each thread computes 4 channels of one (b,l) — weight and
-// bias loads amortized across the K-tap loop, x reads coalesced across
-// threads since channels are contiguous in the last dim).
+// T59 note (bulk + tail): the natural vectorization unit is the 4-channel
+// group INSIDE one (b,l) row. When D % 4 != 0 two things go wrong: (a) row
+// bases in the (B,L,D) layout are no longer 16B-aligned, so float4 channel
+// groups would FAULT (misaligned address, verified on the GB10); (b) flat
+// float4 groups over the array would straddle row boundaries, where the
+// 4 elements have different (b,l) and cannot share the tap loop or the
+// weight/bias loads. The D % 4 != 0 path is therefore an alignment
+// fallback (same class as a misaligned-range subarray sum), not an
+// all-or-nothing downgrade of vectorizable work: for every D % 4 == 0
+// problem the float4 path ALWAYS runs — there is no N-shaped gate that
+// strips vectorization from an otherwise-uniform workload.
+
+// scalar: one thread per (b, l, d) output
 __global__ void conv_dw_kernel(const float* x, const float* weight, const float* bias,
                                float* output, int B, int L, int D, int K) {
     long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
@@ -35,7 +43,7 @@ __global__ void conv_dw_kernel(const float* x, const float* weight, const float*
     output[i] = acc;
 }
 
-// float4 variant: each thread handles 4 channels of one (b,l) position
+// float4: each thread handles 4 channels of one (b,l) position
 __global__ void conv_dw_f4_kernel(const float* __restrict__ x, const float* __restrict__ weight,
                                   const float* __restrict__ bias, float* __restrict__ output,
                                   int B, int L, int D, int K) {

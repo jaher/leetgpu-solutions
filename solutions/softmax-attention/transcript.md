@@ -31,3 +31,11 @@
   applied in the fp16/tf32 GEMM family instead.
 - `solution.cu` is now a one-line `#include "solution_sm121.cu"` forwarder (harness compiles
   it with -arch=sm_121; no arch macros anywhere).
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+Evaluated for bulk+tail; landed as an ALIGNMENT FALLBACK with the
+rationale in source: rows have stride d, so d % 4 != 0 misaligns every
+float4 q/K/V load, smem stage and O store. The scalar kernel covers
+d % 4 != 0; the perf shape d=128 always takes the float4 path. Harness
+PASS.
