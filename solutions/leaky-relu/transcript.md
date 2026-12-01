@@ -76,3 +76,20 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
 - **Bench** (32M elements, 128 MB in + 128 MB out, 50 iters): v1 scalar **1.158 ms** (231.8 GB/s); v2 float4 **1.183 ms** (227.0 GB/s).
 - **Verdict**: both at DRAM streaming peak (~232 GB/s); delta is noise. float4 kept per vectorized-I/O mandate (4x fewer memory instructions).
 - **Checklist**: vectorized I/O ✓ (float4, `N%4==0`); coalescing ✓; smem tiling n/a; shuffles n/a; tensor cores n/a.
+
+## Deep optimization round (2026-12-01, T59 bulk+tail)
+
+The all-or-nothing gate (`if (N % 4 == 0)` → vectorized, else the ENTIRE
+array scalar) is replaced by the bulk+tail pattern: the float4 kernel ALWAYS
+runs over N/4*4 elements, and a 1-launch 4-thread tail kernel handles the
+remaining <4 elements on the GPU (no CPU round-trip, no whole-array
+downgrade).
+
+Bench (perf shape N=50M, plus the odd N=49,999,999 case that used to take
+the scalar-whole-array path):
+- new bulk+tail: 1.800 ms (222 GB/s) even-N; 1.791 ms (223 GB/s) odd-N
+- old all-or-nothing: 1.821 ms (220 GB/s) even-N; 1.741 ms (230 GB/s) odd-N
+The problem is DRAM-bandwidth-bound (~220-230 GB/s either way); the tail
+kernel costs ~0.05 ms but the rule is structural — the odd case now gets
+the vectorized bulk path. Harness PASS at both N, worst error 0.0;
+bench.cu added (both shapes, spot-check every 99991th element).
