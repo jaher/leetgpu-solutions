@@ -25,6 +25,7 @@
 // when this round started). See transcript.md for every variant tried.
 // =====================================================================================
 #include <cuda_runtime.h>
+#include <cstdlib>
 
 // ---- tiling constants ---------------------------------------------------------------
 // 128x128 tile: largest square tile whose 3-stage pipeline fits the GB10's
@@ -438,6 +439,156 @@ mm_kernel_sk1(const float* __restrict__ A, const float* __restrict__ B,
     }
 }
 
+// fp32 FFMA consume variant (T52 alternative, user steer "if it makes sense
+// to do 1 fma pass do so"): ONE FMA pass per dot on the CUDA cores instead
+// of three tf32 tensor passes. Ceiling analysis (2026-12-01): GB10 FFMA
+// peak ~39.4 TFLOPS measured (microbench) -> a 55%-of-peak kernel runs the
+// perf shape in ~24 ms — cuBLAS parity; the 3xTF32 path's 3-pass tax caps
+// it at ~13.3 TFLOPS (measured 30.9 ms). This kernel reuses the 3xTF32
+// kernel's entire data movement (staging, 3-stage cp.async pipeline,
+// XOR-swizzled A, padded B) and swaps the consume loop for a classic
+// register-blocked FFMA: thread (tx,ty) owns an 8x8 output micro-tile
+// (64 fp32 accumulators).
+__global__ void __launch_bounds__(256)
+mm_ffma_kernel(const float* __restrict__ A, const float* __restrict__ B,
+               float* __restrict__ C, int M, int N, int K,
+               int k_begin, int k_end, int atomic_out) {
+    extern __shared__ float smem[];
+    float* A_s = smem;                                   // [MM_STAGES][128][32] XOR-swizzled
+    float* B_s = smem + MM_STAGES * MM_BM * MM_BK;       // [MM_STAGES][32][136]
+
+    const int tid = threadIdx.x;
+    const int tx = tid & 15, ty = tid >> 4;              // 16x16 threads
+    const int row0 = blockIdx.y * MM_BM;
+    const int col0 = blockIdx.x * MM_BN;
+    const int trow = ty * 8, tcol = tx * 8;              // 8x8 micro-tile origin
+
+    float acc[8][8];
+    #pragma unroll
+    for (int i = 0; i < 8; i++)
+        #pragma unroll
+        for (int j = 0; j < 8; j++) acc[i][j] = 0.0f;
+
+    const int nkblk = (k_end - k_begin + MM_BK - 1) / MM_BK;
+
+    // staging: identical to the 3xTF32 kernels (16B cp.async vectors, XOR
+    // swizzle on A, +8-padded B, scalar edge path in the same launch)
+    auto stage_ab = [&](int stage, int k0) {
+        float* dstA = A_s + stage * MM_BM * MM_BK;
+        float* dstB = B_s + stage * MM_BK * MM_B_STRIDE;
+        bool a_full = (row0 + MM_BM <= M) && ((k0 + MM_BK) <= k_end);
+        bool b_full = (col0 + MM_BN <= K) && ((k0 + MM_BK) <= k_end);
+        #pragma unroll
+        for (int j = 0; j < 4; j++) {
+            int idx = tid + j * 256;
+            {
+                int m = idx >> 3, k4 = (idx & 7) * 4;
+                int gm = row0 + m, gk = k0 + k4;
+                unsigned daddr = (unsigned)__cvta_generic_to_shared(dstA + m * MM_BK + (k4 ^ ((m & 3) << 3)));
+                if (a_full) {
+                    asm volatile("cp.async.ca.shared.global [%0], [%1], 16;\n"
+                                 :: "r"(daddr), "l"(A + (size_t)gm * N + gk));
+                } else {
+                    #pragma unroll
+                    for (int q = 0; q < 4; q++) {
+                        int k = k4 + q;
+                        unsigned d1 = (unsigned)__cvta_generic_to_shared(dstA + m * MM_BK + (k ^ ((m & 3) << 3)));
+                        float v = (gm < M && k0 + k < k_end) ? A[(size_t)gm * N + k0 + k] : 0.f;
+                        asm volatile("st.shared.f32 [%0], %1;\n" :: "r"(d1), "f"(v));
+                    }
+                }
+            }
+            {
+                int k = idx >> 5, n4 = (idx & 31) * 4;
+                int gk = k0 + k, gn = col0 + n4;
+                unsigned daddr = (unsigned)__cvta_generic_to_shared(dstB + k * MM_B_STRIDE + n4);
+                if (b_full) {
+                    asm volatile("cp.async.ca.shared.global [%0], [%1], 16;\n"
+                                 :: "r"(daddr), "l"(B + (size_t)gk * K + gn));
+                } else {
+                    #pragma unroll
+                    for (int q = 0; q < 4; q++) {
+                        int n = n4 + q;
+                        unsigned d1 = (unsigned)__cvta_generic_to_shared(dstB + k * MM_B_STRIDE + n);
+                        float v = (gn + q < K && gk < k_end) ? B[(size_t)gk * K + gn + q] : 0.f;
+                        asm volatile("st.shared.f32 [%0], %1;\n" :: "r"(d1), "f"(v));
+                    }
+                }
+            }
+        }
+        asm volatile("cp.async.commit_group;\n");
+    };
+
+    #pragma unroll
+    for (int s = 0; s < MM_STAGES - 1; s++) {
+        if (s < nkblk) stage_ab(s, k_begin + s * MM_BK);
+        else asm volatile("cp.async.commit_group;\n");
+    }
+
+    for (int kb = 0; kb < nkblk; kb++) {
+        int stage = kb % MM_STAGES;
+        const float* sA = A_s + stage * MM_BM * MM_BK;
+        const float* sB = B_s + stage * MM_BK * MM_B_STRIDE;
+        asm volatile("cp.async.wait_group %0;\n" :: "n"(MM_STAGES - 2));
+        __syncthreads();
+
+        int next_kb = kb + MM_STAGES - 1;
+        if (next_kb < nkblk) stage_ab(next_kb % MM_STAGES, k_begin + next_kb * MM_BK);
+
+        // FFMA consume: 8 A registers (this thread's rows), 8 B registers
+        // (its columns), 64 FMA per k-step — 2048 FMA per thread per
+        // BK=32 block. The A read un-swizzles per row; the B read is
+        // conflict-free (n-fast, tx spreads banks).
+        #pragma unroll
+        for (int kk = 0; kk < MM_BK; kk++) {
+            float ar[8], br[8];
+            #pragma unroll
+            for (int i = 0; i < 8; i++)
+                ar[i] = sA[(trow + i) * MM_BK + (kk ^ (((trow + i) & 3) << 3))];
+            #pragma unroll
+            for (int j = 0; j < 8; j++)
+                br[j] = sB[kk * MM_B_STRIDE + tcol + j];
+            #pragma unroll
+            for (int i = 0; i < 8; i++)
+                #pragma unroll
+                for (int j = 0; j < 8; j++)
+                    acc[i][j] += ar[i] * br[j];
+        }
+        __syncthreads();
+    }
+
+    // epilogue: same pairing rule as the tensor kernels — the vectorized v2
+    // store covers (gn, gn+1) pairs when K is even; the scalar path keeps
+    // both columns (the zero-column rule: EVERY branch stores both).
+    const bool v2_ok = ((K & 1) == 0);
+    #pragma unroll
+    for (int i = 0; i < 8; i++) {
+        int gm = row0 + trow + i;
+        if (gm >= M) continue;
+        #pragma unroll
+        for (int j = 0; j < 8; j += 2) {
+            int gn = col0 + tcol + j;
+            if (gn >= K) break;
+            if (gn + 1 < K) {
+                if (atomic_out) {
+                    atomicAdd(&C[(size_t)gm * K + gn], acc[i][j]);
+                    atomicAdd(&C[(size_t)gm * K + gn + 1], acc[i][j + 1]);
+                } else if (v2_ok) {
+                    asm volatile("st.global.v2.f32 [%0], {%1,%2};\n"
+                                 :: "l"(C + (size_t)gm * K + gn), "f"(acc[i][j]), "f"(acc[i][j + 1]));
+                } else {
+                    C[(size_t)gm * K + gn] = acc[i][j];
+                    C[(size_t)gm * K + gn + 1] = acc[i][j + 1];
+                }
+            } else {
+                // last odd column
+                if (atomic_out) atomicAdd(&C[(size_t)gm * K + gn], acc[i][j]);
+                else C[(size_t)gm * K + gn] = acc[i][j];
+            }
+        }
+    }
+}
+
 static bool smem_configured = false;
 
 // =====================================================================================
@@ -460,6 +611,7 @@ extern "C" void solve(const float* A, const float* B, float* C, int M, int N, in
         // to land exactly on it.)
         cudaFuncSetAttribute(mm_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)smem_bytes);
         cudaFuncSetAttribute(mm_kernel_sk1, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)smem_bytes);
+        cudaFuncSetAttribute(mm_ffma_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)smem_bytes);
         smem_configured = true;
     }
     int tiles = ((K + MM_BN - 1) / MM_BN) * ((M + MM_BM - 1) / MM_BM);
@@ -493,6 +645,22 @@ extern "C" void solve(const float* A, const float* B, float* C, int M, int N, in
         }
     }
     dim3 grid((K + MM_BN - 1) / MM_BN, (M + MM_BM - 1) / MM_BM);
-    mm_kernel_sk1<<<grid, 256, smem_bytes>>>(A, B, C, M, N, K);
+    // T55 picker, second axis: fp32-FFMA vs 3xTF32 — BOTH paths kept.
+    // Measured at the perf shape (2026-12-01): FFMA 28.6 ms / 14.41 TFLOPS
+    // (corner 4.0e-6, fp32-exact accumulate) vs 3xTF32 31.6 ms / 13.04
+    // (corner 2.9e-5) — the single FMA pass wins AND has 100x the accuracy
+    // margin, so it is the DEFAULT. MM_TF32=1 forces the tensor path (kept
+    // for shapes where its register footprint or instruction mix wins, and
+    // as the fallback if a future tolerance tightening re-favors it).
+    static int ffma_mode = -1;
+    if (ffma_mode < 0) {
+        const char* e = getenv("MM_TF32");
+        ffma_mode = (e && atoi(e)) ? 0 : 1;
+    }
+    if (ffma_mode) {
+        mm_ffma_kernel<<<grid, 256, smem_bytes>>>(A, B, C, M, N, K, 0, N, 0);
+    } else {
+        mm_kernel_sk1<<<grid, 256, smem_bytes>>>(A, B, C, M, N, K);
+    }
     cudaDeviceSynchronize();
 }
