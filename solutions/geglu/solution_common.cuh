@@ -45,14 +45,15 @@ __global__ void geglu_bt_kernel(const float* __restrict__ input, float* __restri
                             a.w * (0.5f * bw * (1.0f + erff(bw * 0.70710678118654752440f))));
         }
         out4[i] = r;
-    } else if (i < half4 + 1 && rem > 0) {
-        // ragged tail: at most 3 output elements, scalar
-        int t = i - half4;  // 0..2
-        int idx = half4 * 4 + t;
-        if (idx < halfN) {
-            float x1 = input[idx];
-            float x2 = input[idx + halfN];
-            output[idx] = x1 * (0.5f * x2 * (1.0f + erff(x2 * 0.70710678118654752440f)));
+    } else if (i == half4 && rem > 0) {
+        // ragged tail: at most 3 output elements, scalar, one extra thread
+        for (int t = 0; t < rem; t++) {
+            int idx = half4 * 4 + t;
+            if (idx < halfN) {
+                float x1 = input[idx];
+                float x2 = input[idx + halfN];
+                output[idx] = x1 * (0.5f * x2 * (1.0f + erff(x2 * 0.70710678118654752440f)));
+            }
         }
     }
 }
