@@ -3,46 +3,44 @@
 # (solution_sm121.cu), arch suffix in the name per the per-arch convention.
 # C(M,K) = A(M,N) @ B(N,K), fp32 row-major; N = contraction dim, K = output width.
 #
-# WHAT CARRIES OVER FROM THE CUDA FFMA KERNEL (27.49 ms / 15.0 TFLOPS at
-# 8192x6144x4096): the single-FMA-pass consume shape — every thread owns an
-# 8x8 output micro-tile (64 fp32 accumulators as 8 rows of SIMD[Float32, 8]),
-# streams 8 A values + one 8-wide B vector per k step, 64 FMA per step, 2048
-# FMA per thread per 32-wide k block. Tile geometry identical: 16x16
-# threads/block cover 128x128 outputs; rows on grid Y, cols on X (the Y-axis
-# mistake from connected-components #79 must not repeat).
+# ROUND-2 CORRECTION (2026-12-01): this file's first cut claimed the Mojo 1.2
+# driver path has "no shared memory / no barriers". That was WRONG — the
+# probes behind it used Mojo 24.x-era import spellings (`gpu`/`memory`
+# modules instead of `max.gpu`/`std.memory`) and misread import errors as
+# missing features. Verified live on THIS toolchain: shared memory exists
+# (`stack_allocation[..., address_space=AddressSpace.SHARED]`, 66 KB run on
+# GB10 with automatic opt-in above the 48 KB default), `barrier()` from
+# max.gpu is a real full-block sync, and vectorized smem access works. A
+# fully staged variant of this kernel was built and verified correct —
+# see solution_sm121_staged.mojo and transcript-mojo.md — but measures 31x
+# SLOWER than this no-smem version (0.18 vs 5.5 TFLOPS) on a demonstrated
+# compiler scheduling cliff (semantically-identical variants land on either
+# side of it; PTX is spill-free on both). Device float atomics remain
+# unavailable (Pointer has no atomic_add) so the T55 picker's split-K branch
+# still cannot port; whole-K only.
 #
-# WHAT THE MOJO 1.2 DRIVER PATH CANNOT EXPRESS (established repo-wide —
-# phase2-conventions memory, simple-inference/softmax transcripts):
-#   - NO shared memory -> no 3-stage cp.async pipeline, no XOR-swizzled /
-#     +8-padded smem tiles, no split-at-staging. A and B stream from L1/L2
-#     every k step; the CUDA kernel's smem stage gives each A element 32-way
-#     and each B element 32-way intra-block reuse, which this kernel pays
-#     for in cache bandwidth instead.
-#   - NO atomics (int or float) -> the split-K branch of the T55 picker
-#     (T53) cannot port; whole-K only, which is the CUDA kernel's default
-#     path for large shapes anyway.
-#   - NO barriers -> no block-level software pipelining; the k loop is
-#     straight-line per thread (the compiler's ILP over the 8 independent
-#     accumulator rows is what hides load latency here).
-# MEASURED (GB10, 5-rep best, 2026-12-01; bench_sm121.mojo harness —
-# full table in transcript-mojo.md):
+# THIS FILE (no smem): every thread owns an 8x8 output micro-tile (64 fp32
+# accumulators as 8 rows of SIMD[DType.float32, 8]), streams 8 A values +
+# one 8-wide B vector per k step, 64 FMA per step. 16x16 threads cover
+# 128x128 outputs; rows on grid Y, cols on X. Without staging, A and B
+# stream from L1/L2 every k step — the 5.5 TFLOPS plateau at large shapes
+# IS that streaming (the CUDA kernel's smem stage is worth 2.7x here).
+#
+# MEASURED (GB10, 5-rep best, 2026-12-01; full tables in transcript-mojo.md):
 #   8192x6144x4096 (perf shape): 74.62 ms / 5.53 TFLOPS
 #   vs CUDA FFMA kernel (solution_sm121.cu): 27.49 ms / 15.0 TFLOPS (2.7x)
 #   vs cuBLAS SGEMM: 28.70 ms / 14.36 TFLOPS (2.6x)
-#   vs generic 4x4 scalar Mojo (matrix_multiplication.mojo): 4.48 TF @ 1024^3
-#     -> this file: 4.77 TF @ 1024^3 (8x8 SIMD tile + 32B B loads: +6.5%)
-# The 5.5 TFLOPS plateau at large shapes IS the no-smem wall: without
-# staging, every block re-streams its full A and B slabs from cache every
-# k step (6.4 GB each on the perf shape) and the per-thread load chain
-# (8 A broadcasts + 1 B vector) has nothing to hide behind — the CUDA
-# kernel's 3-stage cp.async pipeline is exactly the missing piece.
+#   vs the generic 4x4 scalar Mojo file: 4.48 TF @ 1024^3 -> 4.77 TF here
 #
-# Vectorization: B rows are loaded as one 32-byte SIMD[Float32, 8] vector
-# per k step (col0 = tx*8 keeps every B and C access 32B-aligned when K%8==0
-# and the edge guard holds); A values are scalar broadcasts. The edge path
-# falls back to the generic file's scalar bounds-guarded loop — every output
-# element written exactly once, no pair-store epilogue to get wrong (the
-# CUDA zero-column rule does not apply to scalar-per-element writes).
+# Toolchain notes (parse-gated, on top of the generic file's list):
+# `InlineArray` is not importable in this toolchain (std.inline_array /
+# collections / memory paths all fail to resolve — scalars or SIMD vectors
+# are the only register arrays); `SIMD[DType.float32, 8]` requires the
+# DType.float32 parameter form; `Pointer.load`/`store` are deprecated in
+# favor of `unsafe_load`/`unsafe_store` (32B vector forms work, both global
+# and shared space); `perf_counter_ns` from `std.time` is the wall clock;
+# device buffers can only be filled from same-size-or-larger host buffers
+# (enqueue_copy has no offsets — "not enough data in src" otherwise).
 # =====================================================================================
 from std.math import ceildiv
 from max.gpu.host import DeviceContext

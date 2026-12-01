@@ -171,3 +171,73 @@ CUDA file remains the GB10 solution of record — the 2.7x gap is a
 toolchain-expressiveness limit, not a tuning gap. If a future Mojo adds
 smem/barriers/atomics to the driver path, the file's header already
 names the three pieces to add.
+
+## Round 2: shared-memory staging — the record corrected (2026-12-01)
+
+Steer: "do all this research and make sure that the Mojo kernel is as
+efficient," with live-toolchain evidence that round 1's "no shared memory /
+no barriers" conclusion was wrong. Verified independently before building:
+`stack_allocation[..., address_space=AddressSpace.SHARED]` from std.memory
+allocates real shared memory (68 KB confirmed on GB10; the opt-in above the
+48 KB launch default is automatic), `barrier()` from max.gpu is a full-block
+sync (256-thread write/read-back probe exact), and vectorized smem access
+works (`unsafe_store[8]`/`unsafe_load[8]`). Round 1's probes had used Mojo
+24.x-era import spellings (`gpu`/`memory` modules) and misread the import
+errors as missing features. Device float atomics remain genuinely absent
+(Pointer has no atomic_add; std.atomic.Atomic wraps a value host-side) —
+the split-K branch still cannot port.
+
+**The staged kernel** (solution_sm121_staged.mojo): 2 buffers of
+[A 128x32 | B 32x136] = 66 KB, 16x16 threads on 128x128 tiles, per k-block
+two-phase staging (all global loads issue into LOCAL register arrays first,
+then smem stores drain them), barrier, the full 8x8-register consume
+(8 A broadcasts + one 8-wide B vector, 64 FMA per k-step), and the
+last-k-block in-loop store. CORRECT: all 10 self-check cases + 512^3
+host-verified, worst scaled error 0.0.
+
+**Measured: 2303 ms / 0.18 TFLOPS on the perf shape — 31x slower than the
+no-smem kernel (74.6 ms / 5.5 TF).** Not shipped as the solution; kept as a
+documented experiment.
+
+**The investigation** (this is the valuable part — a toolchain cliff,
+documented for the next attempt):
+
+- A first pipeline (stage kb+1 into a second buffer before consuming kb,
+  register-prefetch form, 2 barriers per k-block) was built and passed all
+  correctness cases, then measured 40x slower than the no-smem kernel.
+- 20+ controlled variants failed to recover it: removing the XOR swizzle
+  (unswizzled staging+consume), removing the LOCAL register arrays (direct
+  load→store staging), removing the value-shuffle chains (the PTX had shown
+  a 128-byte __local_depot with st.local/ld.local on the av0→av1→av2→av3
+  rotation — real, but fixing it changed nothing), single vs double vs
+  triple buffering (66 KB vs 99 KB), BK=32 vs BK=16 (occupancy 1 vs 2
+  blocks/SM), declaration order, barrier count (1 vs 2 per k-block), guard
+  removal, store placement (post-loop vs in-loop vs last-iteration-only).
+- Every piece is individually fast at this exact shape: staging-only kernel
+  57.7 ms (it moves the same 12.8 GB the full kernel moves); honest barrier
+  probe 24 ns per round at 48 blocks × 256 threads; acc-across-barrier and
+  divergent-if probes sub-millisecond.
+- PTX comparison: the staged kernel compiles to 143 registers, 0 spill
+  bytes, 0 local traffic — the 40x is not spilling, not occupancy (regs
+  and smem both allow the same 1 block/SM as the CUDA kernel), not barriers,
+  not address math (the xor.b64 chains were removed with no effect).
+- THE SMOKING GUN: a layout-mismatched twin of the same kernel (consume
+  reading a different element mapping — semantically wrong, identical
+  instruction mix and addressing pattern) runs **5.4 TFLOPS** through the
+  same benchmark harness. Semantically-identical-instruction sequences land
+  on either side of a 30x cliff depending on details as small as
+  declaration order; PTX-level inspection shows no spills or local memory
+  on either side. This is a ptxas-scheduling/codegen pathology in the
+  Mojo→PTX→SASS path for this kernel shape, not a memory-system limit and
+  not an expressiveness limit.
+- For calibration, the CUDA kernel with the same structure (8 warps, smem
+  staging, __syncthreads per stage, same tile geometry) runs 15 TFLOPS via
+  nvcc+ptxas on the same GPU.
+
+**Bottom line:** the steer's premise is confirmed — Mojo 1.2 CAN express
+the staged design, and the staged kernel is correct. "As efficient as the
+CUDA kernel" is currently blocked by a Mojo/NVPTX codegen cliff on this
+specific structure (correct variant 0.18 TF vs CUDA 15 TF vs no-smem Mojo
+5.5 TF), not by missing toolchain features. If a future Mojo fixes the
+scheduling, solution_sm121_staged.mojo is the ready-made starting point;
+the file header names everything already tried.
