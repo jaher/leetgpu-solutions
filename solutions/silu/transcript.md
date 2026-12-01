@@ -65,3 +65,17 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
   - `v2` float4: **1.184 ms** (226.8 GB/s)
 - **Verdict**: bandwidth-bound at DRAM peak; delta is noise. float4 kept per the vectorized-I/O mandate.
 - **Technique checklist**: vectorized I/O ✓ (float4, `N%4==0` gate); coalescing ✓; smem tiling n/a (no reuse); warp shuffles n/a; tensor cores n/a; occupancy fine (memory-bound).
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+The all-or-nothing gate (`if (N % 4 == 0)` → float4, else the ENTIRE array
+scalar) is replaced by bulk+tail: the float4 kernel ALWAYS runs over
+N/4*4 elements; a 1-launch 4-thread tail kernel handles the remaining <4
+elements on the GPU.
+
+Bench (perf shape N=50K and the odd N=49,999): new bulk+tail 0.0057 ms
+even-N; 0.0077 ms odd-N — launch-overhead-bound at this tiny size (two
+launches vs one; ~2 us is the second launch). The structural win stands:
+ragged N keeps the vectorized bulk path instead of the whole-array scalar
+downgrade, which matters when silu is composed into larger graphs. Harness
+PASS on {1,4,16,255,1024,50000}, worst spot-error 2.98e-08. bench.cu added.
