@@ -115,3 +115,52 @@ for a correctness-first pass.
   now pre-loaded into new kernels; this problem's failures were all NEW
   geometry bugs (config coupling, roll logic, tile/lane width, guard swap,
   grid extent).
+
+## Deep optimization round (audit 2026-12-01)
+
+Baseline (fp32 regblock QK + in-place softmax + regblock PV, per-call
+100 MB cudaMalloc): **8.19 ms**. Per-kernel standalone timing: qk 1.42 ms,
+softmax 0.69 ms, pv 1.15 ms = 3.26 ms of kernel work — the other ~5 ms of
+the 8.19 was the per-call cudaMalloc/Free + sync of the 100 MB score
+workspace (the 2d-fft lesson again).
+
+1. **Workspace cache** (S + lse allocated once, reused across calls):
+   kernel-sum 3.26 ms becomes the wall time.
+2. **Config sweeps, honestly verified.** The first sweep "found" a 0.707 ms
+   128x128 GR=4 config — it computed only half the tile rows (16 ty threads
+   x GR=4 = 64 < GB=128) and left rows unwritten. A static_assert
+   (blockDim*GR >= tile) in the sweep harness caught it; every legit config
+   lands 1.28-1.62 ms. GR=8 (8 FMA per LDS byte-pair) and cp.async
+   double-buffering measured 1.28-1.32 ms — no real gain; the fp32 FMA
+   pipe was the ceiling. Rejected.
+3. **Fused flash re-attempt (two designs).** Warp-per-row lane-per-key with
+   online softmax: correct after two bugs (uniform k-tile trip count — the
+   per-warp nend made __syncthreads divergent; the per-n `acc*corr + w*V`
+   form zeroes acc on skipped keys when corr==0 on the first -INF tile —
+   rescale must hoist out of the per-key loop), but 3.9 ms. Lane-per-key
+   score variant: fundamentally broken (lane owns BOTH a key and a dim
+   slice — key n's V contribution can only reach lane n's dims). Rejected;
+   the materialized-score pipeline stands for single-head shapes.
+4. **tf32 WMMA QK (m16n16k8, 4 warps x 16-row bands, 4 col fragments)**:
+   0.90 ms vs 1.42 fp32 regblock (**1.58x**). Debug trail: the k-sub-loop
+   (TF_K=32 needs 4x k8 sub-mmas per fragment) and the C-fragment lane
+   mapping (m16n16k8 = two m16n8k8 halves; regs {0,1}=row lane/4,
+   {2,3}=row lane/4+8, cols (lane%4)*2 +1, second half +8 cols) were both
+   wrong before the fp64 reference dump (with the REAL row stride — the
+   first dump read a 64-stride view of an M=5000-stride matrix and "lost"
+   2079 values that were actually fine). Worst score error 0.0029 vs fp64
+   — tf32-class, survives the 1e-3 tolerances end-to-end.
+5. **Softmax fused away (user launch/fusion directive)**: replaced the
+   in-place softmax pass with a row log-sum-exp kernel (lse[m] = mx +
+   log L) and folded `exp(S - lse[m])` into PV's A-staging. The M x M
+   softmax read+write (~150 MB) disappears; PV reads raw scores once.
+6. **PV A-staging coalesced**: consecutive threads now walk gk (k fastest)
+   with the smem write transposed via index arithmetic — the stride-M
+   global read becomes 128 B transactions.
+
+Result: **8.19 -> 2.235 ms (3.7x)**, 0.78 -> 2.86 TFLOPS. Multiarch
+sm_90a/sm_100a/sm_121 compile OK (tf32 WMMA is arch-neutral CUDA);
+4-language exercise PASS. Measured rejections: fp32 flash (3.9 ms),
+lane-per-key flash (broken layout), GN=128 PV (illegal access — the
+kernel body still staged GN=64 tiles; would need its own staging loop),
+GR=8 regblock (1.28 ms), cp.async double-buffer (1.32 ms).
