@@ -1,0 +1,25 @@
+New techniques from the Wafer repo — evaluate against every solved solution
+
+I extracted 12 GPU techniques (W01–W12) from wafer-ai/gpu-perf-engineering-resources that are missing from your technique docs (GPU_TECHNIQUES.md G01–G83, OPTIMIZATION_TRICKS.md T01–T50, modular-blog-techniques.md M01–M27, cuda-for-llms-techniques.md). Full write-ups with what/when/when-not, CUDA translation, per-arch availability, and sources: wafer-techniques.md in the repo root (copied there alongside GPU_TECHNIQUES.md). Read that file in full before starting.
+
+The twelve, in brief:
+- W01 Batch-invariant kernels — one fixed reduction order per output element for all batch sizes and chunkings (one fixed config, fixed-order tree combine or semaphore-ordered accumulation; never let batch size change the reduction order). Applies to split-K GEMMs, split-KV attention, reductions.
+- W02 Fixed-split-size split-KV — fix the split size (e.g. 256), not the split count, in decode attention; makes split-KV batch-invariant. Applies to flash-decoding-attention (#141) and split-kv-attention-reduction.
+- W03 KIVI — quantize the KV cache asymmetrically: keys per-channel, values per-token, 2-bit, with a full-precision residual tail. Applies to KV-cache attention kernels.
+- W04 QuaRot — Hadamard-rotation outlier removal; fuse rotations into the weights offline, online Walsh–Hadamard transform on K/V (after RoPE) in-kernel. Applies to FP4/FP8 GEMM and KV-cache attention.
+- W05 FP8 stochastic rounding — add uniform noise before truncating to FP8 so rounding error is zero-mean. Applies to FP8 GEMMs where round-to-nearest fails tolerance. Unverified: no numbers in the source — measure first.
+- W06 MInference — per-head sparse pattern selection: A-shape / Vertical-Slash / Block-Sparse; build the block index at runtime, run block-sparse attention over selected blocks only. Applies to block-sparse-kv-selection (#119) and long-context attention.
+- W07 Native Sparse Attention — three branches together: compressed (block summaries) + selected (top-k blocks) + sliding window, combined with gates. Same target as W06.
+- W08 DeepSeek Sparse Attention — learned indexer selects top-k KV per query; two-phase: cheap FP8/FP4 scoring kernel (DeepGEMM fp8_fp4_mqa_logits shape) then sparse attend. Same target as W06/W07.
+- W09 FlashInfer — block-sparse KV formats (block tables, composable layouts) and load-balanced scheduling that keeps the launch config static (CUDA-Graph-compatible). Applies to paged-attention, paged-chunked-prefill, and split-KV under static launches.
+- W10 FlashAttention-4 backward — 2-CTA DSMEM dS exchange plus a deterministic-backward option. sm_100 only; sm_90/sm_121 use the W01 tree-reduction fallback.
+- W11 Hilbert-curve tile rasterization — order CTA tiles along a Hilbert curve (2D locality, better L2 reuse than strip order). Applies to large square GEMMs; matters most on GB10 (24 MB L2).
+- W12 Multi-head latent attention — cache a low-rank latent instead of K/V; absorb the up-projections into the query/output projections so decode never materializes K/V. Applies to KV-cache-bound attention (#114 and paged/int8-KV kernels).
+
+What to do:
+1. Evaluate each W-technique against every solved solution. Where it applies but is missing, implement it.
+2. Benchmark before/after in the solution's transcript, on the same shapes, and record the verdict in TECHNIQUE_COVERAGE.md — including rejections with the structural reason.
+3. Add the W-list to the mandatory checklist for every new solution (alongside G/T/M/book).
+4. Borderline overlaps to note: W04 is partially covered by book §5.14 (one phrase, no mechanism); W10 by book §2.11/G38 (forward only); W11 by G60 (strip order, not Hilbert). The W write-up is the authority.
+
+Per-arch rules (unchanged): one file per architecture — solution_sm90.cu, solution_sm100.cu, solution_sm121.cu, shared code in solution_common.cuh; NO __CUDA_ARCH__ or any other arch-detection macros anywhere; each arch gets its own maximized variant. Arch availability: sm_90 = wgmma + TMA v1 + clusters; sm_100 = tcgen05 + TMEM + 2-SM MMA + TMA v2; sm_121 (GB10) = mma.sync/supermma only — NO wgmma, NO tcgen05, NO TMEM, NO clusters/DSMEM, NO TMA multicast; TMA itself works. W10 is the only sm_100-only entry; W08's FP4 scoring is sm_100-only; everything else applies on all three (tile sizes and MMA path differ per arch).
