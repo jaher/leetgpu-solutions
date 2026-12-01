@@ -76,3 +76,18 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
   accesses fix it. This is the clearest vectorization win in the elementwise family.
 - **Checklist**: vectorized I/O ✓ (uint4); coalescing ✓; alignment gate ✓ (uintptr check);
   smem/shuffles/tensor cores n/a (pure streaming).
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+The all-or-nothing gate (`if (npix % 4 == 0 && aligned)` → uint4, else the
+ENTIRE image scalar) is replaced by bulk+tail: the uint4 path (= 4 pixels /
+16 bytes per thread) ALWAYS runs over the first npix/4*4 pixels when the
+buffer is 16B-aligned; a 1-launch 4-thread pixel-tail kernel handles the
+remaining <4 pixels. The alignment check stays (misaligned uint4 would
+fault), but ragged npix no longer downgrades the whole image to scalar.
+
+Bench (perf shape 4096x5120 = 20.97M px and the ragged 1023x1023 =
+1,046,529 px, npix % 4 != 0): new bulk+tail 0.722 ms (232 GB/s) at the perf
+shape; 0.0125 ms at the ragged shape (in-place read+write). Harness PASS on
+all spec shapes including {1x1, 1x2, 2x2, 1x3, 3x5, 257x131}. bench.cu
+added (both shapes; spot-check skips alpha bytes — they are never inverted).
