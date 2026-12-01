@@ -491,3 +491,48 @@ assumption that must be measured, not assumed. A 20-line mma-rate probe
 is queued behind the shape sweep. If the probe says bf16/tf32 >= 1.8x,
 implement the 2-slice Ozaki kernel on the tensor path; otherwise record
 the pessimistic ceiling and stop.
+
+## Warp-specialization analysis (2026-12-01, bounded attempt, pre-implementation)
+
+Steer: producer/consumer warp split via named barriers on the FFMA path,
+sm_121-support verified first, bounded effort — if the first solid attempt
+doesn't beat 27.5 ms, record and stop.
+
+**sm_121 support check:** named barriers (`bar.sync id, count` with warp
+subsets) are PTX baseline — the compile probe (bar_test.cu, queued on the
+lock) confirms the binary builds for sm_121; baseline bar.sync needs no
+arch gate. Support is not the issue.
+
+**The blocker is arithmetic, not architecture.** Two forms:
+
+*True split* — producer warps stage, consumer warps consume, never the
+twain. The FFMA consume is a per-thread 8×8 register micro-tile: all 256
+threads of the block each own 64 outputs (128×128 = 16384 = 256×64).
+Shrinking the consumer set to 192 threads (2 producer warps) forces
+either a 128×96 tile (BN 128→96) or bigger/uneven micro-tiles. BN=96
+splits the perf shape's k-extent from 2048 to 2752 block-iterations
+(+34% A traffic per output) — a regression the +sync-savings cannot
+possibly repay. Micro-tiles of 12×8 don't tile 128×128 either.
+
+*Producer-assist* — everyone consumes, producer warps additionally own
+staging. But then the per-k-block handoff still needs all threads at the
+stage boundary (a consumer can't overwrite a stage a slow consumer is
+still reading) — i.e. the same __syncthreads we have today. The split
+reassigns ~12 cp.async issues per thread per stage, which are already
+fire-and-forget and overlap consume; measured round-4 evidence
+(software-pipelined consume variant, 29.6 ms — worse) says staging is
+NOT the bottleneck on this kernel.
+
+**Register math for the record:** FFMA kernel uses 170 regs/thread
+(ptxas); smem is 99.0 KB/block — exactly the optin limit → occupancy is
+already 1 block/SM (8 warps of 48 slots). All latency hiding must come
+from inside the block, which the 3-stage pipeline already provides;
+named barriers would replace two syncthreads per k-block with cheaper
+subset barriers, but the round-4 experiments (LDS.128 being the one that
+won) say the consume loop is compute/issue-bound, not sync-bound.
+
+**Decision (per the steer's bounded-effort rule):** the only buildable
+form provably changes the tile shape for the worse, and the form that
+keeps the tile shape provably doesn't remove the sync. Recording the
+analysis and stopping — the FFMA path's 27.5 ms stands as the final
+number.
