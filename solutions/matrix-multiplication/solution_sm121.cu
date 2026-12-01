@@ -545,9 +545,17 @@ mm_ffma_kernel(const float* __restrict__ A, const float* __restrict__ B,
             #pragma unroll
             for (int i = 0; i < 8; i++)
                 ar[i] = sA[(trow + i) * MM_BK + (kk ^ (((trow + i) & 3) << 3))];
-            #pragma unroll
-            for (int j = 0; j < 8; j++)
-                br[j] = sB[kk * MM_B_STRIDE + tcol + j];
+            // B row as 2x LDS.128 (tcol*4B = tx*32B — 16B-aligned): halves
+            // the B-read instruction count
+            {
+                const float* brow = sB + kk * MM_B_STRIDE + tcol;
+                unsigned b0 = (unsigned)__cvta_generic_to_shared(brow);
+                unsigned b1 = (unsigned)__cvta_generic_to_shared(brow + 4);
+                asm volatile("ld.shared.v4.f32 {%0,%1,%2,%3}, [%4];\n"
+                             : "=f"(br[0]), "=f"(br[1]), "=f"(br[2]), "=f"(br[3]) : "r"(b0));
+                asm volatile("ld.shared.v4.f32 {%0,%1,%2,%3}, [%4];\n"
+                             : "=f"(br[4]), "=f"(br[5]), "=f"(br[6]), "=f"(br[7]) : "r"(b1));
+            }
             #pragma unroll
             for (int i = 0; i < 8; i++)
                 #pragma unroll

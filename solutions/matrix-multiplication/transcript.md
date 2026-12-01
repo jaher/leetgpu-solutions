@@ -431,3 +431,27 @@ is pure GEMM pipelining polish (deeper unrolling, better smem scheduling,
 possibly warp specialization) — the accuracy wall is GONE on this path:
 the fp32 accumulate passes the tolerance with 100x margin, no split
 needed.
+
+## Gap-closing round 4: LDS.128 B reads (2026-12-01) — and the campaign verdict
+
+Round 4's mandate: close the remaining ~6%-of-peak with pipelining polish.
+Three experiments, all serialized under the shared GB10 bench lock:
+
+- **BK=16 / 4-stage**: 33.3 ms and a correctness FAIL (the XOR swizzle's
+  `<<3` flip crosses a 16-wide row — the swizzle granularity is baked to
+  BK=32). Not pursued; the BK=32 3-stage design stands.
+- **Software-pipelined consume** (shadow ar/br registers, next-kk loads
+  before the FMA): 29.6 ms — WORSE than 28.2. The 16 shadow registers add
+  pressure; ptxas was already overlapping LDS with FMA.
+- **LDS.128 B reads** (2x `ld.shared.v4.f32` per row instead of 8 scalar
+  loads; tcol*4B = tx*32B so both vectors are 16B-aligned):
+  **28.2 -> 27.5 ms / 15.00 TFLOPS.** The A loads cannot vectorize (8
+  different swizzled rows per thread) — this knob only exists on the B side.
+
+Campaign verdict after four rounds: **43.74 -> 27.49 ms** (9.43 -> 15.00
+TFLOPS = 38% of the 39.4 TFLOPS FFMA peak; cuBLAS 24.28 ms / 16.98 = 43%).
+Ratio to cuBLAS: 0.88x (from 0.56x). The marginal experiment cost is now
+> 1 ms per knob tried against expected gains well under 1 ms — the
+pipelining-polish campaign is complete. Both paths remain in the file:
+the fp32 FFMA kernel (default, corner 4.0e-6) and the 3xTF32 tensor kernel
+(MM_TF32=1, corner 2.9e-5), picker per shape.
