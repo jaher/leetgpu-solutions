@@ -126,6 +126,20 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
 
         // --- consume: 4 k8-chunks; fragments from smem --------------------------
         const int m0 = warp * 16 + g;
+        // A fragments are f-INDEPENDENT: load all 4 ks-chunks once per
+        // k-block and reuse across the 16 column fragments (4x fewer A
+        // loads per k-block)
+        float A_all[4][4];
+        {
+            #pragma unroll
+            for (int ks = 0; ks < MM_BK; ks += 8) {
+                int sw0 = (m0 & 3) << 3, sw8 = ((m0 + 8) & 3) << 3;
+                A_all[ks >> 3][0] = sA[m0 * MM_BK + (ks + t) ^ sw0];
+                A_all[ks >> 3][1] = sA[(m0 + 8) * MM_BK + (ks + t) ^ sw8];
+                A_all[ks >> 3][2] = sA[m0 * MM_BK + (ks + t + 4) ^ sw0];
+                A_all[ks >> 3][3] = sA[(m0 + 8) * MM_BK + (ks + t + 4) ^ sw8];
+            }
+        }
         #pragma unroll
         for (int f = 0; f < 16; f++) {
             // correction accumulators live OUTSIDE the ks loop and merge ONCE
@@ -135,14 +149,8 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
             int n0 = f * 8 + g;
             #pragma unroll
             for (int ks = 0; ks < MM_BK; ks += 8) {
-                float araw[4], braw[2];
-                {
-                    int sw0 = (m0 & 3) << 3, sw8 = ((m0 + 8) & 3) << 3;
-                    araw[0] = sA[m0 * MM_BK + (ks + t) ^ sw0];
-                    araw[1] = sA[(m0 + 8) * MM_BK + (ks + t) ^ sw8];
-                    araw[2] = sA[m0 * MM_BK + (ks + t + 4) ^ sw0];
-                    araw[3] = sA[(m0 + 8) * MM_BK + (ks + t + 4) ^ sw8];
-                }
+                float braw[2];
+                const float* araw = A_all[ks >> 3];
                 braw[0] = sB[(ks + t) * MM_B_STRIDE + n0];
                 braw[1] = sB[(ks + t + 4) * MM_B_STRIDE + n0];
                 // tf32 split in registers
