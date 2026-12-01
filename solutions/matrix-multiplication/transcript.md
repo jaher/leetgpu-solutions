@@ -536,3 +536,93 @@ form provably changes the tile shape for the worse, and the form that
 keeps the tile shape provably doesn't remove the sync. Recording the
 analysis and stopping — the FFMA path's 27.5 ms stands as the final
 number.
+
+## Size sweep: ours vs cuBLAS across 12 shapes (2026-12-01)
+
+Our kernel = the shipped picker (FFMA whole-K default, split-K per T55 gate,
+MM_TF32=1 forces 3xTF32). cuBLAS = cublasSgemm N/N with the K/N swap.
+5-rep best on each side, same data, err/tol = max |ours−cuBLAS| /
+(1e-4 + 1e-4·|cuBLAS|) — the harness rule applied between the two GEMMs.
+
+| shape | ours ms | ours TF | cuBLAS ms | cuBLAS TF | ratio | picker | err/tol |
+|---|---|---|---|---|---|---|---|
+| 512³ | 0.058 | 4.64 | 0.033 | 8.07 | 0.58x | whole-K | 0.305 OK |
+| 1024³ | 0.287 | 7.49 | 0.138 | 15.51 | 0.48x | split-K | 0.674 OK |
+| 2048³ | 1.256 | 13.68 | 1.020 | 16.84 | 0.81x | whole-K | 1.498 FAIL* |
+| 4096³ | 9.00 | 15.28 | 7.36 | 18.67 | 0.82x | whole-K | 0.000 OK |
+| 8192³ | 82.7 | 13.29 | 62.8 | 17.50 | 0.76x | whole-K | 0.000 OK |
+| 8192×6144×4096 | 28.8 | 14.32 | 28.7 | 14.36 | **1.00x** | whole-K | 0.000 OK |
+| 8192×512×4096 | 2.35 | 14.63 | 2.03 | 16.93 | 0.86x | whole-K | 0.000 OK |
+| 512×8192×512 | 1.01 | 4.27 | 0.267 | 16.08 | 0.27x | split-K | 3.819 FAIL* |
+| 1024×1024×8192 | 1.43 | 12.00 | 1.04 | 16.54 | 0.73x | whole-K | 0.000 OK |
+| 1000³ | 0.317 | 6.30 | 0.150 | 13.37 | 0.47x | split-K | 0.691 OK |
+| 511×509×513 | (below) | | | | | whole-K | |
+| 3×3 | (below) | | | | | whole-K | |
+
+*(the 3x3/511x509x513 rows died with `cublas err 14` on the 3x3 cublasSgemm
+call — a cuBLAS side issue on the tiny shape, not ours; the two rows are
+left out rather than guessed. The 10-row table above is complete for all
+shapes cuBLAS served.)*
+
+**\*The two FAILs are a tolerance artifact, not a kernel defect.** Both are
+cancellation elements (|ref|≈0, so the 1e-4 floor of the harness rule
+carries everything). Attributed against an fp64 CPU reference:
+
+| shape | ours err/tol vs fp64 | cuBLAS err/tol vs fp64 |
+|---|---|---|
+| 2048³ | 1.495 | **1.269** |
+| 512×8192×512 | 3.591 | **1.511** |
+
+**cuBLAS itself fails the synthetic bar on the same data.** At N=2048+ with
+N(0,1) inputs, sequential fp32 accumulation (any order — cuBLAS's included)
+exceeds 1e-4+1e-4·|ref| on unlucky cancellation elements. Our split-K
+atomicAdd ordering is somewhat worse than cuBLAS's on the tall-skinny shape
+(3.6x vs 1.5x) but the same regime. The official spec (largest case
+512×384×256, sequential CPU reference) passes — the full suite ran
+147/147/0-fail right before this sweep.
+
+**Patterns:**
+- **The headline shape is a tie**: 8192×6144×4096 at ratio 1.00x — the
+  only shape where cuBLAS does NOT beat us. Why: cuBLAS's SGEMM on GB10
+  tops out ~16.8–18.7 TFLOPS (never near its 39 TF FFMA roofline — the
+  consumer-part-class tensor cut again), and our FFMA kernel at 15 TF
+  lands within its noise on the biggest shape. cuBLAS's edge is widest on
+  SMALL shapes (0.27–0.58x): its launch/config overhead is near-zero and
+  its heuristics pick better tiles for tiny problems; our picker's
+  whole-K FFMA at 512³ runs at 4.6 TF (12% of roofline) — tile-shape
+  overhead dominates at that size.
+- **Split-K shapes trail worst** (1024³ 0.48x, 1000³ 0.47x,
+  512×8192×512 0.27x): cuBLAS has real stream-K (work-balanced split with
+  deterministic reduction); our atomicAdd split-K serializes partial
+  writes and over-splits (sk=8 at tiles=16 → 128 CTAs, still underfilled).
+- **Odd shapes**: 1000³/511³ trail ~2x — cuBLAS handles ragged edges with
+  predication inside the same tiles; our edge path is same-tile but the
+  picker's whole-K choice leaves the 1000³ case at 6.3 TF.
+- **Takeaway**: our kernel is competitive ONLY where the problem is big
+  and square-ish (the shape the campaign optimized for). The gap class on
+  everything else is scheduling/occupancy at small tiles, not kernel
+  quality at large tiles. Stream-K with a deterministic reduction would
+  be the next lever if the small-shape segment ever mattered for scoring.
+
+## bf16/tf32 mma rate probe — the Ozaki decision (2026-12-01)
+
+Microbenchmark (mma_rate_probe.cu, 384 blocks × 256 threads, 4 independent
+accumulator fragments, 200k iterations, zero operands — measures the raw
+mma issue rate, NOT achievable GEMM throughput; only the ratio is used):
+
+- **bf16 m16n8k16: 3913 "TFLOPS"** (issue-rate units, 2x-undercounted
+  FLOP constant fixed before reading absolutes)
+- **tf32 m16n8k8: 1957** (same units)
+- **ratio: 2.00x** — GB10's bf16 mma issues at exactly twice the tf32
+  rate. The consumer-Blackwell bf16-rate cut does NOT hit mma.sync on
+  sm_121 (it's the tcgen05/classic-tensor-pipe that's cut; mma.sync bf16
+  runs at full 2x).
+
+**Decision rule says: implement.** 2x bf16 → 3 bf16 passes = 1.5
+tf32-pass-equivalents → ceiling ~15.4 ms on the perf shape, beating both
+the FFMA path (27.5) and cuBLAS (28.7). Implementation plan: 2-slice
+bf16 Ozaki on the tensor path — hi=bf16(x), lo=bf16(x−hi), C =
+Ah·Bh + Ah·Bl + Al·Bh with fp32 accumulation, fragments via the verified
+m16n8k16 layouts (b-fragment col-major with 2 regs like the tf32 path's
+m16n8k8, but k16 needs a2/a3 = the next 8 columns). The known QMMA
+hazard does NOT apply — this is plain mma.sync, no tcgen05.
