@@ -167,3 +167,11 @@ the Development section; v17 re-measured 162–164 ms across runs.)
   fragments don't compile on CUDA 13 (even for sm_90). Tensor-core plans
   for fp32-attention at 1e-4 tolerance need the split-fp16 trick or
   mma.sync with tf32 (same precision problem) — so fp32 SIMT it is.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+Evaluated for bulk+tail; landed as an ALIGNMENT FALLBACK with the
+rationale in source: rows have stride head_dim and head bases are
+b*H*D + h*D, so head_dim % 4 != 0 misaligns every float4 tile stage and O
+store. The warp-scalar kernel covers head_dim % 4 != 0; the perf shape
+D=128 always takes the float4 path. Harness PASS.
