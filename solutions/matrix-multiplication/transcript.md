@@ -175,3 +175,45 @@ the handoff kernel, both fixed and verified:
 
 **44.2 -> 39.51 ms / 10.44 TFLOPS** (perf shape), harness PASS, corner
 2.9e-5 vs the 1e-4 bar. vs cuBLAS 24.28 ms: ratio 0.61x (was 0.56x).
+
+## Gap-closing round 2: swizzle, split-K, picker (2026-12-01, main session)
+
+After round 1 (cp.async 3-stage + the two bug fixes, 39.5 ms), the technique
+sequence from the user's cuBLAS order:
+
+- **T57 block swizzle for L2**: measured 40.2 ms — REJECTED. At this shape
+  every tile streams its operands from DRAM once regardless of order; L2
+  reuse is not the bottleneck (the tensor pipe is).
+- **16B cp.async staging**: the per-element 4B copies became 4-float vectors
+  with a scalar edge path inside the same launch (T59 principle).
+  **39.5 -> 33.6 ms (12.27 TFLOPS).**
+- **A-tile bank conflicts**: lanes (g,t) read bank (32g+t)%32 = t repeated
+  over 8 rows — a 4-way conflict. Padding the stride breaks 16B cp.async
+  alignment (crashed: GB10 optin cap is 99 KB and the padded layout missed
+  it); an in-row XOR swizzle (store col = k ^ ((m&3)<<3), unswizzled at
+  consume) spreads banks per row with zero smem cost. **33.6 -> 31.6 ms
+  (13.04 TFLOPS).**
+- **f-independent A-fragment hoist**: A values depend on (warp row, k-chunk,
+  lane) but not on the column fragment — load 4 k8-chunks once per k-block,
+  reuse across all 16 fragments. **31.6 -> 30.8 ms (13.37 TFLOPS).**
+- **T53 split-K + T55 per-shape picker**: whole-K kernel when the tile grid
+  fills >= 2 waves (direct vectorized epilogue); split-K with BK-aligned
+  k-ranges + fp32 atomicAdd partials when tiles < 96. Two bugs found and
+  fixed: k boundaries must be BK-granular (16B cp.async alignment —
+  misaligned-address crash), and the launcher's grid.z=sk multiplied every
+  range launch by sk copies (each launch already covers all tiles — caught
+  by the per-range error map: error scaled linearly with sk). Perf shape
+  takes the sk1 path as designed (~31 ms); **1024^3: 0.334 -> 0.293 ms
+  (6.4 -> 7.34 TFLOPS**; cuBLAS 0.137 ms — still 2.1x ahead there**)**.
+- Rejected: 4-stage BK=16 (37.1 ms — less k-depth per stage); A-split hoist
+  into registers (30.9-32.2 ms band — neutral, the cvt cost is already off
+  the critical path).
+- Larger tiles (256x128) need > 99 KB smem at BK=32 x3 stages — over the
+  GB10 optin cap (verified sharedMemPerBlockOptin = 99.0 KB); not attemptable
+  without giving up pipeline depth.
+
+State: **30.9-31.6 ms / 13.0-13.4 TFLOPS** vs cuBLAS 24.28 ms / 16.98
+(ratio 0.78x, was 0.56x at the round start). The remaining gap is the 3xTF32
+3-pass tax (3 tensor ops per fp32-dot vs cuBLAS's 1 fp32 FMA pass at ~60%
+of the FFMA peak). Honest options recorded for later: Ozaki-scheme
+substitution (report G2), deeper warp specialization, or accepting the gap.
