@@ -66,3 +66,20 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
 - **Bench** (32M elems/array: 256 MB read + 256 MB write, 50 iters): v1 scalar **2.387 ms** (224.9 GB/s); v2 float4 **2.378 ms** (225.7 GB/s).
 - **Verdict**: tie at DRAM peak; float4 kept per mandate (4x fewer issued instructions; identical throughput).
 - **Checklist**: vectorized I/O ✓ (float4, `N%4==0`); coalescing ✓ (both paths); smem tiling n/a; shuffles n/a; tensor cores n/a.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+The all-or-nothing gate (`if (N % 4 == 0)` → float4, else the ENTIRE array
+scalar) is replaced by bulk+tail: the float4 path (4 A + 4 B elements per
+thread, two consecutive float4 stores) ALWAYS runs over the first N/4*4
+elements; a 1-launch 4-thread tail kernel handles the remaining <4
+elements (their output at 2*(n4*4) onward stays 8B-aligned, so the scalar
+tail stores are still cheap). Ragged N no longer downgrades the whole
+array to scalar.
+
+Bench (perf shape N=25M and the ragged N=24,999,999): new bulk+tail
+1.816 ms (220 GB/s) even-N; 2.027 ms (197 GB/s) ragged-N — the ragged
+shape's tail writes (8-byte stores at an odd float4 boundary) cost some
+bandwidth, but the alternative was the ENTIRE array at scalar width.
+Harness PASS on {1,2,3,16,255,1000,25000000}, worst spot-error 0.
+bench.cu added.

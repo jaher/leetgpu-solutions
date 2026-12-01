@@ -48,3 +48,20 @@ subtracting the head columns per row.
 Phase-2 languages: **Triton** BLOCK_C sweep 1024→4096 flat at 2.04–2.16 ms
 (kept 2048/w8 at 2.05); **PyTorch** int32 accumulation 9.15 → 2.15 ms (4x;
 int64 exact for the spec's value ranges — the perf case sums to ~6.6e8).
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+The remaining `span % 4 == 0` all-or-nothing gate is removed: the
+floor-aligned int4 kernel (int4 bulk + head over-read exclusion + <4-column
+scalar tail, all INSIDE the kernel — the edge elements are handled by the
+threads that own them, same launch) now serves EVERY span >= 4. A perfectly
+aligned span degenerates to the pure-int4 bulk (head/tail loops empty), so
+the old aligned-only f4 kernel is deleted; ragged spans no longer even
+appear to have a scalar-downgrade branch. M % 4 != 0 still takes the
+scalar kernel (int4 row bases would fault, not merely slow).
+
+Bench (perf shape 10000x10000, rows 0..9998, cols 1..9999 — ragged span,
+the previously-scalar case): 1.763 ms (227 GB/s), unchanged from the
+unaligned-kernel round (this shape already took the int4+tail path). The
+change is structural: the aligned-span branch and its gate are gone.
+Harness PASS. bench.cu unchanged.

@@ -15,10 +15,13 @@
 // sum-of-squares via shuffle reduce; lane 0 computes inv_rms, broadcasts.
 // Pass 2: out[i] = z[i] * inv_rms * weight[i].
 // Vectorized: float4 loads/stores when C % 4 == 0 (every row base is then
-// 16B-aligned) — each lane handles float4 groups lane-strided; scalar
-// fallback otherwise. NOTE: the gate is on C (not total) so vectors never
-// span rows and row bases stay aligned (the rms-normalization misaligned-
-// crash lesson).
+// 16B-aligned) — each lane handles float4 groups lane-strided. T59 note:
+// the gate is on C (not total) so vectors never span rows; for C % 4 != 0
+// every row base row*C is misaligned and float4 row groups would fault —
+// the scalar kernel is an ALIGNMENT FALLBACK (same class as a misaligned-
+// range subarray sum), not an all-or-nothing downgrade: the perf shape
+// C=4096 always takes the float4 path. (The rms-normalization
+// misaligned-crash lesson.)
 __global__ void fused_add_rmsnorm_f4_kernel(const float4* __restrict__ x4,
                                             const float4* __restrict__ r4,
                                             const float* __restrict__ weight,

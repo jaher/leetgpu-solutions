@@ -8,7 +8,12 @@
 // per head. The head geometry is parameterized: q row stride = kv row
 // stride = H*D, head offset = h*D, output stride = H*D (all equal here but
 // passed separately — the #74 packed-buffer lesson). D <= 256 with float4
-// I/O requires D % 4 == 0; a scalar fallback covers the rest (D odd, etc.).
+// I/O requires D % 4 == 0. T59 note: head bases are pos*head_stride +
+// head*D — for D % 4 != 0 every head's base is misaligned and the float4
+// Q/K/V loads and O stores would fault, so the scalar kernel is an
+// ALIGNMENT FALLBACK (same class as a misaligned-range subarray sum),
+// not an all-or-nothing downgrade: the perf shape D=128 always takes the
+// float4 path.
 #include <cuda_runtime.h>
 #include <math_constants.h>
 

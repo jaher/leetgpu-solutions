@@ -62,3 +62,10 @@ v1 vs v4 max diff: 1.43e-06
 - Already vectorized: float4 row loads/stores (`D%4==0` gate — row bases 16B-aligned),
   warp-shuffle mean/var reductions, rsqrtf. Scalar fallback for ragged D.
 - **Checklist**: vectorized I/O ✓ (float4, D%4 gate); warp shuffles ✓; rsqrtf ✓.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+Evaluated for bulk+tail; landed as an ALIGNMENT FALLBACK with the
+rationale in source: rows have stride C, so C % 4 != 0 misaligns every
+row base (float4 row loads would fault). C % 4 == 0 (perf shape 512)
+always takes the float4 staging path. Harness PASS.

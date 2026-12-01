@@ -31,11 +31,16 @@ __global__ void groupnorm_kernel(const float* __restrict__ X, const float* __res
     int tid = threadIdx.x;
     int nt = blockDim.x;
 
-    // pass 1: sum and sum of squares (single traversal; float4 only when
-    // HW % 4 == 0 so vectors never span channels and base stays aligned)
+    // pass 1: sum and sum of squares (single traversal). T59 bulk+tail:
+    // the sum is order-independent, so the float4 bulk covers gsize/4*4
+    // elements whenever the group base is 16B-aligned — i.e. whenever
+    // gsize % 4 == 0 (base = ng*gsize), which is a superset of the old
+    // HW % 4 == 0 gate (e.g. HW=6, cg=2 -> gsize=12 vectorizes now). The
+    // <4-element remainder is scalar-summed in the same kernel.
     float s = 0.0f, ss = 0.0f;
     int HW = H * W;
-    bool use4 = (HW % 4 == 0);
+    bool use4 = (gsize % 4 == 0);       // pass 1: order-independent, alignment-only
+    bool use4p2 = (HW % 4 == 0);        // pass 2: vectors must not span channels
     const float4* x4 = (const float4*)(X + base);
     long long n4 = use4 ? (gsize / 4) : 0;
     if (use4) {
@@ -80,7 +85,7 @@ __global__ void groupnorm_kernel(const float* __restrict__ X, const float* __res
     int cg = C / G;  // channels per group
     int g = ng % G;
     int c0 = g * cg;
-    if (use4) {
+    if (use4p2) {
         float4* y4 = (float4*)(Y + base);
         for (long long i = tid; i < n4; i += nt) {
             float4 v = x4[i];
@@ -95,7 +100,9 @@ __global__ void groupnorm_kernel(const float* __restrict__ X, const float* __res
             y4[i] = r;
         }
     }
-    for (long long i = n4 * 4 + tid; i < gsize; i += nt) {
+    // pass 2 remainder: when vectors are channel-unsafe (HW % 4 != 0) the
+    // whole group is scalar; otherwise only the <4-element tail
+    for (long long i = (use4p2 ? n4 * 4 : 0) + tid; i < gsize; i += nt) {
         int c = c0 + (int)(i / HW);
         Y[base + i] = (X[base + i] - mean) * inv_std * gamma[c] + beta[c];
     }

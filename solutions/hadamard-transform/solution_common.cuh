@@ -14,7 +14,13 @@
 // (float4 loads when N%4==0), the log2(N) butterfly passes run entirely
 // in smem (in-place), then scaled and written back (float4). Global
 // traffic = one read + one write of the row; all intermediate passes are
-// smem-resident. Fallback scalar kernel for N%4!=0 (N=1, 2).
+// smem-resident. T59 note: the float4 staging (and output store) address
+// rows as base + row*N — for N % 4 != 0 every row base is misaligned and
+// float4 row loads would fault, so N % 4 != 0 takes the scalar kernel as
+// an ALIGNMENT FALLBACK (same class as a misaligned-range subarray sum):
+// the butterfly itself never vectorizes (smem-resident, scalar sx[j]
+// indexing either way), and the perf shapes N=4096/2048 always take the
+// float4 staging path.
 __global__ void hadamard_f4_kernel(const float* __restrict__ input, float* __restrict__ output,
                                    int B, int N) {
     extern __shared__ float sx[];

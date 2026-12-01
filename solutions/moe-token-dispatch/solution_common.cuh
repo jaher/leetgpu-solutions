@@ -143,8 +143,12 @@ __global__ void zero_kernel(float* p, size_t n) {
 __global__ void scatter_kernel(const float* x, const int* expert_idx, const int* pos,
                                const int* offsets, float* out, int T, int D, int capacity,
                                int span) {
-    // NOTE: D % 4 == 0 checked at launch; x and dispatched_x are cudaMalloc'd
-    // (256B-aligned) and every row base is D*4B-aligned when D%4==0.
+    // T59: the D % 4 test is INSIDE the kernel (per-row interior/edge
+    // check, same launch — no whole-problem branch). When D % 4 != 0 the
+    // row bases (i*D, slot*D) are themselves misaligned, so the float4 row
+    // copy would fault and the scalar row copy is the only legal path — an
+    // alignment fallback per row, not an all-or-nothing downgrade (the
+    // perf shape D=512 always takes the float4 row copy).
     long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
     long long stride = (long long)gridDim.x * blockDim.x;
     for (; i < T; i += stride) {

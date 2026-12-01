@@ -29,7 +29,7 @@ __global__ void ds_kernel(const float* __restrict__ Q, const float* __restrict__
     }
 }
 
-__global__ void pv_kernel(const float* __restrict__ S, const float* __restrict__ V,
+__global__ void bench_pv_kernel(const float* __restrict__ S, const float* __restrict__ V,
                           float* __restrict__ output, int N, int D) {
     long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
     long long total = (long long)N * D;
@@ -139,7 +139,7 @@ __global__ void fused_kernel(const float* __restrict__ Q, const float* __restric
 #define CKF 64
 #define KDF 16
 
-__global__ void fused_rb_kernel(const float* __restrict__ Q, const float* __restrict__ K,
+__global__ void bench_fused_rb_kernel(const float* __restrict__ Q, const float* __restrict__ K,
                                 const float* __restrict__ V, float* __restrict__ output, int N,
                                 int D, float inv_scale, float gamma) {
     extern __shared__ float dyn[];
@@ -267,7 +267,7 @@ int main() {
     };
     auto v1 = [&](int) {
         ds_kernel<<<65535, 256>>>(dQ, dK, dS, N, D, inv_scale, gamma);
-        pv_kernel<<<(int)((n + 255) / 256), 256>>>(dS, dV, dO, N, D);
+        bench_pv_kernel<<<(int)((n + 255) / 256), 256>>>(dS, dV, dO, N, D);
     };
     time("v1 two-kernel", v1);
     time("v3 two-kernel + float4 PV", [&](int) {
@@ -281,10 +281,10 @@ int main() {
     {
         size_t smem = (size_t)(RRF + CKF) * KDF * 4 + (size_t)CKF * D * 4 +
                       (size_t)RRF * CKF * 4;
-        cudaFuncSetAttribute(fused_rb_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize,
+        cudaFuncSetAttribute(bench_fused_rb_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize,
                              (int)smem);
         time("v4 fused regblock 64x64 (shipped)", [&](int) {
-            fused_rb_kernel<<<N / RRF, 256, smem>>>(dQ, dK, dV, dO, N, D, inv_scale, gamma);
+            bench_fused_rb_kernel<<<N / RRF, 256, smem>>>(dQ, dK, dV, dO, N, D, inv_scale, gamma);
         });
     }
 // cross-check

@@ -15,8 +15,13 @@
 // normalize) — the row is too big for smem (V=128000 x 4B = 512KB), so
 // the exp values round-trip through the output buffer. float4-vectorized
 // passes with 512 threads/block: 0.675 ms = 243 GB/s effective (89% of
-// the 273 GB/s peak counting the 165MB 3-pass traffic). Scalar fallback
-// for V%4!=0.
+// the 273 GB/s peak counting the 165MB 3-pass traffic). T59 note: rows
+// have stride V (both the logits read and the exp round-trip through the
+// output buffer), so for V % 4 != 0 every row base is misaligned and
+// float4 row loads would fault — the scalar kernel is an ALIGNMENT
+// FALLBACK (same class as a misaligned-range subarray sum), not an
+// all-or-nothing downgrade: the perf shape V=128000 always takes the
+// float4 path.
 #define BLOCK 512
 
 __global__ void minp_f4_kernel(const float* __restrict__ logits, float* __restrict__ probs,

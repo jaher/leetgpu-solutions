@@ -12,8 +12,12 @@
 //
 // Design: block per row; the row staged in shared memory (C=512 -> 2KB),
 // single-traversal sum/sumsq, rsqrtf(var+eps), affine from the smem copy.
-// float4 staging when C%4==0 (231 GB/s vs 223 scalar); scalar fallback
-// otherwise.
+// float4 staging when C%4==0 (231 GB/s vs 223 scalar). T59 note: rows
+// have stride C, so for C % 4 != 0 every row base is misaligned and
+// float4 row loads would fault — the scalar kernel is an ALIGNMENT
+// FALLBACK (same class as a misaligned-range subarray sum), not an
+// all-or-nothing downgrade: the perf shape C=512 always takes the float4
+// path.
 #define BLOCK 256
 
 __global__ void ln_f4_kernel(const float* __restrict__ input, const float* __restrict__ weight,

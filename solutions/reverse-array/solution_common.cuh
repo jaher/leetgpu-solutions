@@ -6,29 +6,46 @@
 #include <cuda_runtime.h>
 
 // Reverse the array in place.
-// Scalar path: thread i swaps input[i] <-> input[N-1-i] for i < N/2.
-// Vectorized path (N % 4 == 0): view the array as n4 float4 blocks; block t
-// from the start swaps with block n4-1-t from the end with all four
-// components reversed (so element order within the pair flips too). Each
-// thread does one 128-bit load + one 128-bit store per half-block.
-__global__ void reverse_f4_kernel(float4* __restrict__ v, int n4) {
+// Bulk + tail (T59): thread i (i in [0, n4), n4 = N/4) owns the four
+// position pairs (4i+c, N-1-4i-c) whose smaller side is 4i+c — every
+// position belongs to exactly one pair, so each position is written by
+// exactly one thread (race-free; both sides of a pair are read before
+// either is written). Bulk (N % 4 == 0): both sides are aligned float4
+// loads/stores — mirror block n4-1-i receives the components reversed.
+// When N % 4 != 0 the partners of a thread span two blocks, so those
+// threads fall back to scalar loads/stores for just the active pairs —
+// the all-or-nothing `if (N % 4 == 0)` gate is gone (a few leftover
+// elements never downgrade the whole array to scalar).
+__global__ void reverse_f4_kernel(float* __restrict__ v, int n4, int N) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    int j = n4 - 1 - i;
-    if (i < j) {
-        float4 a = v[i];
-        float4 b = v[j];
-        // reverse components of each block
-        float4 ar = make_float4(a.w, a.z, a.y, a.x);
-        float4 br = make_float4(b.w, b.z, b.y, b.x);
-        v[i] = br;
-        v[j] = ar;
-    } else if (i == j) {
-        // middle block (odd n4): reverse components in place
-        float4 a = v[i];
-        v[i] = make_float4(a.w, a.z, a.y, a.x);
+    if (i >= n4 || 8 * i >= N - 1) return;  // i >= n4, or all pairs inactive
+    const float4 a = *(const float4*)(v + 4 * i);
+    const float mine[4] = {a.x, a.y, a.z, a.w};
+    if ((N & 3) == 0) {
+        // bulk: all four pairs of every non-idle thread are active and the
+        // partners land in mirror block n4-1-i, components reversed —
+        // aligned float4 load + two aligned float4 stores
+        const float4 b = *(const float4*)(v + 4 * (n4 - 1 - i));
+        *(float4*)(v + 4 * (n4 - 1 - i)) = make_float4(mine[3], mine[2], mine[1], mine[0]);
+        *(float4*)(v + 4 * i) = make_float4(b.w, b.z, b.y, b.x);
+        return;
+    }
+    // ragged N (or center-straddling thread): scalar path for the active
+    // pairs only (inactive components stay untouched — their writers are
+    // the threads that own them as the smaller side)
+    for (int c = 0; c < 4; c++) {
+        int q = 4 * i + c;
+        int p = N - 1 - q;
+        if (q >= p) continue;
+        float m = mine[c];
+        float o = v[p];
+        v[q] = o;
+        v[p] = m;
     }
 }
 
+// scalar path: only for N < 8, where a float4 block would pair with
+// itself; thread i swaps (i, N-1-i)
 __global__ void reverse_array(float* __restrict__ input, int N) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     int j = N - 1 - i;
@@ -41,10 +58,11 @@ __global__ void reverse_array(float* __restrict__ input, int N) {
 
 // input is device pointer
 extern "C" void solve(float* input, int N) {
-    if (N % 4 == 0) {
-        int n4 = N / 4;
-        reverse_f4_kernel<<<(n4 + 255) / 256, 256>>>((float4*)input, n4);
+    int n4 = N / 4;
+    if (n4 >= 2) {
+        reverse_f4_kernel<<<(n4 + 255) / 256, 256>>>(input, n4, N);
     } else {
+        // N < 8: one float4 block would pair with itself — plain scalar
         reverse_array<<<(N + 255) / 256, 256>>>(input, N);
     }
     cudaDeviceSynchronize();

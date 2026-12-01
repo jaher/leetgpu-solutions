@@ -106,3 +106,11 @@ radix 42 ms, LCE 107 ms) so correctness-first ships.
   kernels.** acc[D] lives entirely in registers; D=128 halves occupancy vs
   D=64 (measured: 3.2 → 0.37 TFLOPS with the untemplated acc[256]). Size
   accumulators by template bucket, not by worst case.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+Evaluated for bulk+tail; landed as an ALIGNMENT FALLBACK with the
+rationale in source: head bases are pos*head_stride + head*D, so
+D % 4 != 0 misaligns every head's float4 Q/K/V loads and O stores. The
+scalar kernel covers D % 4 != 0; the perf shape D=128 always takes the
+float4 path. Harness PASS.

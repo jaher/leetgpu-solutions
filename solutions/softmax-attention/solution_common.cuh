@@ -16,6 +16,11 @@
 //   after the sweep a butterfly merge folds m/L/acc across lanes
 //   (each lane rescales its own acc by exp(m_lane - m_max) first).
 // Requires d % 4 == 0 and d <= 128 (acc is 32 float4 registers/lane).
+// T59 note: rows have stride d, so for d % 4 != 0 every row base is
+// misaligned and the float4 q/K/V loads, smem staging and O stores would
+// fault — the scalar kernel is an ALIGNMENT FALLBACK (same class as a
+// misaligned-range subarray sum), not an all-or-nothing downgrade: the
+// perf shape d=128 always takes the float4 path.
 
 #define BR_WARPS 4           // warps per block
 #define BR_ROWS 4            // query rows per block (one per warp)

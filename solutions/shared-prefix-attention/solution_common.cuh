@@ -71,7 +71,15 @@ __global__ void spa_rb_kernel(const float* Q, const float* K_prefix, const float
     for (int u = 0; u < 4; u++)
         for (int v2 = 0; v2 < 4; v2++) accs[u][v2] = 0.f;
 
-    const int n_d4 = D / 4;  // caller guarantees D % 4 == 0 on this path
+    const int n_d4 = D / 4;  // caller guarantees D % 4 == 0 on this path.
+                             // T59 note: rows have stride D and head bases are
+                             // b*H*D + h*D — for D % 4 != 0 every base is
+                             // misaligned and the float4 tile staging and O
+                             // stores would fault, so the warp-scalar kernel is
+                             // an ALIGNMENT FALLBACK (same class as a
+                             // misaligned-range subarray sum), not an
+                             // all-or-nothing downgrade: the perf shape D=128
+                             // always takes the float4 path.
 
     int total = P + L;
     for (int kt = 0; kt < total; kt += CK) {

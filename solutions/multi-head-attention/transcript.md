@@ -79,3 +79,11 @@ fp32 spec tolerance chain doesn't admit at dk=1024 with 1e-4 tolerances.
 
 Phase-2 note: triton/pytorch already converted to fp32 in the sweep
 commit (0.13/0.51 ms at their smaller spec shapes).
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+Evaluated for bulk+tail; landed as an ALIGNMENT FALLBACK with the
+rationale in source: head bases are head*dk into rows of d_model, so
+dk % 4 != 0 misaligns every head's q/K/V loads and O stores (float4 would
+fault). The scalar flash kernel covers dk % 4 != 0; the perf shape
+dk=64 (d_model=1024, h=16) always takes the float4 path. Harness PASS.

@@ -88,3 +88,16 @@ As above — PASS on GB10 (sm_121), nvcc 13.0, `-O3 -Xptxas -O3`.
 Same kernel as #43/#44 (flat buffer): int4 compare path with scalar fallback; see
 count-array-element transcript. Harness PASS (signature takes N, M, K dims plus the
 counted value P — kernel operates on the flattened total).
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+The `total % 4 == 0` all-or-nothing gate is removed (the flat array is 1-D
+memory even though the view is 2-D/3-D): the int4 kernel ALWAYS runs over
+total/4*4 elements and the SAME kernel scalar-compares the remaining <4
+elements (same launch). A ragged total no longer downgrades the whole
+count to scalar.
+
+Bench: 10000x10000 = 1.753 ms (228 GB/s), ragged 9999x10000 = 1.735 ms
+(231 GB/s) — DRAM-bound, identical [2-D]. 500^3 = 2.285 ms (219 GB/s),
+ragged 499x500x500 = 2.213 ms (225 GB/s) [3-D]. Exact counts OK. Harness
+PASS. bench.cu added for both.
