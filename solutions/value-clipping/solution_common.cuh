@@ -6,7 +6,10 @@
 #include <cuda_runtime.h>
 
 // Clamp values to [lo, hi]: output[i] = min(max(input[i], lo), hi).
-// Vectorized: float4 loads/stores when N % 4 == 0; scalar fallback otherwise.
+// Bulk + tail (T59): the float4 path ALWAYS runs over the first N/4*4
+// elements; when N % 4 != 0 a tiny tail kernel handles the remaining <4
+// elements — the all-or-nothing `if (N % 4 == 0)` gate is gone (one
+// leftover element never downgrades the whole array to scalar).
 __global__ void clip_f4_kernel(const float4* __restrict__ input, float4* __restrict__ output,
                                float lo, float hi, int n4) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -18,9 +21,10 @@ __global__ void clip_f4_kernel(const float4* __restrict__ input, float4* __restr
     }
 }
 
-__global__ void clip_kernel(const float* __restrict__ input, float* __restrict__ output,
-                            float lo, float hi, int N) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
+// scalar tail: at most 3 elements
+__global__ void clip_tail_kernel(const float* __restrict__ input, float* __restrict__ output,
+                                 float lo, float hi, int n4, int N) {
+    int i = n4 * 4 + threadIdx.x;
     if (i < N) {
         float v = input[i] < lo ? lo : input[i];
         output[i] = v > hi ? hi : v;
@@ -29,11 +33,10 @@ __global__ void clip_kernel(const float* __restrict__ input, float* __restrict__
 
 // input, output are device pointers
 extern "C" void solve(const float* input, float* output, float lo, float hi, int N) {
-    if (N % 4 == 0) {
-        int n4 = N / 4;
-        clip_f4_kernel<<<(n4 + 255) / 256, 256>>>((const float4*)input, (float4*)output, lo, hi, n4);
-    } else {
-        clip_kernel<<<(N + 255) / 256, 256>>>(input, output, lo, hi, N);
-    }
+    int n4 = N / 4;
+    clip_f4_kernel<<<(n4 + 255) / 256, 256>>>((const float4*)input, (float4*)output, lo, hi, n4);
+    int rem = N - n4 * 4;
+    if (rem > 0)
+        clip_tail_kernel<<<1, 4>>>(input, output, lo, hi, n4, N);
     cudaDeviceSynchronize();
 }
