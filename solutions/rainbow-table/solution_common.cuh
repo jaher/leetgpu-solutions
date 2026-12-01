@@ -21,9 +21,12 @@ __device__ unsigned int fnv1a_hash(unsigned int input) {
 }
 
 // Apply FNV-1a hash R times to each element (wrapping 32-bit arithmetic).
-// Vectorized: uint4 (4 elements per load/store) when N % 4 == 0 and aligned —
-// the 4 hash chains are independent, giving 4x ILP on the dependent-multiply chain;
-// scalar fallback otherwise.
+// Bulk + tail (T59): the uint4 path (4 independent hash chains per thread,
+// 4x ILP on the dependent-multiply chain) ALWAYS runs over the first
+// N/4*4 elements when both buffers are 16B-aligned; a tiny tail kernel
+// handles the remaining <4 elements — the all-or-nothing `if (N % 4 == 0)`
+// gate is gone (a few leftover elements never downgrade the whole array
+// to scalar).
 __global__ void fnv1a_f4_kernel(const uint4* __restrict__ in4, uint4* __restrict__ out4,
                                 int n4, int R) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -40,6 +43,17 @@ __global__ void fnv1a_f4_kernel(const uint4* __restrict__ in4, uint4* __restrict
     }
 }
 
+// scalar tail: at most 3 elements
+__global__ void fnv1a_tail_kernel(const int* __restrict__ input, unsigned int* __restrict__ output,
+                                  int n4, int N, int R) {
+    int i = n4 * 4 + threadIdx.x;
+    if (i < N) {
+        unsigned int h = (unsigned int)input[i];
+        for (int r = 0; r < R; r++) h = fnv1a_hash(h);
+        output[i] = h;
+    }
+}
+
 __global__ void fnv1a_hash_kernel(const int* __restrict__ input, unsigned int* __restrict__ output,
                                   int N, int R) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -52,15 +66,15 @@ __global__ void fnv1a_hash_kernel(const int* __restrict__ input, unsigned int* _
 
 // input, output are device pointers (i.e. pointers to memory on the GPU)
 extern "C" void solve(const int* input, unsigned int* output, int N, int R) {
-    int threadsPerBlock = 256;
     bool aligned = ((((uintptr_t)input) % 16) == 0) && ((((uintptr_t)output) % 16) == 0);
-    if (N % 4 == 0 && aligned) {
+    if (aligned) {
         int n4 = N / 4;
-        fnv1a_f4_kernel<<<(n4 + threadsPerBlock - 1) / threadsPerBlock, threadsPerBlock>>>(
-            (const uint4*)input, (uint4*)output, n4, R);
+        fnv1a_f4_kernel<<<(n4 + 255) / 256, 256>>>((const uint4*)input, (uint4*)output, n4, R);
+        int rem = N - n4 * 4;
+        if (rem > 0)
+            fnv1a_tail_kernel<<<1, 4>>>(input, output, n4, N, R);
     } else {
-        int blocksPerGrid = (N + threadsPerBlock - 1) / threadsPerBlock;
-        fnv1a_hash_kernel<<<blocksPerGrid, threadsPerBlock>>>(input, output, N, R);
+        fnv1a_hash_kernel<<<(N + 255) / 256, 256>>>(input, output, N, R);
     }
     cudaDeviceSynchronize();
 }
