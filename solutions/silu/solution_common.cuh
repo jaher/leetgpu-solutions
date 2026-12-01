@@ -7,7 +7,10 @@
 #include <math.h>
 
 // SiLU (LeetGPU #52): output = x * sigmoid(x) = x / (1 + exp(-x)).
-// Vectorized: float4 when N % 4 == 0; scalar fallback otherwise.
+// Bulk + tail (T59): the float4 path ALWAYS runs over the first N/4*4
+// elements; when N % 4 != 0 a tiny tail kernel handles the remaining <4
+// elements — the all-or-nothing `if (N % 4 == 0)` gate is gone (one
+// leftover element never downgrades the whole array to scalar).
 __global__ void silu_f4_kernel(const float4* __restrict__ input, float4* __restrict__ output,
                                int n4) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -18,18 +21,19 @@ __global__ void silu_f4_kernel(const float4* __restrict__ input, float4* __restr
     }
 }
 
-__global__ void silu_kernel(const float* __restrict__ input, float* __restrict__ output, int N) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
+// scalar tail: at most 3 elements
+__global__ void silu_tail_kernel(const float* __restrict__ input, float* __restrict__ output,
+                                 int n4, int N) {
+    int i = n4 * 4 + threadIdx.x;
     if (i < N) output[i] = input[i] / (1.0f + expf(-input[i]));
 }
 
 // input, output are device pointers (i.e. pointers to memory on the GPU)
 extern "C" void solve(const float* input, float* output, int N) {
-    if (N % 4 == 0) {
-        int n4 = N / 4;
-        silu_f4_kernel<<<(n4 + 255) / 256, 256>>>((const float4*)input, (float4*)output, n4);
-    } else {
-        silu_kernel<<<(N + 255) / 256, 256>>>(input, output, N);
-    }
+    int n4 = N / 4;
+    silu_f4_kernel<<<(n4 + 255) / 256, 256>>>((const float4*)input, (float4*)output, n4);
+    int rem = N - n4 * 4;
+    if (rem > 0)
+        silu_tail_kernel<<<1, 4>>>(input, output, n4, N);
     cudaDeviceSynchronize();
 }

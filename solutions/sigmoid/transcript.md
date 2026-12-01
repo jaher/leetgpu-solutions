@@ -66,3 +66,16 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
   - `v2` float4: **1.205 ms** (222.7 GB/s)
 - **Verdict**: bandwidth-bound at DRAM streaming peak; delta is noise. float4 kept per the vectorized-I/O mandate.
 - **Technique checklist**: vectorized I/O ✓ (float4, `N%4==0` gate); coalescing ✓; smem tiling n/a (zero reuse); warp shuffles n/a; tensor cores n/a; occupancy fine (memory-bound).
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+The all-or-nothing gate (`if (N % 4 == 0)` → float4, else the ENTIRE array
+scalar) is replaced by bulk+tail: the float4 kernel ALWAYS runs over
+N/4*4 elements; a 1-launch 4-thread tail kernel handles the remaining <4
+elements on the GPU.
+
+Bench (perf shape N=50M and the odd N=49,999,999 that used to take the
+whole-array-scalar path): new bulk+tail 1.846 ms (217 GB/s) even-N;
+1.817 ms (220 GB/s) odd-N — DRAM-bound, tail launch is noise. Harness PASS
+on {1,4,16,255,1024,10000,50000000}, worst spot-error 5.96e-08. bench.cu
+added (both shapes, spot-check every 99991th element).

@@ -82,3 +82,18 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
   tradeoff at ~equal issue width), not bandwidth-bound.
 - **Checklist**: vectorized I/O ✓ (uint4, alignment-gated); ILP ✓ (4 independent chains);
   smem/shuffles/tensor cores n/a.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+The all-or-nothing gate (`if (N % 4 == 0 && aligned)` → uint4, else the
+ENTIRE array scalar) is replaced by bulk+tail: the uint4 path (4 independent
+hash chains, 4x ILP on the dependent-multiply chain) ALWAYS runs over the
+first N/4*4 elements when both buffers are 16B-aligned; a 1-launch 4-thread
+tail kernel handles the remaining <4 elements. Ragged N no longer
+downgrades the whole array to scalar.
+
+Bench (perf shape N=5M R=10 and the ragged N=4,999,999): new bulk+tail
+0.143 ms (279 GB/s) even-N; 0.112 ms (359 GB/s) ragged-N (compute-bound on
+the hash chain, so the ragged shape runs faster than the perf shape's
+noise band, not slower). Harness PASS on {1,4,100,255,1024,10000,5000000}
+x R — exact match required, spot-worst err 0. bench.cu added.

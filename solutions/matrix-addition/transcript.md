@@ -64,3 +64,17 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
 - **Bench** (32M elements, 128 MB x3 streams, 50 iters): v1 scalar **1.718 ms** (234.4 GB/s); v2 float4 **1.766 ms** (228.0 GB/s).
 - **Verdict**: DRAM-bound at peak; delta is noise. float4 kept per mandate.
 - **Checklist**: vectorized I/O ✓ (float4, gated on total%4); coalescing ✓; smem tiling n/a; shuffles n/a; tensor cores n/a.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+The all-or-nothing gate (`if (total % 4 == 0)` → float4, else the ENTIRE
+matrix scalar) is replaced by bulk+tail: the flat stream is 1-D memory even
+though the matrix is 2-D, so the float4 kernel ALWAYS runs over
+total/4*4 elements; a 1-launch 4-thread tail kernel handles the remaining
+<4 elements on the GPU.
+
+Bench (perf shape 4096x4096 = 16.7M elems and the odd 4095x4095 that used
+to take the whole-matrix-scalar path): new bulk+tail 0.927 ms (217 GB/s)
+even; 0.897 ms (224 GB/s) odd — DRAM-bound, tail launch is noise. Harness
+PASS on {1,2,3,4,7,16,32,100,513,4096}, worst spot-error 2.38e-07. bench.cu
+added.
