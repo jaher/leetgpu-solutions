@@ -626,3 +626,38 @@ Ah·Bh + Ah·Bl + Al·Bh with fp32 accumulation, fragments via the verified
 m16n8k16 layouts (b-fragment col-major with 2 regs like the tf32 path's
 m16n8k8, but k16 needs a2/a3 = the next 8 columns). The known QMMA
 hazard does NOT apply — this is plain mma.sync, no tcgen05.
+
+## Ozaki decision: the rate is there, the accuracy is not (2026-12-01)
+
+The probe said 2.00x bf16/tf32 mma rate — the 15.4 ms ceiling is real. An
+accuracy probe before implementation kills the scheme:
+
+**ozaki_acc_probe.cu** — 2-slice bf16 split (hi=bf16(x), lo=bf16(x−hi),
+C ≈ Ah·Bh + Ah·Bl + Al·Bh) on 131072 dot products of length N=384 with
+uniform(−10,10) data (the official spec's distribution and big-case
+shape), fp64 reference:
+
+- **3812 / 131072 dots violate the harness rule** (|err| > 1e-4 + 1e-4·|ref|)
+- worst err/tol = **57x** (abs err 9.8e-3)
+
+Why the pre-implementation analysis was wrong: it computed error relative
+to |sum| (~1e-5 relative — true, for TYPICAL elements where |ref| ~
+sqrt(N)·E|ab| and the relative part of the tolerance carries it). But the
+harness rule has a 1e-4 ABSOLUTE floor, and ~3% of outputs are cancellation
+elements (|ref| ≈ 0, sums of random-sign products) where only the floor
+applies. Per-product error of the 2-slice scheme is ~2^-17·|ab| (lo's own
+truncation tail) → cancellation-element absolute error ~ sqrt(384)·7.6e-6·33
+≈ 5e-3 — 50x the floor. The same phenomenon the size sweep exposed at
+N≥2048 for SEQUENTIAL fp32 (where even cuBLAS "fails" synthetic N(0,1)
+data) bites the 2-slice scheme already at N=384 with uniform data.
+
+What it would take to pass: per-product error ≤ 2^-21 — exactly the 3xTF32
+number, which is no coincidence (the tolerance bar was effectively calibrated
+around fp32-class accumulation). Three bf16 slices would cover it, but 3
+slices need 8 mma passes (all product pairs except C·F) = 4 tf32-pass-
+equivalents even at the measured 2x rate — slower than the 3xTF32 path
+(3 tf32-equivalents, 30.9 ms) and far slower than the FFMA path (27.5 ms).
+
+**Decision (per the steer's stop condition): record and stop.** The
+campaign's final answer on the tensor path: 3xTF32 stays as the MM_TF32=1
+alternative; the FFMA path stays the default at 27.5 ms / 15.0 TFLOPS.
