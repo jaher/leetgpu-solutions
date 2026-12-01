@@ -7,7 +7,7 @@
 //      bits = count in generated only), then scatter: one thread per history slot —
 //      output tokens do atomicAdd(1) + atomicOr(seen), prompt tokens atomicOr(seen).
 //      393k atomics max at the perf shape — negligible against the 268 MB logit stream.
-//   2. apply: one thread per (b, v) (float4 when V % 4 == 0): z = logits[b][v];
+//   2. apply: one thread per (b, v): z = logits[b][v];
 //      if seen: z = z > 0 ? z / r : z * r; z -= f * count; if count > 0: z -= p.
 // The order matters (repetition before the additive penalties) and the seen-set
 // (prompt+generated) is deliberately wider than the counted-set (generated only).
@@ -63,7 +63,14 @@ __global__ void apply_kernel(const float* __restrict__ logits,
     }
 }
 
-// float4 apply: V % 4 == 0 (per-row base b*V is then also 16B-aligned)
+// float4 apply. T59 note: the vectorization unit is a 4-column group
+// inside one (b,V) row, addressed as logits + (b*v4 + v/4)*4 — this flat
+// addressing is only equal to b*V + v when V % 4 == 0, and for V % 4 != 0
+// every row base b*V is itself misaligned, so float4 row groups would
+// fault. V % 4 != 0 therefore takes the scalar apply kernel as an
+// ALIGNMENT FALLBACK (same class as a misaligned-range subarray sum),
+// not an all-or-nothing downgrade: the perf shape V=128256 (V%4==0)
+// always takes the float4 path.
 __global__ void apply_kernel_f4(const float* __restrict__ logits,
                                 const float* __restrict__ presence_penalty,
                                 const float* __restrict__ frequency_penalty,
