@@ -28,3 +28,18 @@ compile-verified.
   the int4 cast.
 - **Bench**: same verdict class as 1d/2d. int4 kept per mandate.
 - **Checklist**: vectorized I/O ✓ (int4, K%4 + alignment gated); warp shuffles ✓; coalescing ✓.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+The `span % 4 == 0` all-or-nothing gate is removed: the int4 kernel now
+handles EVERY span >= 4 with the head over-read exclusion and the <4-column
+scalar tail INSIDE the kernel (each warp sums its row segment as
+floor-aligned int4 blocks, then scalar-adds just the edge columns it owns —
+same launch, the 2-D+ rule). Aligned spans degenerate to the pure-int4
+bulk (head/tail loops empty). K % 4 != 0 still takes the scalar kernel
+(int4 row bases would fault, not merely slow).
+
+Bench (500^3 = 500 MB, depth 11..498, all rows): aligned span 500 =
+2.490 ms (196 GB/s); ragged span 498 = 2.419 ms (201 GB/s) — both at the
+random-access-ish 3-D streaming ceiling, exact int sums OK. Harness PASS.
+bench.cu added (both spans, exact-sum check).
