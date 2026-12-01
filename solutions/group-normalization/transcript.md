@@ -81,3 +81,20 @@ spatial (8×32), and the perf shape as a correctness case.
 - **One traversal for two statistics**: Σx and Σx² share the same loads;
   reducing both through the same shuffle/shared structure costs nothing
   extra.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+Pass 1 (sum/sumsq) widened: the sum is order-independent, so its float4
+bulk now covers gsize/4*4 elements whenever the group base is 16B-aligned
+(gsize % 4 == 0) — a strict superset of the old HW % 4 == 0 gate (e.g.
+HW=9, cg=4 -> gsize=36 vectorizes now); the <4-element remainder stays
+scalar in the same kernel. Pass 2 keeps the channel-safety gate (HW % 4 ==
+0 — vectors must never span a channel), and its scalar remainder loop was
+fixed to cover the WHOLE group when vectors are channel-unsafe (previously
+it keyed off pass 1's n4 and would compute nothing for the new
+ragged-HW/even-gsize case — caught by a targeted host check, worst err
+5.1e-07 on N=2 C=8 H=W=3 G=2).
+
+Bench (perf shape N=8, C=512, H=W=64, G=32 — HW%4==0, unchanged path):
+v3 shipped 0.905 ms (222 GB/s eff), as before. Harness PASS. bench.cu
+unchanged.
