@@ -6,25 +6,30 @@
 #include <cuda_runtime.h>
 
 // Copy an N x N matrix (row-major, contiguous = flat N*N).
-// Vectorized: float4 when total % 4 == 0; scalar fallback otherwise.
+// Bulk + tail (T59): the float4 path ALWAYS runs over the first total/4*4
+// elements (the flat stream is 1-D even though the matrix is 2-D); when
+// total % 4 != 0 a tiny tail kernel handles the remaining <4 elements —
+// the all-or-nothing `if (total % 4 == 0)` gate is gone (one leftover
+// element never downgrades the whole matrix to scalar).
 __global__ void copy_matrix_f4(const float4* __restrict__ A, float4* __restrict__ B, int n4) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n4) B[i] = A[i];
 }
 
-__global__ void copy_matrix_kernel(const float* __restrict__ A, float* __restrict__ B, int total) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
+// scalar tail: at most 3 elements
+__global__ void copy_matrix_tail(const float* __restrict__ A, float* __restrict__ B, int n4,
+                                 int total) {
+    int i = n4 * 4 + threadIdx.x;
     if (i < total) B[i] = A[i];
 }
 
 // A, B are device pointers (i.e. pointers to memory on the GPU)
 extern "C" void solve(const float* A, float* B, int N) {
     int total = N * N;
-    if (total % 4 == 0) {
-        int n4 = total / 4;
-        copy_matrix_f4<<<(n4 + 255) / 256, 256>>>((const float4*)A, (float4*)B, n4);
-    } else {
-        copy_matrix_kernel<<<(total + 255) / 256, 256>>>(A, B, total);
-    }
+    int n4 = total / 4;
+    copy_matrix_f4<<<(n4 + 255) / 256, 256>>>((const float4*)A, (float4*)B, n4);
+    int rem = total - n4 * 4;
+    if (rem > 0)
+        copy_matrix_tail<<<1, 4>>>(A, B, n4, total);
     cudaDeviceSynchronize();
 }
