@@ -122,9 +122,15 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
         float* dstA = A_s + stage * MM_BM * MM_BK;
         float* dstB = B_s + stage * MM_BK * MM_B_STRIDE;
         const int vecs = 4;   // 16 elements per thread per tile (4096/256)
-        // Fast path when this thread's whole 16B row-span is in-bounds.
-        bool a_full = (row0 + MM_BM <= M) && ((k0 + MM_BK) <= k_end);
-        bool b_full = (col0 + MM_BN <= K) && ((k0 + MM_BK) <= k_end);
+        // Fast path when this thread's whole 16B row-span is in-bounds AND the
+        // global row strides keep every cp.async address 16B-aligned: A rows
+        // advance by N floats, B rows by K floats — if either is not a
+        // multiple of 4, an in-bounds load can still be misaligned (found via
+        // the bench harness on 511x509x513: K=513 → B rows off 16B → the old
+        // b_full-only guard took cp.async and faulted with "misaligned
+        // address"). The scalar edge path handles those shapes correctly.
+        bool a_full = (row0 + MM_BM <= M) && ((k0 + MM_BK) <= k_end) && ((N & 3) == 0);
+        bool b_full = (col0 + MM_BN <= K) && ((k0 + MM_BK) <= k_end) && ((K & 3) == 0);
         #pragma unroll
         for (int j = 0; j < vecs; j++) {
             int idx = tid + j * 256;          // element index within the tile
@@ -310,8 +316,10 @@ mm_kernel_sk1(const float* __restrict__ A, const float* __restrict__ B,
     auto stage_ab = [&](int stage, int k0) {
         float* dstA = A_s + stage * MM_BM * MM_BK;
         float* dstB = B_s + stage * MM_BK * MM_B_STRIDE;
-        bool a_full = (row0 + MM_BM <= M) && ((k0 + MM_BK) <= N);
-        bool b_full = (col0 + MM_BN <= K) && ((k0 + MM_BK) <= N);
+        // Same 16B-alignment rule as mm_kernel: odd N/K row strides break the
+        // cp.async alignment even when the span is in-bounds (511x509x513 fault).
+        bool a_full = (row0 + MM_BM <= M) && ((k0 + MM_BK) <= N) && ((N & 3) == 0);
+        bool b_full = (col0 + MM_BN <= K) && ((k0 + MM_BK) <= N) && ((K & 3) == 0);
         #pragma unroll
         for (int j = 0; j < 4; j++) {
             int idx = tid + j * 256;
@@ -476,8 +484,10 @@ mm_ffma_kernel(const float* __restrict__ A, const float* __restrict__ B,
     auto stage_ab = [&](int stage, int k0) {
         float* dstA = A_s + stage * MM_BM * MM_BK;
         float* dstB = B_s + stage * MM_BK * MM_B_STRIDE;
-        bool a_full = (row0 + MM_BM <= M) && ((k0 + MM_BK) <= k_end);
-        bool b_full = (col0 + MM_BN <= K) && ((k0 + MM_BK) <= k_end);
+        // Same 16B-alignment rule as mm_kernel/mm_kernel_sk1: odd N/K row
+        // strides break cp.async alignment even in-bounds (511x509x513 fault).
+        bool a_full = (row0 + MM_BM <= M) && ((k0 + MM_BK) <= k_end) && ((N & 3) == 0);
+        bool b_full = (col0 + MM_BN <= K) && ((k0 + MM_BK) <= k_end) && ((K & 3) == 0);
         #pragma unroll
         for (int j = 0; j < 4; j++) {
             int idx = tid + j * 256;

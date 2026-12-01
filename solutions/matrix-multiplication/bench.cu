@@ -19,11 +19,14 @@
 //      "cuBLAS error 14 / 7" rows in the transcript sweep were artifacts
 //      of the dead context — cuBLAS SUCCEEDS on both odd shapes in a
 //      fresh context, verified by a standalone probe 2026-12-01.)
-//   2. 511x509x513 runs LAST. Our kernel faults on it (misaligned address:
-//      K=513 is odd, so the float4/cp.async loads land off 16B alignment),
-//      and a fault poisons the context for every later shape in the
-//      process. 3x3 measures fine on its own (~0.009 ms) but only if it
-//      runs before the faulting shape.
+//   2. 511x509x513 runs LAST. Our kernel USED to fault on it (misaligned
+//      address: K=513 is odd, so the float4/cp.async loads landed off 16B
+//      alignment) and a fault poisoned the context for every later shape in
+//      the process. FIXED 2026-12-01: the staging guards now also require
+//      N%4==0 / K%4==0 (row strides keep cp.async 16B-aligned), so odd-K/N
+//      shapes take the scalar path and the shape measures 0.086 ms / 3.12 TF
+//      / err 0.267 OK. It still runs last so an OLD binary (pre-fix) cannot
+//      poison the later shapes. 3x3 measures fine (~0.009 ms).
 // A failed rep contributes NO number: the old code read an uninitialized
 // `ms` after a failed cudaEventElapsedTime and printed garbage — the
 // transcript sweep's "0.142 ms" for both odd shapes was stale stack
@@ -100,7 +103,7 @@ int main(int argc, char** argv) {
         {1024, 1024, 8192, "1024x1024x8192 K-heavy"},
         {1000, 1000, 1000, "1000^3 odd"},
         {3, 3, 3, "3x3"},
-        {511, 509, 513, "511x509x513 odd (kernel faults — last)"},
+        {511, 509, 513, "511x509x513 odd (runs last)"},
     };
     int nshapes = sizeof(shapes) / sizeof(shapes[0]);
 

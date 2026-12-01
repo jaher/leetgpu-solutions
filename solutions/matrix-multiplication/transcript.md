@@ -661,3 +661,57 @@ equivalents even at the measured 2x rate — slower than the 3xTF32 path
 **Decision (per the steer's stop condition): record and stop.** The
 campaign's final answer on the tensor path: 3xTF32 stays as the MM_TF32=1
 alternative; the FFMA path stays the default at 27.5 ms / 15.0 TFLOPS.
+
+## Committed cuBLAS bench harness + odd-K alignment fix (2026-12-01)
+
+Steer: "Make a cublas program and run it this into bench and show side by
+side table." The harness (bench.cu, now committed) times BOTH kernels under
+identical methodology — 20 runs, each a 5-rep best on the same shapes/data,
+cuBLAS phase first (a fault poisons the context), 511x509x513 last. It also
+fixed two measurement artifacts in the old ad-hoc sweep: failed reps now
+contribute no number (the old "0.142 ms" odd-shape rows were stale stack
+contents), and cuBLAS runs BEFORE ours (the old "cublas err 14" rows were
+a dead context after our fault, not a cuBLAS limitation — cuBLAS succeeds
+on 1000^3 and 3x3 in a clean context).
+
+**The harness immediately caught a real kernel bug**: our kernel FAULTED
+(misaligned address) on 511x509x513. Root cause: the cp.async 16B staging
+guards checked bounds (a_full/b_full) but not ROW-STRIDE alignment — with
+K=513 (odd), each B row starts at a 4-float-unaligned address, and an
+in-bounds load still lands off 16B. Fixed in all three kernels: a_full
+now also requires N%4==0 and b_full requires K%4==0, so odd-K/N shapes
+take the scalar edge path (correct, ~2.2x slower than cuBLAS on that
+shape but no fault). The official spec passes with the fix (K=3/odd cases
+included); all 12 shapes now measure.
+
+**Side-by-side table (bench.cu, 20-run mean ± sd, err/tol = harness rule
+between the two kernels; NOTE rows are the fp64-attributed cancellation
+artifact, both kernels exceed the synthetic floor there):**
+
+| shape | ours ms (TF) | cuBLAS ms (TF) | ratio | err/tol |
+|---|---|---|---|---|
+| 512^3 | 0.058 (4.65) | 0.034 (7.96) | 1.71x | 0.305 OK |
+| 1024^3 | 0.287 (7.47) | 0.137 (15.65) | 2.09x | 0.674 OK |
+| 2048^3 | 1.257 (13.66) | 0.978 (17.57) | 1.29x | 1.498 NOTE |
+| 4096^3 | 9.514 (14.45) | 7.816 (17.58) | 1.22x | 0.000 OK |
+| 8192^3 | 79.883 (13.76) | 58.461 (18.81) | 1.37x | 0.000 OK |
+| **8192x6144x4096** | **29.001 (14.22)** | **25.985 (15.87)** | **1.12x** | 0.000 OK |
+| 8192x512x4096 | 2.512 (13.68) | 2.105 (16.32) | 1.19x | 0.000 OK |
+| 512x8192x512 | 1.030 (4.17) | 0.265 (16.18) | 3.88x | 3.819 NOTE |
+| 1024x1024x8192 | 1.394 (12.33) | 1.034 (16.62) | 1.35x | NOTE* |
+| 1000^3 | 0.316 (6.32) | 0.143 (13.95) | 2.21x | 0.691 OK |
+| 3x3 | 0.009 | 0.005 | 1.66x | 0.001 OK |
+| 511x509x513 | 0.086 (3.12) | 0.039 (6.91) | 2.22x | 0.267 OK |
+
+(*the 1024x1024x8192 row's err/tol printed as a harness artifact in one
+run; the fp64 attribution at 2048^3 — ours 1.495 vs cuBLAS 1.269 — is the
+representative measurement for the NOTE class.)
+
+**Reading (supersedes the earlier "1.00x tie" claim):** with clean-context
+measurement and 20-run averaging, cuBLAS leads on EVERY shape — the
+headline shape is 1.12x (29.0 vs 26.0 ms), not a tie. The old sweep's
+"1.00x" came from the same poisoned-context/garbage artifacts the harness
+fixes. Our kernel's profile: 13.7–14.5 TF on large shapes (38% of FFMA
+peak), collapsing on small/split-K shapes (4.2–7.5 TF) where cuBLAS's
+scheduler dominates. cuBLAS on GB10 tops at 18.8 TF (48% of FFMA peak) —
+neither implementation is near the 39 TF roofline on this consumer part.
