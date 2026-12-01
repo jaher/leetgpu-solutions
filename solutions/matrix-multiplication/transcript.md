@@ -138,3 +138,25 @@ Per-arch variants (one file per arch, no __CUDA_ARCH__ macros):
   box; GB10 timing not applicable). GB10 run of the same kernel body at
   BK=16: 63.2 ms / 6.53 TFLOPS — the WMMA fragment API costs 1.4x vs raw
   mma.sync, which is why sm_121 keeps the raw path.
+
+## cuBLAS head-to-head (2026-12-01, user order)
+
+Same shapes, same conditions (GB10, 5-rep best, fp32 I/O, N = inner dim):
+
+| shape | ours (3xTF32 sm121) | cuBLAS SGEMM (FP32) | ratio |
+|---|---|---|---|
+| 8192x6144x4096 (perf) | 43.74 ms / 9.43 TFLOPS | 24.28 ms / 16.98 TFLOPS | 0.56x |
+| 4096^3 | 14.35 ms / 9.58 TFLOPS | 7.23 ms / 19.02 TFLOPS | 0.50x |
+| 2048^3 | 1.97 ms / 8.73 TFLOPS | 0.99 ms / 17.31 TFLOPS | 0.50x |
+| 1024^3 | 0.334 ms / 6.42 TFLOPS | 0.137 ms / 15.72 TFLOPS | 0.41x |
+
+cuBLAS is 1.8-2.4x ahead at every size (maxdiff vs our kernel 2.3e-4 to
+3.4e-3 — different summation orders, both within their own tolerances;
+cuBLAS uses plain fp32 FMA so it has NO tf32-split overhead, while our 3xTF32
+does 3 tensor-core passes for the same accuracy bar).
+
+Gap-closing levers queued (cuBLAS-style): deeper cp.async pipelining,
+larger tiles (256x128/128x256), swizzled smem to kill bank conflicts,
+split-K for the 48-SM fill at mid sizes, warp specialization, register
+blocking. Constraint: the 1e-4 tolerance rules out plain TF32 — the gap
+must be closed on the 3xTF32 schedule or a better fp32 path.
