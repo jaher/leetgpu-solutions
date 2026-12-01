@@ -150,25 +150,25 @@ CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
 | 127 | Fused AdamW | Medium | fused-adamw | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 128 | Split-KV Attention Reduction | Medium | split-kv-attention-reduction | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 129 | Fused Linear Cross Entropy | Hard | fused-linear-cross-entropy | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 130 | Fused MoE SwiGLU Layer | Hard | fused-moe-swiglu | done-verified | done-verified | done-verified |
+| 130 | Fused MoE SwiGLU Layer | Hard | fused-moe-swiglu | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 131 | Fused LayerNorm Linear GELU | Medium | fused-layernorm-linear-gelu | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 132 | Speculative Tree Attention | Hard | speculative-tree-attention | done-verified | done-verified | done-verified |
+| 132 | Speculative Tree Attention | Hard | speculative-tree-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 133 | Multi-LoRA Batched Linear | Medium | multi-lora-batched-linear | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 140 | FP8 Block-Scaled GEMM | Hard | fp8-block-scaled-gemm | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 141 | Flash Decoding Attention | Hard | flash-decoding-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 142 | RMS Norm Backward | Medium | rms-norm-backward | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 143 | Fused Residual Add and LayerNorm with Saved Statistics | Hard | fused-residual-add-layernorm | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 144 | Layer Norm Backward | Medium | layer-norm-backward | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 145 | Paged Chunked Prefill Attention | Hard | paged-chunked-prefill-attention | done-verified | done-verified | done-verified |
+| 145 | Paged Chunked Prefill Attention | Hard | paged-chunked-prefill-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 146 | Fused Gate-Up Projection with SiLU | Hard | fused-gate-up-silu | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 147 | Gated Attention | Hard | gated-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 148 | Differential Attention | Hard | differential-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 149 | Fused RMSNorm and W8A8 Linear | Hard | rmsnorm-w8a8-linear | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 150 | Distillation KL Divergence | Medium | distillation-kl-divergence | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 151 | Muon Optimizer | Medium | muon-optimizer | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
-| 152 | Softcapped Sliding Window Attention | Hard | softcapped-sliding-window-attention | done-verified | done-verified | done-verified |
-| 153 | Fused RoPE Causal Attention | Hard | fused-rope-causal-attention | done-verified | done-verified | done-verified |
-| 154 | Fused Mamba-2 SSD Scan | Hard | fused-mamba2-ssd-scan | done-verified | done-verified | done-verified |
+| 152 | Softcapped Sliding Window Attention | Hard | softcapped-sliding-window-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
+| 153 | Fused RoPE Causal Attention | Hard | fused-rope-causal-attention | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
+| 154 | Fused Mamba-2 SSD Scan | Hard | fused-mamba2-ssd-scan | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 | 155 | MoE Expert Weight Gradient | Medium | moe-expert-weight-gradient | done-verified | yes | sm_90 ok | sm_100 ok | done-verified | done-verified | done-verified |
 
 (Easy = 20 problems: #1,2,3,7,8,9,19,21,23,24,31,41,52,54,62,63,65,66,68,124.
