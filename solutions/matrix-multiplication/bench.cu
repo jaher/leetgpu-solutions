@@ -1,23 +1,46 @@
-// GB10 benchmark harness: OUR kernel vs cuBLAS SGEMM, side by side.
-// Same shapes, same data, same 5-rep-best methodology for both sides.
-// Covers the perf shape and the 12-shape sweep recorded in transcript.md —
-// the cuBLAS numbers in that table are reproducible from this file.
-// (Merged Dec 1, 2026 from bench_cublas.cu into bench.cu per user: one
-// bench script, kernel vs cuBLAS in the same run.)
+// GB10 benchmark harness: OUR kernel vs cuBLAS SGEMM, side by side,
+// averaged over many runs.
+// Each run is a 5-rep best for both sides on the same shapes and the same
+// data; the reported number is the mean over NRUNS runs (default 20) with
+// standard deviation, median and the number of successful runs, so a single
+// fast or slow outlier cannot flip the comparison. Covers the perf shape
+// and the 12-shape sweep recorded in transcript.md.
 //
 // Shape convention (matches the CUDA kernel and cuBLAS call below):
 // C(M,K) = A(M,N) * B(N,K), fp32 row-major; N is the INNER (contraction)
 // dim, K the output width. cuBLAS computes column-major C' = B'*A', which
 // equals our C exactly via the (K, M, N) / transpose-free mapping used here.
 //
+// Two ordering rules, both load-bearing:
+//   1. Per shape, the cuBLAS phase runs BEFORE the ours phase. A kernel
+//      fault poisons the CUDA context, so cuBLAS must be timed while the
+//      context is still clean. (The old code timed ours first: after our
+//      kernel faulted on 511x509x513, the cuBLAS calls failed too, and the
+//      "cuBLAS error 14 / 7" rows in the transcript sweep were artifacts
+//      of the dead context — cuBLAS SUCCEEDS on both odd shapes in a
+//      fresh context, verified by a standalone probe 2026-12-01.)
+//   2. 511x509x513 runs LAST. Our kernel faults on it (misaligned address:
+//      K=513 is odd, so the float4/cp.async loads land off 16B alignment),
+//      and a fault poisons the context for every later shape in the
+//      process. 3x3 measures fine on its own (~0.009 ms) but only if it
+//      runs before the faulting shape.
+// A failed rep contributes NO number: the old code read an uninitialized
+// `ms` after a failed cudaEventElapsedTime and printed garbage — the
+// transcript sweep's "0.142 ms" for both odd shapes was stale stack
+// contents, and its "0.000 OK" error check compared two zero buffers.
+// A shape with no successful ours run prints "kernel error: ..." instead.
+//
 // Build: nvcc -O2 -arch=sm_121 bench.cu solution_sm121.cu -lcublas -o bench
-// (run under the flock benchmark lock)
+// Run:   ./bench [nruns]        (default nruns = 20; run under the flock
+//                                benchmark lock)
 #include <cuda_runtime.h>
 #include <cublas_v2.h>
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 #include <random>
 #include <cmath>
+#include <algorithm>
 
 extern "C" void solve(const float* A, const float* B, float* C, int M, int N, int K);
 
@@ -39,12 +62,32 @@ __attribute__((noinline)) static double worst_of(const float* a, const float* b,
     return w;
 }
 
-int main() {
+// mean / sd / min / max / median of a sample (ms)
+static void stats(const std::vector<double>& v, double& mean, double& sd,
+                  double& mn, double& mx, double& med) {
+    int n = (int)v.size();
+    double s = 0;
+    mn = v[0]; mx = v[0];
+    for (double x : v) { s += x; if (x < mn) mn = x; if (x > mx) mx = x; }
+    mean = s / n;
+    double v2 = 0;
+    for (double x : v) v2 += (x - mean) * (x - mean);
+    sd = n > 1 ? sqrt(v2 / (n - 1)) : 0.0;
+    std::vector<double> sv = v;
+    std::sort(sv.begin(), sv.end());
+    med = n % 2 ? sv[n / 2] : 0.5 * (sv[n / 2 - 1] + sv[n / 2]);
+}
+
+int main(int argc, char** argv) {
+    int NRUNS = (argc > 1) ? atoi(argv[1]) : 20;
+    if (NRUNS < 1) NRUNS = 1;
+
     cublasHandle_t h;
     if (cublasCreate(&h) != CUBLAS_STATUS_SUCCESS) { printf("cublasCreate failed\n"); return 1; }
     cudaEvent_t t0, t1;
     cudaEventCreate(&t0); cudaEventCreate(&t1);
 
+    // NOTE: 511x509x513 is LAST on purpose (see header rule 2).
     Shape shapes[] = {
         {512, 512, 512, "512^3"},
         {1024, 1024, 1024, "1024^3"},
@@ -56,15 +99,14 @@ int main() {
         {512, 8192, 512, "512x8192x512 wide-short"},
         {1024, 1024, 8192, "1024x1024x8192 K-heavy"},
         {1000, 1000, 1000, "1000^3 odd"},
-        {511, 509, 513, "511x509x513 odd"},
         {3, 3, 3, "3x3"},
+        {511, 509, 513, "511x509x513 odd (kernel faults — last)"},
     };
     int nshapes = sizeof(shapes) / sizeof(shapes[0]);
 
-    printf("%-26s | %22s | %22s | %7s | %s\n",
-           "shape", "ours", "cuBLAS SGEMM", "cuBLAS/", "ours-vs-cuBLAS");
-    printf("%-26s | %10s %11s | %10s %11s | %6s | %s\n",
-           "", "ms", "TFLOPS", "ms", "TFLOPS", "ours", "err/tol");
+    printf("ours vs cuBLAS SGEMM, %d runs averaged (each run = 5-rep best, same data)\n", NRUNS);
+    printf("%-26s | %36s | %36s | %6s | %s\n",
+           "shape", "ours ms (mean +- sd, med, n)", "cuBLAS ms (mean +- sd, med, n)", "ratio", "err/tol");
     for (int si = 0; si < nshapes; si++) {
         int M = shapes[si].M, N = shapes[si].N, K = shapes[si].K;
         std::mt19937 rng(17 + si);
@@ -78,67 +120,121 @@ int main() {
         cudaMemcpy(db, B.data(), B.size() * 4, cudaMemcpyHostToDevice);
 
         double flops = 2.0 * M * N * K;
+        std::vector<double> ours_runs, cb_runs;
+        double wr = 0; bool have_c = false, have_cb = false;
+        const char* ours_err = nullptr;
+        int cb_err = -1;
 
-        // OURS: 5-rep best
-        float best_ours = 1e9f;
-        for (int r = 0; r < 5; r++) {
-            cudaEventRecord(t0);
-            solve(da, db, dc, M, N, K);
-            cudaEventRecord(t1); cudaEventSynchronize(t1);
-            float ms; cudaEventElapsedTime(&ms, t0, t1);
-            if (ms < best_ours) best_ours = ms;
-        }
-        cudaMemcpy(C.data(), dc, C.size() * 4, cudaMemcpyDeviceToHost);
-
-        // cuBLAS: C_cm(K x M) = B_cm(K x N) * A_cm(N x M) — the column-major
-        // identity: our row-major C(M,K) = A(M,N)*B(N,K) is the column-major
-        // C' = B'*A' with no transposes (leading dims: B is K, A is N).
+        // Phase 1 — cuBLAS first (header rule 1): C_cm(K x M) = B_cm(K x N)
+        // * A_cm(N x M); the column-major identity gives our row-major C
+        // with no transposes (leading dims: B is K, A is N).
         const float alpha = 1.0f, beta = 0.0f;
-        float best_cb = 1e9f;
-        bool cb_ok = false;
-        for (int r = 0; r < 5; r++) {
-            cudaEventRecord(t0);
-            cublasStatus_t st = cublasSgemm(h, CUBLAS_OP_N, CUBLAS_OP_N,
-                                            K, M, N, &alpha, db, K, da, N, &beta, dcb, K);
-            cudaEventRecord(t1); cudaEventSynchronize(t1);
-            if (st != CUBLAS_STATUS_SUCCESS) {
-                printf("%-26s | cublasSgemm error %d — rep %d skipped\n",
-                       shapes[si].name, (int)st, r);
-                continue;
-            }
-            cb_ok = true;
-            float ms; cudaEventElapsedTime(&ms, t0, t1);
-            if (ms < best_cb) best_cb = ms;
-        }
-        if (!cb_ok) {
-            printf("%-26s | %10.3f %11.2f | %22s | %6s | %s\n",
-                   shapes[si].name, best_ours, flops / best_ours / 1e9,
-                   "cuBLAS error", "-", "no cuBLAS number");
-            cudaFree(da); cudaFree(db); cudaFree(dc); cudaFree(dcb);
-            continue;
-        }
-        cudaMemcpy(Cb.data(), dcb, Cb.size() * 4, cudaMemcpyDeviceToHost);
-
-        double wr = worst_of(C.data(), Cb.data(), C.size());
-        printf("%-26s | %10.3f %11.2f | %10.3f %11.2f | %6.2fx | %.3f %s\n",
-               shapes[si].name,
-               best_ours, flops / best_ours / 1e9,
-               best_cb, flops / best_cb / 1e9,
-               best_ours / best_cb, wr, wr <= 1.0 ? "OK" : "NOTE(1)");
-        // fp64 spot-check on a 4x4 corner, perf shape only (kept from the
-        // original kernel-only bench.cu).
-        if (M == 8192 && N == 6144 && K == 4096) {
-            double worst = 0;
-            for (int i = 0; i < 4; i++)
-                for (int j = 0; j < 4; j++) {
-                    double acc = 0;
-                    for (int k = 0; k < N; k++)
-                        acc += (double)A[(size_t)i * N + k] * B[(size_t)k * K + j];
-                    double diff = fabs(acc - (double)C[(size_t)i * K + j]);
-                    double rel = diff / fabs(acc);
-                    if (rel > worst) worst = rel;
+        for (int run = 0; run < NRUNS; run++) {
+            float best_cb = 1e9f;
+            bool cb_ok = false;
+            for (int r = 0; r < 5; r++) {
+                cudaEventRecord(t0);
+                cublasStatus_t st = cublasSgemm(h, CUBLAS_OP_N, CUBLAS_OP_N,
+                                                K, M, N, &alpha, db, K, da, N, &beta, dcb, K);
+                cudaEventRecord(t1); cudaEventSynchronize(t1);
+                if (st != CUBLAS_STATUS_SUCCESS) {
+                    if (cb_err < 0) cb_err = (int)st;
+                    continue;
                 }
-            printf("  fp64 corner worst rel: %.3e %s\n", worst, worst < 1e-4 ? "OK" : "FAIL");
+                cb_ok = true;
+                float ms = -1;
+                if (cudaEventElapsedTime(&ms, t0, t1) == cudaSuccess && ms >= 0 && ms < best_cb)
+                    best_cb = ms;
+            }
+            if (cb_ok) cb_runs.push_back(best_cb);
+            if (run == 0 && cb_ok) {
+                cudaMemcpy(Cb.data(), dcb, Cb.size() * 4, cudaMemcpyDeviceToHost);
+                have_cb = true;
+            }
+        }
+
+        // Phase 2 — OURS, error-checked. A kernel fault (or a dead context
+        // from an earlier fault) makes the event call fail; that rep
+        // contributes no number — never an uninitialized ms.
+        for (int run = 0; run < NRUNS; run++) {
+            float best_ours = 1e9f;
+            bool run_ok = false;
+            for (int r = 0; r < 5; r++) {
+                cudaEventRecord(t0);
+                solve(da, db, dc, M, N, K);
+                cudaError_t kerr = cudaGetLastError();
+                cudaEventRecord(t1); cudaEventSynchronize(t1);
+                float ms = -1;
+                cudaError_t eerr = cudaEventElapsedTime(&ms, t0, t1);
+                if (kerr != cudaSuccess || eerr != cudaSuccess || ms < 0) {
+                    if (!ours_err)
+                        ours_err = cudaGetErrorString(kerr != cudaSuccess ? kerr : eerr);
+                    continue;
+                }
+                run_ok = true;
+                if (ms < best_ours) best_ours = ms;
+            }
+            if (run_ok) ours_runs.push_back(best_ours);
+            if (run == 0 && run_ok) {
+                cudaMemcpy(C.data(), dc, C.size() * 4, cudaMemcpyDeviceToHost);
+                have_c = true;
+            }
+        }
+
+        // Correctness check once, only if both sides actually ran.
+        if (have_c && have_cb) {
+            wr = worst_of(C.data(), Cb.data(), C.size());
+            // fp64 spot-check on a 4x4 corner, perf shape only.
+            if (M == 8192 && N == 6144 && K == 4096) {
+                double worst = 0;
+                for (int i = 0; i < 4; i++)
+                    for (int j = 0; j < 4; j++) {
+                        double acc = 0;
+                        for (int k = 0; k < N; k++)
+                            acc += (double)A[(size_t)i * N + k] * B[(size_t)k * K + j];
+                        double diff = fabs(acc - (double)C[(size_t)i * K + j]);
+                        double rel = diff / fabs(acc);
+                        if (rel > worst) worst = rel;
+                    }
+                printf("  fp64 corner worst rel: %.3e %s\n", worst, worst < 1e-4 ? "OK" : "FAIL");
+            }
+        }
+
+        // Row: stats where we have them, honest error text where we don't.
+        char cb_err_str[32];
+        if (cb_err >= 0) snprintf(cb_err_str, sizeof(cb_err_str), "cuBLAS error %d", cb_err);
+        else snprintf(cb_err_str, sizeof(cb_err_str), "cuBLAS error");
+        if (!ours_runs.empty() && !cb_runs.empty()) {
+            double om, osd, omn, omx, omed, cm, csd, cmn, cmx, cmed;
+            stats(ours_runs, om, osd, omn, omx, omed);
+            stats(cb_runs, cm, csd, cmn, cmx, cmed);
+            printf("%-26s | %8.3f +- %5.3f (%6.2f TF, med %8.3f, n=%d) | %8.3f +- %5.3f (%6.2f TF, med %8.3f, n=%d) | %5.2fx | %.3f %s\n",
+                   shapes[si].name,
+                   om, osd, flops / om / 1e9, omed, (int)ours_runs.size(),
+                   cm, csd, flops / cm / 1e9, cmed, (int)cb_runs.size(),
+                   om / cm, wr, wr <= 1.0 ? "OK" : "NOTE(1)");
+        } else if (!cb_runs.empty()) {
+            double cm, csd, cmn, cmx, cmed;
+            stats(cb_runs, cm, csd, cmn, cmx, cmed);
+            printf("%-26s | %36s | %8.3f +- %5.3f (%6.2f TF, med %8.3f, n=%d) | %6s | %s\n",
+                   shapes[si].name,
+                   ours_err ? ours_err : "kernel error (no successful run)",
+                   cm, csd, flops / cm / 1e9, cmed, (int)cb_runs.size(),
+                   "-", "no ours number");
+        } else if (!ours_runs.empty()) {
+            double om, osd, omn, omx, omed;
+            stats(ours_runs, om, osd, omn, omx, omed);
+            printf("%-26s | %8.3f +- %5.3f (%6.2f TF, med %8.3f, n=%d) | %36s | %6s | %s\n",
+                   shapes[si].name,
+                   om, osd, flops / om / 1e9, omed, (int)ours_runs.size(),
+                   cb_err_str,
+                   "-", "no cuBLAS number");
+        } else {
+            printf("%-26s | %36s | %36s | %6s | %s\n",
+                   shapes[si].name,
+                   ours_err ? ours_err : "kernel error (no successful run)",
+                   cb_err_str,
+                   "-", "both sides failed");
         }
         cudaFree(da); cudaFree(db); cudaFree(dc); cudaFree(dcb);
     }
