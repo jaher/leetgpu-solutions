@@ -143,3 +143,9 @@ bisects all green in isolation — codegen pathology, documented); async_copy
 API exists but device call blocked by the GLOBAL-pointer encoding constraint
 (exact error recorded). TECHNIQUE_COVERAGE regenerated at 147 x 83 (row-argmax
 and scatter-add added to the curated map), zero gap cells.
+- Post-fix full-suite validation (2026-12-01 late): after the odd-K cp.async
+alignment fix (24ab26c), tests/run_all_exercises.sh re-run fresh:
+147/147 exercises full-pass, 0 failed, 588/588 per-language checks green.
+PROGRESS.md full-suite section updated (two green runs recorded); README
+challenge count corrected 125 -> 147. Mojo staged/translation kernels stay
+parked on the documented codegen cliff (transcript-mojo.md round 3).

@@ -1,6 +1,6 @@
 # leetgpu-solutions
 
-CUDA solutions to all 125 LeetGPU challenges (https://leetgpu.com/challenges).
+CUDA solutions to all 147 LeetGPU challenges (https://leetgpu.com/challenges).
 
 - Hardware: NVIDIA GB10 (sm_121), CUDA 13.0, verified locally before each commit.
 - Layout: `solutions/<slug>/solution.cu` per problem, shared
