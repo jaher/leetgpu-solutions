@@ -880,13 +880,127 @@ binding constraint on each arch.
   3xTF32 raw mma.sync 44.2 ms / 9.33 TFLOPS (1.55x, harness PASS);
   3xTF32 WMMA BK=16 63.2 ms / 6.53 TFLOPS (the fragment API costs 1.4x).
 
+## T53 — Split-K: split the inner dimension across extra blocks
+- **What:** when the tile grid doesn't fill all SMs (wave quantization),
+  partition the K (inner/contraction) dimension across SK blocks; each
+  computes a partial dot and a reduction (second kernel over a workspace,
+  or fp32 atomicAdd into C) produces the final output.
+- **When:** output-tile count < 2 waves of SMs and K is long (e.g.
+  1024^3 GEMM: 256 tiles on 48 SMs = 5.3 waves of underused SMs; split-K 2
+  doubles the tiles). NOT when the grid already saturates — the reduction
+  pass costs bandwidth.
+- **How:** workspace of SK partials per output element (fp32), partial
+  kernel writes `ws[sk][elem]`, reduce kernel sums + epilogue. Or
+  `atomicAdd(&C[elem], partial)` with C pre-zeroed (fewer launches, atomic
+  contention at SK > 8).
+- **Arch:** all (sm_90/sm_100/sm_121). cuBLAS uses split-K constantly.
+
+## T54 — Stream-K: work-centric inner-loop partitioning
+- **What:** persistent kernel + tile scheduler: launch exactly as many
+  blocks as SMs (or 2x), hand each block an even SHARE of total inner-loop
+  iterations across tiles (some tiles are started by one block and finished
+  by another via workspace/semaphore fixup). Near-perfect utilization for
+  ANY shape — no wave quantization at all.
+- **When:** cuBLAS's default for awkward shapes; use when both plain and
+  split-K quantize (e.g. 1024^3, or M,N not multiples of the tile).
+- **How:** compute total inner iters = num_tiles * k_iters; block b owns
+  iters [b*total/nblocks, ...); tile boundaries crossed mid-iteration need
+  partial accumulate + flag/counter fixup by the next owner.
+- **Arch:** all. Complexity is the cost — only when split-K measured
+  insufficient.
+
+## T55 — Heuristic algo picker: per-shape kernel selection
+- **What:** build multiple kernel variants (tile sizes, split-K factors,
+  epilogues) and select the best per input shape at solve() time, like
+  cuBLAS's ensemble of 20+ algorithms. Record the winning config per shape
+  in the transcript.
+- **When:** shapes vary widely across harness cases (tiny examples vs the
+  perf shape) — a 256x128 tile wins the perf shape but wastes the 2x2
+  example. select: `if (M*N*K >= BIG) kernel_big<<<...>>> else kernel_small<<<...>>>`.
+- **How:** tune offline per shape, hardcode the thresholds. The selection
+  is runtime branching on shape — NOT __CUDA_ARCH__ (that stays banned).
+- **Arch:** all.
+
+## T56 — Epilogue fusion: fold the final step into the GEMM's store
+- **What:** bias add, activation, scaling, dtype conversion — compute them
+  in the GEMM's store path instead of a separate memory pass. Saves a full
+  read+write of the output tensor.
+- **When:** any GEMM-like problem whose output needs post-processing
+  (linear+gelu, linear+bias, fp16 output conversion, loss kernels reading
+  the GEMM result). Never fuse what needs cross-tile information
+  (row softmax over the whole row is NOT an epilogue unless tiles span it).
+- **How:** in the store loop: `C[i] = act(alpha*acc + bias[n])`. For
+  split-K, fuse into the reduce kernel instead.
+- **Arch:** all.
+
+## T57 — Threadblock swizzling / clusters for L2 reuse
+- **What:** reorder block scheduling so tiles sharing operands land on SMs
+  sharing L2: grouped/swizzled grid mapping (`bid = swizzle(blockIdx)`) or
+  sm_90 clusters + DSMEM. cuBLAS/CUTLASS default.
+- **When:** shapes where operand traffic exceeds L2 (large K, wide N) —
+  measure DRAM bytes with ncu before/after; if the working set already
+  fits L2, no win.
+- **How (swizzle):** `group = 8; bid_x = (bx/ group) + ...` — remap the
+  linear blockIdx into row-major bands so consecutive SMs work on the same
+  A-panel. **How (clusters):** `cudaLaunchKernelEx` with cluster dims on
+  sm_90; sm_100 keeps them; sm_121 (GB10) has NO clusters — use the
+  swizzle-only form there.
+- **Arch:** swizzle all; clusters sm_90/sm_100 only.
+
+## T58 — Tensor-core micro-kernels: use the densest MMA per arch
+- **What:** the MMA path must use the widest tensor-core instruction the
+  arch+toolchain support: sm_90 WGMMA (when compilable), sm_100
+  tcgen05/TMEM, sm_121 mma.sync/supermma — and the correct operand
+  precision (fp8/fp4 on quantized problems per T51, tf32-split per T52 for
+  fp32-at-tolerance).
+- **When:** every GEMM-shaped problem. Check with `cuobjdump -sass | grep
+  QMMA/HMMA/WGMMA` that the dense instruction actually landed (T50).
+- **Toolchain walls verified on this repo (2026-11-29/12-01):** CUDA 13.0
+  ptxas rejects wgmma (sm_90), tcgen05 (sm_100a); raw mma.sync tf32 PTX is
+  rejected for the sm_90 target (use the WMMA tf32 API there). GB10
+  (sm_121) accepts raw mma.sync e4m3 (QMMA.16832 in SASS).
+- **GB10 QMMA hazard (measured 2026-12-01):** QMMA accumulator reads by
+  FFMA consumers can return stale data nondeterministically at -O2 when
+  global loads intervene between the last QMMA and the read (descheduling
+  loses the write-back). Mitigation: hoist all global loads BEFORE the
+  mma loop (kept the fp8 attempt's 1-block cases correct; with concurrent
+  blocks the hazard persists — the fp8-block-scaled mma path was rejected
+  on this; see its transcript round).
+- **Arch:** all; per-arch instruction selection at build time.
+
+## T59 — Bulk + tail vectorization: never all-or-nothing
+- **What:** ALWAYS run the vectorized (float4/float2/half2) path over the
+  first N/4*4 elements, and handle the remaining <4 elements separately.
+  NEVER gate vectorization on `N % 4 == 0` (the all-or-nothing pattern —
+  one leftover element downgrades the whole array to scalar).
+- **1-D arrays:** `N4 = N/4`; bulk kernel over N4*4 elements always; the
+  <4-element tail goes to a tiny GPU kernel (dot_tail_kernel /
+  sumsq_tail_kernel pattern — a handful of threads, one launch) when the
+  data lives only on the device. A CPU tail is allowed ONLY for 1-D data
+  already staged on the host, and it must overlap the kernel: launch the
+  GPU kernel (async), compute the ≤3 tail elements on the host WHILE the
+  kernel runs, issue the tiny H2D tail copy on the same stream, then ONE
+  synchronize at the end. Never kernel→sync→CPU-tail→copy→sync (two
+  serialized rounds).
+- **2-D+ structures:** NO separate tail kernel, NO whole-kernel branch.
+  Each thread/block tests whether its tile is clean interior (vectorized
+  loads) or a thin remainder edge strip (scalar loads for those elements
+  only), in the SAME launch — the edge is handled by the threads that own
+  it. Generalization: the remainder is always handled by the smallest
+  possible unit, never by downgrading the whole problem.
+- **When:** every elementwise/reduction/stencil problem with arbitrary N.
+  Sweep the repo for `if (N % 4 == 0)`-style gates and convert each to
+  bulk+tail (leaky-relu was the found example).
+- **Arch:** all (CUDA + the same pattern in Triton masks, PyTorch slicing,
+  Mojo SIMD widths).
+
 ---
 
 # Part E — Per-problem-type applicability
 
 | Problem family | First tricks to reach for | Notes |
 |---|---|---|
-| GEMM / batched / grouped GEMM | T01/T11/T19 (arch MMA) + T02/T14 + T03 + T04 + T31/T33 + T46 + T35 | The full stack. Tile 128x128 (sm_90/100) / 64x128 (sm_121). |
+| GEMM / batched / grouped GEMM | T01/T11/T19 (arch MMA) + T02/T14 + T03 + T04 + T31/T33 + T46 + T35 + T53/T54/T55/T56/T57/T58 | The full stack — incl. split-K/stream-K/per-shape pick/epilogue fusion/L2 swizzle/densest MMA. Tile 128x128 (sm_90/100) / 64x128 (sm_121). |
 | FP16/BF16/FP8/INT8/INT4 matmul | T08/T16/T24 + T39 | Mind the dtype-accuracy rule (T39). Quantized-by-design: apply ALL of them (T51). |
 | FP32 GEMM at tight tolerance | T52 + arch MMA | Split-precision recovery before giving up on tensor cores. |
 | Attention / GQA / causal / sliding-window | T36 + T02/T14 (K/V multicast T07) + T01/T11/T19 + T04 | Never materialize NxN. Causal mask before rowmax. |

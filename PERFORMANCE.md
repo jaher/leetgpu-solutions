@@ -90,3 +90,11 @@ is not done.
 - **FP32 problems at tight tolerance: try split-precision recovery** (T52,
   e.g. 3xTF32) before concluding the tensor cores don't apply — and keep it
   only when it both passes tolerance and beats the fp32 path.
+- **cuBLAS-style GEMM techniques — evaluate all six** (OPTIMIZATION_TRICKS.md
+  T53–T58) on every GEMM-like problem: split-K, stream-K, per-shape kernel
+  selection, epilogue fusion, threadblock swizzling/L2, densest MMA per arch.
+- **Bulk + tail vectorization — everywhere it applies** (T59): never the
+  all-or-nothing `N % 4 == 0` gate; the vectorized path always runs over the
+  bulk and the remainder is handled by the smallest possible unit (GPU tail
+  kernel for 1-D device data, in-kernel edge strips for 2-D+, overlapped CPU
+  tail only for 1-D host-staged data).
