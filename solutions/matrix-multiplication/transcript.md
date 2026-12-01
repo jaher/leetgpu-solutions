@@ -455,3 +455,39 @@ Ratio to cuBLAS: 0.88x (from 0.56x). The marginal experiment cost is now
 pipelining-polish campaign is complete. Both paths remain in the file:
 the fp32 FFMA kernel (default, corner 4.0e-6) and the 3xTF32 tensor kernel
 (MM_TF32=1, corner 2.9e-5), picker per shape.
+
+## Ozaki-scheme analysis (2026-12-01, pre-implementation)
+
+Steer: replace 3xTF32's hi/lo split with an Ozaki decomposition (report G2:
+"more passes but cheaper ones") — IF the analysis says it can plausibly
+beat the FFMA path's 27.5 ms on the perf shape.
+
+**Slice-count math.** fp32 has a 24-bit mantissa. A 2-slice bf16 split
+(hi = bf16(x), lo = x - hi) covers 16 bits — the discarded tail is 2^-16
+relative per product. Dot of 6144 random terms: sum error ~ sqrt(6144) *
+2^-16 * |ab| against |acc| ~ sqrt(6144) * |ab| — relative error ~1.5e-5,
+plus fp32-accum noise ~5e-6 — total ~2e-5 vs the 1e-4 bar: a 5x margin.
+PASSES. (3 slices would cover 24 bits but cost 9 passes; 2 slices with
+cross-term truncation need only 3: Ah*Bh + Ah*Bl + Al*Bh.)
+
+**The ceiling — decided by one number I don't have yet.** The scheme needs
+3 bf16 tensor passes. GB10's bf16-vs-tf32 mma rate ratio decides everything:
+- if bf16 = 2x tf32 (datacenter Blackwell behavior): 3 bf16 passes =
+  1.5 tf32-pass-equivalents -> ~26.7 TFLOPS -> **15.4 ms — beats cuBLAS**.
+- if bf16 = 1x tf32 (consumer-Blackwell tensor-rate cut, the thing that
+  kills most "2x" assumptions on sm_120/121): 3 bf16 passes = 3 tf32-
+  equivalents -> ~30.9 ms — NO win over the current 3xTF32, and still
+  behind the FFMA path's 27.5 ms.
+
+The FFMA path (27.5 ms / 15.0 TFLOPS / 100x accuracy margin) is the bar.
+An OPTIMISTIC Ozaki ceiling of 15.4 ms would also need the bf16 fragments'
+register pressure and the extra staging to not eat the difference — the
+15.4 number is the no-overhead bound.
+
+**Decision rule applied (per the steer):** the analysis is genuinely
+two-sided — the consumer-Blackwell bf16 rate is exactly the kind of
+assumption that must be measured, not assumed. A 20-line mma-rate probe
+(bf16 m16n8k16 vs tf32 m16n8k8 sustained, 4 fragments of ILP, 384 warps)
+is queued behind the shape sweep. If the probe says bf16/tf32 >= 1.8x,
+implement the 2-slice Ozaki kernel on the tensor path; otherwise record
+the pessimistic ceiling and stop.
