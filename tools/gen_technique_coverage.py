@@ -859,6 +859,25 @@ fam(['reduction'],
 fam(['1d-convolution'], dict(CONV, **{
     'G01': 'OPT: conv-family measured verdict (compute-bound, L1-resident reuse)'}))
 
+# --- the two late-2026-11 additions (kept current with the 147-problem set)
+# row-argmax (#126): warp shuffle scan carrying (value, index); DRAM-read-bound.
+fam(['row-argmax'],
+    dict(REDUCTION, **{
+        'G01': 'Y: lane-strided coalesced row reads',
+        'G19': 'Y: B=256 V=128000 measured at DRAM read peak',
+        'G30': 'Y: 5-round shuffle fold carrying (value, index) pairs',
+        'G31': 'NA: per-lane running pair, no ballot/match needed',
+        'G29': 'Y: strict > keeps smallest-index tie rule branch-free',
+    }))
+# scatter-add (#125): zero pass + atomicAdd scatter; L2-bound on scattered writes.
+fam(['scatter-add'],
+    dict(REDUCTION, **{
+        'G01': 'Y: coalesced src reads along D',
+        'G03': 'OPT: scattered output writes defeat read-only cache benefits',
+        'G11': 'NA: no reuse window to stage',
+        'G19': 'Y: 128M atomicAdds measured; reads coalesced, writes L2-hot',
+    }))
+
 # --------------------------------------------------------------- assembly
 TECH_IDS = [f'G{i:02d}' for i in range(1, 84)]
 
