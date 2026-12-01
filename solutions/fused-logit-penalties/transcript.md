@@ -67,3 +67,13 @@ per call cost ms-scale on GB10 and were the difference between 8.7 ms and 2.6 ms
   `dim3` needs its own round-up, and `max(a,b)` needs the round-up applied *after* the
   max — a ternary with round-up in one branch compiles fine and silently launches
   nothing.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+Evaluated for bulk+tail; landed as an ALIGNMENT FALLBACK with the
+rationale recorded in the source: the float4 apply kernel addresses rows
+flat as logits + (b*v4 + v/4)*4, which equals b*V + v only when V % 4 == 0;
+for ragged V every row base b*V is itself misaligned, so float4 row groups
+would fault. V % 4 != 0 keeps the scalar apply kernel (same class as a
+misaligned-range subarray sum); the perf shape V=128256 always takes the
+float4 path. Harness PASS.
