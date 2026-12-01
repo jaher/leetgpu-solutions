@@ -72,7 +72,7 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
             {   // A[m][k] vector of 4 consecutive k
                 int m = idx >> 3, k4 = (idx & 7) * 4;   // 8 vec4 per 32-wide row
                 int gm = row0 + m, gk = k0 + k4;
-                unsigned daddr = (unsigned)__cvta_generic_to_shared(dstA + m * MM_BK + k4);
+                unsigned daddr = (unsigned)__cvta_generic_to_shared(dstA + m * MM_BK + (k4 ^ ((m & 3) << 3)));
                 if (a_full) {
                     asm volatile("cp.async.ca.shared.global [%0], [%1], 16;\n"
                                  :: "r"(daddr), "l"(A + (size_t)gm * N + gk));
@@ -81,7 +81,7 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
                     #pragma unroll
                     for (int q = 0; q < 4; q++) {
                         int k = k4 + q;
-                        unsigned d1 = (unsigned)__cvta_generic_to_shared(dstA + m * MM_BK + k);
+                        unsigned d1 = (unsigned)__cvta_generic_to_shared(dstA + m * MM_BK + (k ^ ((m & 3) << 3)));
                         float v = (gm < M && k0 + k < N) ? A[(size_t)gm * N + k0 + k] : 0.f;
                         asm volatile("st.shared.f32 [%0], %1;\n" :: "r"(d1), "f"(v));
                     }
@@ -136,10 +136,13 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
             #pragma unroll
             for (int ks = 0; ks < MM_BK; ks += 8) {
                 float araw[4], braw[2];
-                araw[0] = sA[m0 * MM_BK + ks + t];
-                araw[1] = sA[(m0 + 8) * MM_BK + ks + t];
-                araw[2] = sA[m0 * MM_BK + ks + t + 4];
-                araw[3] = sA[(m0 + 8) * MM_BK + ks + t + 4];
+                {
+                    int sw0 = (m0 & 3) << 3, sw8 = ((m0 + 8) & 3) << 3;
+                    araw[0] = sA[m0 * MM_BK + (ks + t) ^ sw0];
+                    araw[1] = sA[(m0 + 8) * MM_BK + (ks + t) ^ sw8];
+                    araw[2] = sA[m0 * MM_BK + (ks + t + 4) ^ sw0];
+                    araw[3] = sA[(m0 + 8) * MM_BK + (ks + t + 4) ^ sw8];
+                }
                 braw[0] = sB[(ks + t) * MM_B_STRIDE + n0];
                 braw[1] = sB[(ks + t + 4) * MM_B_STRIDE + n0];
                 // tf32 split in registers
