@@ -49,6 +49,21 @@ DET = {
 
 def detect(slug):
     src = open(f'{SOLS}/{slug}/solution.cu').read()
+    # follow one level of #include "..." so per-arch forwarders are scanned
+    def follow(text, depth=0):
+        if depth > 3:
+            return text
+        out = []
+        for line in text.split('\n'):
+            m = re.match(r'\s*#include\s+"([^"]+)"', line)
+            if m:
+                p = os.path.join(SOLS, slug, m.group(1))
+                if os.path.exists(p):
+                    out.append(follow(open(p).read(), depth + 1))
+                    continue
+            out.append(line)
+        return '\n'.join(out)
+    src = follow(src)
     hits = set()
     for gid, pats in DET.items():
         for p in pats:

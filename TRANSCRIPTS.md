@@ -73,4 +73,24 @@ Mojo fp32 ledger COMPLETE (e5d7d4e): all 17 files converted and spec-verified â€
 4 surgical (b1e3112), 12 via the copy-graph converter (device fp64 intermediates
 and their host staging partners swap together; decode helpers convert with the
 kernels since their values are exact in fp32; host references stay fp64), plus
-llama-block. Next: CUDA per-problem deep rounds continue.
+llama-block.
+
+Deep-opt rounds landed 2026-12-01:
+- paged-attention 8.6x CUDA two-kernel weight cache (b9a73a9)
+- causal-attention 3.7x (8.19->2.235 ms): tf32 WMMA QK, softmax fused into
+  PV staging via row-lse, coalesced PV staging, cached workspace (ffff6cb)
+- matrix-multiplication 1.55x + per-arch 3xTF32 variants (5205748): sm121 raw
+  mma.sync 44.2 ms / 9.33 TFLOPS; sm90/sm100 WMMA tf32 BK=32 compile-verified.
+  Standing rule T52 recorded; toolchain walls probed (raw tf32 mma.sync PTX
+  rejected on sm_90; tcgen05 rejected on sm_100a; WGMMA rejected on sm_90).
+- Docs: T51 (quantized problems use ALL low-precision techniques) + T52
+  (split-precision recovery) + PERFORMANCE.md standing rules (2a53f71).
+- TECHNIQUE_COVERAGE.md generator now follows #includes so per-arch forwarders
+  are scanned.
+
+Standing rules in force (2026-11-30 voice call): launch minimization / kernel
+fusion / persistent kernels wherever beneficial (benchmarked); quantized-by-
+design problems use ALL applicable low-precision techniques; PyTorch gets
+compile/autotune/precision levers (no TensorFlow anywhere); Triton gets
+@triton.autotune per-arch config sets; every problem gets a real per-arch
+implementation or a recorded evaluation of why the shared kernel stands.
