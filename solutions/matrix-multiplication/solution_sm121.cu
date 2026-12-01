@@ -57,33 +57,51 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
     // Lanes within a warp write 32 consecutive elements of one row -> 32 banks,
     // conflict-free for both layouts.
     auto stage_ab = [&](int stage, int k0) {
+        // 16B cp.async vectors: A[m][k0+4j..+3] (k-fast rows), B[k0+k][n0+4j..+3]
+        // (n-fast) — 4x fewer copy instructions than the 4B form. Guards:
+        // full-16B tiles take the vector path; boundary tiles take a scalar
+        // edge path inside the same launch (T59 edge-strip principle).
         float* dstA = A_s + stage * MM_BM * MM_BK;
         float* dstB = B_s + stage * MM_BK * MM_B_STRIDE;
+        const int vecs = 4;   // 16 elements per thread per tile (4096/256)
+        bool a_full = (row0 + MM_BM <= M) && ((k0 + MM_BK) <= N);
+        bool b_full = (col0 + MM_BN <= K) && ((k0 + MM_BK) <= N);
         #pragma unroll
-        for (int j = 0; j < 16; j++) {
-            int idx = tid + j * 256;
-            {   // A[m][k] <- A[m][k0+k]
-                int m = idx >> 5, k = idx & 31;
-                int gm = row0 + m, gk = k0 + k;
-                unsigned daddr = (unsigned)__cvta_generic_to_shared(dstA + m * MM_BK + k);
-                if (gm < M && gk < N) {
-                    asm volatile("cp.async.ca.shared.global [%0], [%1], 4;\n"
+        for (int j = 0; j < vecs; j++) {
+            int idx = tid + j * 256;          // element index within the tile
+            {   // A[m][k] vector of 4 consecutive k
+                int m = idx >> 3, k4 = (idx & 7) * 4;   // 8 vec4 per 32-wide row
+                int gm = row0 + m, gk = k0 + k4;
+                unsigned daddr = (unsigned)__cvta_generic_to_shared(dstA + m * MM_BK + k4);
+                if (a_full) {
+                    asm volatile("cp.async.ca.shared.global [%0], [%1], 16;\n"
                                  :: "r"(daddr), "l"(A + (size_t)gm * N + gk));
                 } else {
-                    float z = 0.f;
-                    asm volatile("st.shared.f32 [%0], %1;\n" :: "r"(daddr), "f"(z));
+                    // edge strip: scalar per element (same launch)
+                    #pragma unroll
+                    for (int q = 0; q < 4; q++) {
+                        int k = k4 + q;
+                        unsigned d1 = (unsigned)__cvta_generic_to_shared(dstA + m * MM_BK + k);
+                        float v = (gm < M && k0 + k < N) ? A[(size_t)gm * N + k0 + k] : 0.f;
+                        asm volatile("st.shared.f32 [%0], %1;\n" :: "r"(d1), "f"(v));
+                    }
                 }
             }
-            {   // B[k][n] <- B[k0+k][n]
-                int k = idx >> 7, n = idx & 127;
-                int gk = k0 + k, gn = col0 + n;
-                unsigned daddr = (unsigned)__cvta_generic_to_shared(dstB + k * MM_B_STRIDE + n);
-                if (gn < K && gk < N) {
-                    asm volatile("cp.async.ca.shared.global [%0], [%1], 4;\n"
+            {   // B[k][n] vector of 4 consecutive n
+                int k = idx >> 5, n4 = (idx & 31) * 4;  // 32 vec4 per 128-wide row
+                int gk = k0 + k, gn = col0 + n4;
+                unsigned daddr = (unsigned)__cvta_generic_to_shared(dstB + k * MM_B_STRIDE + n4);
+                if (b_full) {
+                    asm volatile("cp.async.ca.shared.global [%0], [%1], 16;\n"
                                  :: "r"(daddr), "l"(B + (size_t)gk * K + gn));
                 } else {
-                    float z = 0.f;
-                    asm volatile("st.shared.f32 [%0], %1;\n" :: "r"(daddr), "f"(z));
+                    #pragma unroll
+                    for (int q = 0; q < 4; q++) {
+                        int n = n4 + q;
+                        unsigned d1 = (unsigned)__cvta_generic_to_shared(dstB + k * MM_B_STRIDE + n);
+                        float v = (gn + q < K && gk < N) ? B[(size_t)gk * K + gn + q] : 0.f;
+                        asm volatile("st.shared.f32 [%0], %1;\n" :: "r"(d1), "f"(v));
+                    }
                 }
             }
         }
