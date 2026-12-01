@@ -31,7 +31,8 @@ __device__ __forceinline__ void mma_tf32(float* d, const float* a, const float* 
 
 __global__ void __launch_bounds__(256)
 mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
-          float* __restrict__ C, int M, int N, int K) {
+          float* __restrict__ C, int M, int N, int K,
+          int k_begin, int k_end, float* /*unused*/, int) {
     extern __shared__ float smem[];
     float* A_s = smem;                                   // [MM_STAGES][128][32]
     float* B_s = smem + MM_STAGES * MM_BM * MM_BK;       // [MM_STAGES][32][136]
@@ -48,7 +49,7 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
         #pragma unroll
         for (int e = 0; e < 4; e++) c[f][e] = 0.0f;
 
-    const int nkblk = (N + MM_BK - 1) / MM_BK;
+    const int nkblk = (k_end - k_begin + MM_BK - 1) / MM_BK;
 
     // --- staging ---------------------------------------------------------------
     // 4096 elements per tile, 256 threads x 16 elements.
@@ -64,8 +65,8 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
         float* dstA = A_s + stage * MM_BM * MM_BK;
         float* dstB = B_s + stage * MM_BK * MM_B_STRIDE;
         const int vecs = 4;   // 16 elements per thread per tile (4096/256)
-        bool a_full = (row0 + MM_BM <= M) && ((k0 + MM_BK) <= N);
-        bool b_full = (col0 + MM_BN <= K) && ((k0 + MM_BK) <= N);
+        bool a_full = (row0 + MM_BM <= M) && ((k0 + MM_BK) <= k_end);
+        bool b_full = (col0 + MM_BN <= K) && ((k0 + MM_BK) <= k_end);
         #pragma unroll
         for (int j = 0; j < vecs; j++) {
             int idx = tid + j * 256;          // element index within the tile
@@ -82,7 +83,7 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
                     for (int q = 0; q < 4; q++) {
                         int k = k4 + q;
                         unsigned d1 = (unsigned)__cvta_generic_to_shared(dstA + m * MM_BK + (k ^ ((m & 3) << 3)));
-                        float v = (gm < M && k0 + k < N) ? A[(size_t)gm * N + k0 + k] : 0.f;
+                        float v = (gm < M && k0 + k < k_end) ? A[(size_t)gm * N + k0 + k] : 0.f;
                         asm volatile("st.shared.f32 [%0], %1;\n" :: "r"(d1), "f"(v));
                     }
                 }
@@ -99,7 +100,7 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
                     for (int q = 0; q < 4; q++) {
                         int n = n4 + q;
                         unsigned d1 = (unsigned)__cvta_generic_to_shared(dstB + k * MM_B_STRIDE + n);
-                        float v = (gn + q < K && gk < N) ? B[(size_t)gk * K + gn + q] : 0.f;
+                        float v = (gn + q < K && gk < k_end) ? B[(size_t)gk * K + gn + q] : 0.f;
                         asm volatile("st.shared.f32 [%0], %1;\n" :: "r"(d1), "f"(v));
                     }
                 }
@@ -110,7 +111,7 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
 
     #pragma unroll
     for (int s = 0; s < MM_STAGES - 1; s++) {
-        if (s < nkblk) stage_ab(s, s * MM_BK);
+        if (s < nkblk) stage_ab(s, k_begin + s * MM_BK);
         else asm volatile("cp.async.commit_group;\n");
     }
 
@@ -122,7 +123,7 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
         __syncthreads();
 
         int next_kb = kb + MM_STAGES - 1;
-        if (next_kb < nkblk) stage_ab(next_kb % MM_STAGES, next_kb * MM_BK);
+        if (next_kb < nkblk) stage_ab(next_kb % MM_STAGES, k_begin + next_kb * MM_BK);
 
         // --- consume: 4 k8-chunks; fragments from smem --------------------------
         const int m0 = warp * 16 + g;
@@ -169,9 +170,150 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
         __syncthreads();
     }
 
-    // --- epilogue: vectorized stores --------------------------------------------
-    // st.global.v2.f32 needs 8B alignment: (gm*K + gn) must be even. gn is always
-    // even, so this holds iff K is even; odd-K shapes take the scalar path.
+    // --- epilogue: atomicAdd partials (split-K safe; C pre-zeroed by caller)
+    #pragma unroll
+    for (int f = 0; f < 16; f++) {
+        int gm = row0 + warp * 16 + g;
+        int gn = col0 + f * 8 + t * 2;
+        if (gm < M && gn + 1 < K) {
+            atomicAdd(&C[(size_t)gm * K + gn], c[f][0]);
+            atomicAdd(&C[(size_t)gm * K + gn + 1], c[f][1]);
+        } else if (gm < M && gn < K) {
+            atomicAdd(&C[(size_t)gm * K + gn], c[f][0]);
+        }
+        int gm2 = gm + 8;
+        if (gm2 < M && gn + 1 < K) {
+            atomicAdd(&C[(size_t)gm2 * K + gn], c[f][2]);
+            atomicAdd(&C[(size_t)gm2 * K + gn + 1], c[f][3]);
+        } else if (gm2 < M && gn < K) {
+            atomicAdd(&C[(size_t)gm2 * K + gn], c[f][2]);
+        }
+    }
+}
+
+// single-K variant with direct vectorized stores (no atomics): the
+// whole-K-per-block path keeps its fast epilogue
+__global__ void __launch_bounds__(256)
+mm_kernel_sk1(const float* __restrict__ A, const float* __restrict__ B,
+              float* __restrict__ C, int M, int N, int K) {
+    extern __shared__ float smem[];
+    float* A_s = smem;
+    float* B_s = smem + MM_STAGES * MM_BM * MM_BK;
+
+    const int tid = threadIdx.x;
+    const int warp = tid >> 5, lane = tid & 31;
+    const int row0 = blockIdx.y * MM_BM;
+    const int col0 = blockIdx.x * MM_BN;
+    const int g = lane >> 2, t = lane & 3;
+
+    float c[16][4];
+    #pragma unroll
+    for (int f = 0; f < 16; f++)
+        #pragma unroll
+        for (int e = 0; e < 4; e++) c[f][e] = 0.0f;
+
+    const int nkblk = (N + MM_BK - 1) / MM_BK;
+
+    auto stage_ab = [&](int stage, int k0) {
+        float* dstA = A_s + stage * MM_BM * MM_BK;
+        float* dstB = B_s + stage * MM_BK * MM_B_STRIDE;
+        bool a_full = (row0 + MM_BM <= M) && ((k0 + MM_BK) <= N);
+        bool b_full = (col0 + MM_BN <= K) && ((k0 + MM_BK) <= N);
+        #pragma unroll
+        for (int j = 0; j < 4; j++) {
+            int idx = tid + j * 256;
+            {
+                int m = idx >> 3, k4 = (idx & 7) * 4;
+                int gm = row0 + m, gk = k0 + k4;
+                unsigned daddr = (unsigned)__cvta_generic_to_shared(dstA + m * MM_BK + (k4 ^ ((m & 3) << 3)));
+                if (a_full) {
+                    asm volatile("cp.async.ca.shared.global [%0], [%1], 16;\n"
+                                 :: "r"(daddr), "l"(A + (size_t)gm * N + gk));
+                } else {
+                    #pragma unroll
+                    for (int q = 0; q < 4; q++) {
+                        int k = k4 + q;
+                        unsigned d1 = (unsigned)__cvta_generic_to_shared(dstA + m * MM_BK + (k ^ ((m & 3) << 3)));
+                        float v = (gm < M && k0 + k < N) ? A[(size_t)gm * N + k0 + k] : 0.f;
+                        asm volatile("st.shared.f32 [%0], %1;\n" :: "r"(d1), "f"(v));
+                    }
+                }
+            }
+            {
+                int k = idx >> 5, n4 = (idx & 31) * 4;
+                int gk = k0 + k, gn = col0 + n4;
+                unsigned daddr = (unsigned)__cvta_generic_to_shared(dstB + k * MM_B_STRIDE + n4);
+                if (b_full) {
+                    asm volatile("cp.async.ca.shared.global [%0], [%1], 16;\n"
+                                 :: "r"(daddr), "l"(B + (size_t)gk * K + gn));
+                } else {
+                    #pragma unroll
+                    for (int q = 0; q < 4; q++) {
+                        int n = n4 + q;
+                        unsigned d1 = (unsigned)__cvta_generic_to_shared(dstB + k * MM_B_STRIDE + n);
+                        float v = (gn + q < K && gk < N) ? B[(size_t)gk * K + gn + q] : 0.f;
+                        asm volatile("st.shared.f32 [%0], %1;\n" :: "r"(d1), "f"(v));
+                    }
+                }
+            }
+        }
+        asm volatile("cp.async.commit_group;\n");
+    };
+
+    #pragma unroll
+    for (int s = 0; s < MM_STAGES - 1; s++) {
+        if (s < nkblk) stage_ab(s, s * MM_BK);
+        else asm volatile("cp.async.commit_group;\n");
+    }
+
+    for (int kb = 0; kb < nkblk; kb++) {
+        int stage = kb % MM_STAGES;
+        const float* sA = A_s + stage * MM_BM * MM_BK;
+        const float* sB = B_s + stage * MM_BK * MM_B_STRIDE;
+        asm volatile("cp.async.wait_group %0;\n" :: "n"(MM_STAGES - 2));
+        __syncthreads();
+
+        int next_kb = kb + MM_STAGES - 1;
+        if (next_kb < nkblk) stage_ab(next_kb % MM_STAGES, next_kb * MM_BK);
+
+        const int m0 = warp * 16 + g;
+        float A_all[4][4];
+        {
+            #pragma unroll
+            for (int ks = 0; ks < MM_BK; ks += 8) {
+                int sw0 = (m0 & 3) << 3, sw8 = ((m0 + 8) & 3) << 3;
+                A_all[ks >> 3][0] = sA[m0 * MM_BK + (ks + t) ^ sw0];
+                A_all[ks >> 3][1] = sA[(m0 + 8) * MM_BK + (ks + t) ^ sw8];
+                A_all[ks >> 3][2] = sA[m0 * MM_BK + (ks + t + 4) ^ sw0];
+                A_all[ks >> 3][3] = sA[(m0 + 8) * MM_BK + (ks + t + 4) ^ sw8];
+            }
+        }
+        #pragma unroll
+        for (int f = 0; f < 16; f++) {
+            float t1[4] = {0,0,0,0}, t2[4] = {0,0,0,0};
+            int n0 = f * 8 + g;
+            #pragma unroll
+            for (int ks = 0; ks < MM_BK; ks += 8) {
+                float braw[2];
+                const float* araw = A_all[ks >> 3];
+                braw[0] = sB[(ks + t) * MM_B_STRIDE + n0];
+                braw[1] = sB[(ks + t + 4) * MM_B_STRIDE + n0];
+                float ah[4], al[4], bh[2], bl[2];
+                #pragma unroll
+                for (int e = 0; e < 4; e++) { ah[e] = to_tf32(araw[e]); al[e] = araw[e] - ah[e]; }
+                #pragma unroll
+                for (int e = 0; e < 2; e++) { bh[e] = to_tf32(braw[e]); bl[e] = braw[e] - bh[e]; }
+                mma_tf32(c[f], ah, bh, c[f]);
+                mma_tf32(t1, ah, bl, t1);
+                mma_tf32(t2, al, bh, t2);
+            }
+            #pragma unroll
+            for (int e = 0; e < 4; e++) c[f][e] += t1[e] + t2[e];
+        }
+        __syncthreads();
+    }
+
+    // direct vectorized epilogue (whole-K path, no atomics)
     const bool v2_ok = ((K & 1) == 0);
     #pragma unroll
     for (int f = 0; f < 16; f++) {
@@ -195,14 +337,41 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
     }
 }
 
+static bool smem_configured = false;
+
 extern "C" void solve(const float* A, const float* B, float* C, int M, int N, int K) {
-    dim3 grid((K + MM_BN - 1) / MM_BN, (M + MM_BM - 1) / MM_BM);
     size_t smem_bytes = (size_t)MM_STAGES * (MM_BM * MM_BK + MM_BK * MM_B_STRIDE) * sizeof(float);
-    static bool configured = false;
-    if (!configured) {
+    if (!smem_configured) {
         cudaFuncSetAttribute(mm_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)smem_bytes);
-        configured = true;
+        cudaFuncSetAttribute(mm_kernel_sk1, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)smem_bytes);
+        smem_configured = true;
     }
-    mm_kernel<<<grid, 256, smem_bytes>>>(A, B, C, M, N, K);
+    int tiles = ((K + MM_BN - 1) / MM_BN) * ((M + MM_BM - 1) / MM_BM);
+    long long inner_iters = (long long)M * K * N;   // rough work scale
+    // split-K when the tile grid underfills (few waves) and there is work
+    // to spread: tiles < 2*SMs and inner iters large enough to matter
+    if (tiles < 96 && inner_iters >= (1LL << 28)) {
+        // choose SK to reach ~4+ waves of 48 SMs
+        int sk = 1;
+        while (tiles * sk < 192 && sk < 8) sk++;
+        if (sk > 1) {
+            // k boundaries at BK granularity: 16B cp.async needs 16B-aligned
+            // global addresses (k offset multiple of 4 floats — BK granularity
+            // guarantees it)
+            int kper = ((N + sk - 1) / sk + MM_BK - 1) / MM_BK * MM_BK;
+            cudaMemsetAsync(C, 0, (size_t)M * K * sizeof(float), 0);
+            dim3 grid((K + MM_BN - 1) / MM_BN, (M + MM_BM - 1) / MM_BM);  // grid.z must stay 1: each range launch covers all tiles
+            for (int s = 0; s < sk; s++) {
+                int kb = s * kper, ke = (s + 1) * kper;
+                if (kb >= N) break;
+                if (ke > N) ke = N;
+                mm_kernel<<<grid, 256, smem_bytes>>>(A, B, C, M, N, K, kb, ke, nullptr, 0);
+            }
+            cudaDeviceSynchronize();
+            return;
+        }
+    }
+    dim3 grid((K + MM_BN - 1) / MM_BN, (M + MM_BM - 1) / MM_BM);
+    mm_kernel_sk1<<<grid, 256, smem_bytes>>>(A, B, C, M, N, K);
     cudaDeviceSynchronize();
 }
