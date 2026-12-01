@@ -78,3 +78,17 @@ Toolchain: nvcc 13.0 (V13.0.88), `-arch=sm_121`, NVIDIA GB10.
   add per 12 bytes moved. Nothing to optimize until you reach for
   vectorization, and even then the GB10's coalescing already gets you most
   of the way.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+The all-or-nothing gate (`if (N % 4 == 0)` → float4, else the ENTIRE array
+scalar) is replaced by bulk+tail: the float4 kernel ALWAYS runs over
+N/4*4 elements; a 1-launch 4-thread tail kernel handles the remaining <4
+elements on the GPU.
+
+Shipped solve at the perf shape N=25M (bench via harness/perf.sh on
+bench.cu variants: v1 scalar 1.357 ms / 221 GB/s, v2 float4 1.408 ms /
+213 GB/s — both at DRAM peak, consistent with the earlier round). The
+structural change: ragged N keeps the vectorized bulk path instead of the
+whole-array scalar downgrade. Harness PASS on {1,2,3,4,30,1024,1000,10000,
+25000000} including the N=1,2,3 tail shapes.
