@@ -102,3 +102,72 @@ thread re-loads its A rows and B columns from L2/L1).
   first); no IndexList import needed.
 - Register tiling transfers to Mojo unchanged: 4×4 accumulators buy
   2.5× over naive exactly like the CUDA ladder predicts (M09).
+
+## Rewrite of the GB10 CUDA kernel: solution_sm121.mojo (2026-12-01)
+
+Steer: "Rewrite this gb10 kernel in mojo with the arch suffix in the
+name" — the 27.49 ms / 15.0 TFLOPS FFMA kernel (solution_sm121.cu) as a
+per-arch Mojo file, then benchmark vs the CUDA kernel and cuBLAS.
+
+**What carries over.** The FFMA consume shape is fully expressible: 8x8
+register micro-tile per thread (64 fp32 accumulators, as 8 rows of
+SIMD[DType.float32, 8]), 16x16 threads per 128x128 block, rows on grid
+Y, whole-K loop, 64 FMA per k step. The B dimension is vectorized the
+way the CUDA kernel's round-4 LDS.128 is: one 32-byte SIMD B load per k
+step (col0 = tx·8 keeps B/C accesses 32B-aligned when K%8==0; the edge
+path falls back to the generic file's scalar bounds-guarded loop).
+
+**What the Mojo 1.2 driver path cannot express** (repo-wide established:
+phase2-conventions memory, simple-inference/softmax/gelu transcripts):
+no shared memory → no 3-stage cp.async pipeline, no XOR-swizzled/padded
+smem tiles; no atomics → the T55 picker's split-K branch can't port;
+no barriers → no block-level pipelining. These are not omitted by
+choice — the file documents each in place.
+
+**Mojo 1.2 language notes** (parse-gated, on top of the generic file's
+list): `InlineArray` is not importable in this toolchain (probed
+std.inline_array / collections / memory paths — none resolve; scalars
+or SIMD vectors are the only register arrays); `SIMD[DType.float32, 8]`
+requires the `DType.float32` parameter form (`SIMD[Float32, 8]` is a
+type error); `Pointer.load[8]()` works but is deprecated in favor of
+`unsafe_load[8]()`; `perf_counter_ns` from `std.time` is the wall
+clock; device-buffer fills need per-shape HOST buffers (`enqueue_copy`
+has no src/dst offset — a bigger device buffer cannot be filled from a
+smaller host one; "not enough data in src" at runtime).
+
+**The bug I re-made:** first version indexed A with the output-width
+stride (`a[(row0+t)*K + i]`) instead of the contraction stride
+(`a[(row0+t)*N + i]`) — caught by the self-check at case 5 (32,8,16),
+exactly the transpose-convention trap (C(M,K) = A(M,N)·B(N,K): A's row
+stride is N, B's is K). Case 5 passed only after the fix; all 10
+self-check cases + a 512^3 host-verified case in the bench then green.
+
+**Benchmarks** (GB10, 5-rep best, same session as the CUDA/cuBLAS sweep;
+flock-serialized):
+
+| shape | Mojo (this file) | CUDA FFMA (solution_sm121.cu) | cuBLAS SGEMM | Mojo/CUDA |
+|---|---|---|---|---|
+| 1024³ | 0.450 ms / 4.77 TF | 0.287 ms / 7.49 TF | 0.138 ms / 15.51 TF | 0.64x |
+| 2048³ | 2.88 ms / 5.96 TF | 1.256 ms / 13.68 TF | 1.020 ms / 16.84 TF | 0.44x |
+| 4096³ | 24.97 ms / 5.51 TF | 9.00 ms / 15.28 TF | 7.36 ms / 18.67 TF | 0.36x |
+| 8192×6144×4096 | **74.62 ms / 5.53 TF** | **27.49 ms / 15.0 TF** | **28.70 ms / 14.36 TF** | 0.37x |
+| 8192³ | 198.6 ms / 5.54 TF | 82.7 ms / 13.29 TF | 62.8 ms / 17.50 TF | 0.42x |
+
+(vs the generic 4x4 scalar Mojo file: 4.48 TF @ 1024^3 → this file 4.77 TF,
++6.5% from the 8x8 SIMD tile + 32B B loads.)
+
+**The reading.** Mojo lands on a ~5.5 TFLOPS plateau at large shapes —
+2.7x behind our CUDA kernel, 2.6x behind cuBLAS, at 14% of the FFMA
+roofline. That plateau IS the missing smem stage: without it every block
+re-streams its full A and B slabs through the cache hierarchy every k
+step (≈6.4 GB each on the perf shape) and the per-thread load chain
+(8 A broadcasts + 1 B vector) has nothing to hide latency behind. The
+CUDA kernel's 3-stage cp.async pipeline is precisely the piece the
+driver path cannot express. The small-shape gap is smaller (0.64x at
+1024³) because tiling overhead dominates there, not staging.
+
+**Conclusion:** the arch-suffixed Mojo file exists and passes, but the
+CUDA file remains the GB10 solution of record — the 2.7x gap is a
+toolchain-expressiveness limit, not a tuning gap. If a future Mojo adds
+smem/barriers/atomics to the driver path, the file's header already
+names the three pieces to add.
