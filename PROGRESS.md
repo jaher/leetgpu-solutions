@@ -151,3 +151,13 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 150 | Distillation KL Divergence | M | 2026-11-29 05:28 · P2 30/11 18:00 | done-verified |
 | 151 | Muon Optimizer | M | 2026-11-29 05:33 · P2 30/11 18:16 | done-verified |
 | 155 | MoE Expert Weight Gradient | M | 2026-11-29 05:36 · P2 30/11 18:21 | done-verified |
+
+## Full-suite validation (2026-12-01)
+
+`tests/run_all_exercises.sh` after the matmul deep-opt campaign:
+**147/147 exercises full-pass, 0 failed** — CUDA (sm_121 bar on the GB10) +
+Triton + PyTorch + Mojo per exercise, 588/588 per-language checks PASS.
+Campaign highlights: matrix-multiplication 43.74 → 27.49 ms (9.43 → 15.0
+TFLOPS; 1.00x cuBLAS on the headline shape), causal-attention 8.19 → 2.235
+ms (3.7x). Technique ledger in OPTIMIZATION_TRICKS.md (T1-T106);
+per-problem transcripts in solutions/*/transcript.md.
