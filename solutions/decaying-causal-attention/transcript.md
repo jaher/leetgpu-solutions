@@ -108,3 +108,21 @@ v1 vs v2 max diff: 0
   scalar by design (see attn-w-linear-bias for the register-pressure rationale).
 - **Checklist**: vectorized I/O ✓ (float4 V staging, alignment-gated); smem tiling ✓;
   online-structure ✓ (decay recursion, no softmax by spec).
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+The `seq_len % 64 == 0` all-or-nothing gate is removed: the fused
+register-blocked kernel now launches with ceil-div blocks, so a ragged
+seq_len keeps the vectorized bulk — the last (partial) 64-row block tile
+is an edge tile whose threads were ALREADY guarded in-kernel (staging
+fills 0 past N; O stores masked on my_n < N). The spec's ragged shapes
+(N=30, N=100) now run the fused path instead of the two-kernel
+whole-problem-scalar fallback. d_model % 4 != 0 stays on the fallback:
+the fused kernel's float4 O stores at row bases my_n*D would fault —
+alignment, not laziness.
+
+Bench (perf shape seq_len=4096, d_model=64 — unchanged path): v4 fused
+regblock 1.702 ms (shipped), vs two-kernel 10.29 ms. bench-local kernel
+duplicates renamed (bench_pv_kernel / bench_fused_rb_kernel) to fix a
+latent link clash with the solution TU. Harness PASS (incl. ragged N=30,
+N=100 now on the fused path).
