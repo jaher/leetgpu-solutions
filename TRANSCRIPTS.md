@@ -130,3 +130,16 @@ spellings); built the staged kernel (correct, all cases + 512^3 green) at
 no structural variant crosses the cliff). solution_sm121.mojo (no-smem,
 74.6 ms / 5.5 TF) stays the solution of record; staged variant shipped as
 solution_sm121_staged.mojo with the full bisect trail in transcript-mojo.md.
+- Final wrap-up (2026-12-01 evening): full suite re-run 147/147 full-pass,
+0 failed (includes all four languages). cuBLAS bench harness committed
+(bench.cu: 20-run averaged side-by-side table, context-poisoning and
+uninitialized-MS artifacts fixed); it caught a real odd-K cp.async
+alignment fault in our kernel (511x509x513) — fixed in all three kernels
+(N%4/K%4 guard), official spec passes, all 12 shapes now measure: cuBLAS
+leads everywhere (headline 1.12x = 29.0 vs 26.0 ms), our kernel 13.7-14.5
+TF large-shape. Mojo round 3: Atomic.fetch_add verified (correction to the
+round-2 record); line-by-line FFMA translation hangs at first enqueue (9
+bisects all green in isolation — codegen pathology, documented); async_copy
+API exists but device call blocked by the GLOBAL-pointer encoding constraint
+(exact error recorded). TECHNIQUE_COVERAGE regenerated at 147 x 83 (row-argmax
+and scatter-add added to the curated map), zero gap cells.
