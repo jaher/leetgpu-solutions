@@ -71,3 +71,17 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
 - **Bench** (32M elements, 50 iters): v1 scalar **1.155 ms** (232.5 GB/s); v2 float4 **1.188 ms** (225.9 GB/s).
 - **Verdict**: DRAM-bound (erf is cheap relative to memory); delta is noise. float4 kept per mandate.
 - **Checklist**: vectorized I/O ✓ (float4, `N%4==0`); coalescing ✓; smem tiling n/a; shuffles n/a; tensor cores n/a.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+The all-or-nothing gate (`if (N % 4 == 0)` → float4, else the ENTIRE array
+scalar) is replaced by bulk+tail: the float4 kernel ALWAYS runs over
+N/4*4 elements; a 1-launch 4-thread tail kernel handles the remaining <4
+elements on the GPU.
+
+Bench (perf shape N=50M and the odd N=49,999,999 that used to take the
+whole-array-scalar path): new bulk+tail 1.826 ms (219 GB/s) even-N;
+1.803 ms (222 GB/s) odd-N — DRAM-bound (~220 GB/s ceiling with the erf
+math), the tail launch is noise. Harness PASS on
+{1,4,16,255,10000,50000000}, worst spot-error 1.19e-07 (1 ulp of erff).
+bench.cu added (both shapes, spot-check every 99991th element).
