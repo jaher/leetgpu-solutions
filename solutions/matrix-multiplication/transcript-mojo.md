@@ -241,3 +241,58 @@ specific structure (correct variant 0.18 TF vs CUDA 15 TF vs no-smem Mojo
 5.5 TF), not by missing toolchain features. If a future Mojo fixes the
 scheduling, solution_sm121_staged.mojo is the ready-made starting point;
 the file header names everything already tried.
+
+## Round 3: atomics correction + line-by-line translation (2026-12-01)
+
+**Atomics: the round-2 "no atomics" claim was WRONG too.** Device atomics
+exist in Mojo 1.2.0 as STATIC methods on std.atomic.Atomic:
+`Atomic.fetch_add(ptr, value)` and
+`Atomic.fetch_add[ordering=.RELAXED](ptr, Float32(...))` (UPPERCASE members
+on 1.2 — the 1.3 nightly renames to lowercase; do not mix). Verified live
+on the GB10: 256 threads → int32 = 256, float32 relaxed = 256.0, exact.
+The modular repo's own kernels use it (pmpp chapter_09 fig9_15 histogram,
+nn/gather_scatter's _atomic_add wrapper — which notes relaxed avoids a
+device-scope fence per update). Inlined PTX (`red.global.add.f32` via
+inlined_assembly) also works but is the fallback. The correct capability
+list is now: smem YES, barriers YES, vec4 YES, async_copy API YES, atomics
+YES via std.atomic.Atomic.fetch_add.
+
+**The line-by-line translation** (solution_sm121_ffma.mojo, in /tmp during
+verification): mm_ffma_kernel ported feature-for-feature — same BM/BN/BK/
+stages/stride constants, same XOR swizzle and padded-B index math, same
+8x8 FFMA consume, same epilogue with the zero-column rule and
+Atomic.fetch_add[.RELAXED] wired into all three store paths, 99.0 KB smem
+(verified: the full-size declaration, launch, far-end write/read all exact
+— the pipeline size itself launches fine). Compiles clean.
+
+**It HANGS at the first kernel enqueue** (case 2x2x2, nblk=1, one block):
+"case 0 starting" prints, the enqueue never returns, host sits at ~0% CPU
+(idle wait, not compute), kill leaves zombie processes. Nine structural
+bisects each pass in isolation: 99KB smem + two-phase staging (1024.0
+exact), while+barrier loop, all-threads-skip consume, the dead SIMD
+consume body, the real guarded staging math with swizzle, kernel-scope acc
+decls + in-loop prefetch, the epilogue block, the two-stage prologue loop,
+and Atomic.fetch_add call sites — all green. Two real bugs found and fixed
+along the way (a missing a6 XOR-swizzle in the consume; probe-side stale
+expectations), neither is the hang. Like the round-2 30x cliff, this is a
+codegen/driver pathology specific to the FULL kernel — semantically-
+complete pieces assemble fine, the assembled whole does not run.
+
+**async_copy (cp.async): API EXISTS, device-side call BLOCKED by typing.**
+`max.gpu.memory.{async_copy, async_copy_commit_group, async_copy_wait_group}`
+compile; `async_copy` requires `src` typed
+`Pointer[..., address_space=AddressSpace.GLOBAL]`, and `enqueue_function`
+cannot encode a DeviceBuffer as a GLOBAL-space parameter (constraint
+failure: "argument #1 of type 'DeviceBuffer[float32]' is not encodable as
+the declared function argument type 'Pointer[..., GLOBAL]'"). In-kernel
+retag attempts (bitcast — produces pointer-to-pointer; Int roundtrip — no
+Int ctor; UnsafePointer param — same enqueue constraint) all fail. The
+translation therefore stages synchronously with the IDENTICAL 3-stage
+buffer rotation and index math; the async_copy swap-in is mechanical once
+a GLOBAL-typed pointer can reach the kernel.
+
+**What ships:** solution_sm121.mojo (no-smem, 74.6 ms / 5.5 TF) remains
+the solution of record; the CUDA solution_sm121.cu (27.5 ms) remains the
+fastest implementation. The translation file is preserved in /tmp/mmwork/
+solution_sm121_ffma.mojo with this analysis; it does not ship until the
+hang is understood.
