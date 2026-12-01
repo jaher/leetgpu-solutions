@@ -74,6 +74,18 @@ numbers — the exploration itself is the deliverable.
 This is a standing quality bar: a solution that skips the technique exploration
 is not done.
 
+## Benchmark serialization on the shared GB10 (user rule, 2026-12-01)
+
+Every benchmark command on the box runs under the shared host lock:
+
+```
+flock /workspace/.git/gb10-bench.lock -c "<benchmark command>"
+```
+
+The same file is locked by parallel sessions (e.g. the float4 sweep locks it
+as /main-repo/.git/gb10-bench.lock — same inode, same .git). If the lock is
+held, flock WAITS — never work around it, one benchmark at a time, always.
+
 ## Standing rules (user orders, 2026-11-30)
 
 - **Launch minimization / fusion / persistence — everywhere it is
