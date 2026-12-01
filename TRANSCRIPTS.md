@@ -106,3 +106,13 @@ Rubin-only entries marked not-for-target) landed; leaky-relu T59 conversion
 committed. fp8-block-scaled-gemm T51 evaluation: e4m3 mma path rejected on
 the GB10 QMMA write-back hazard (nondeterministic stale accumulator reads,
 measured); fp32-LUT kernel stands.
+- matrix-multiplication rounds 3-4 (877e7d3, d0b6340): FFMA single-pass
+kernel (28.6 -> 27.5 ms, 15.0 TFLOPS = 38% of FFMA peak; ratio to cuBLAS
+0.88x on the perf shape) is now the default (MM_TF32=1 keeps 3xTF32);
+LDS.128 B reads, A-fragment hoist, split-K+picker. Warp-spec analysis:
+blocked by tile arithmetic (true split forces BN=96, +34% A traffic) —
+recorded, not attempted. Size sweep vs cuBLAS over 12 shapes: headline
+ties (1.00x), small/split-K shapes trail (0.27-0.58x); the two
+synthetic-tolerance FAILs attributed to fp64 (cuBLAS fails the same bar).
+bf16/tf32 mma probe: 2.00x — Ozaki 2-slice ceiling ~15.4 ms, implement.
+Full suite after the campaign: 147/147 exercises, 4 languages, 0 failed.
