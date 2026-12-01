@@ -6,8 +6,12 @@
 // Design: the flash-attention kernel from softmax-attention (#59-family), run once
 // per head with a column offset: the kernel's d becomes d_k, and Q/K/V/output reads
 // add `head_off` with row stride d_model. Everything else identical: warp-per-row,
-// lane-per-key online softmax with float4 I/O (d_k % 4 == 0 gate; scalar fallback
-// otherwise), butterfly merge carrying (m, L, acc).
+// lane-per-key online softmax with float4 I/O, butterfly merge carrying (m, L, acc).
+// T59 note: head bases are head*dk into rows of d_model — for dk % 4 != 0 every
+// head's base is misaligned and the float4 q/K/V loads and O stores would fault,
+// so the scalar flash kernel is an ALIGNMENT FALLBACK (same class as a
+// misaligned-range subarray sum), not an all-or-nothing downgrade: the perf
+// shape dk=64 always takes the float4 path.
 #include <cuda_runtime.h>
 
 #define MHA_WARPS 4
