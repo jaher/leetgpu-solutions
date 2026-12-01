@@ -76,3 +76,27 @@ The regblock SGEMM with E4M3 decode folded into staging:
   must respect that bound: uniform random fp8 payloads produce ~1e6 sums that no fp16
   can hold — the GPU was right, the distribution was wrong. Realistic payloads
   (N(0,1)-encoded) are what the platform necessarily uses.
+
+## T51 evaluation round: mma.sync e4m3 tensor path (2026-12-01, rejected)
+
+Built the full raw-e4m3 mma.sync kernel (T51): raw fp8 bytes staged in smem,
+mma.sync.m16n8k32.row.col.f32.e4m3.e4m3.f32 (fp32 accumulate), per-128-block
+scale fold into the accumulator. Fragment layouts verified with delta probes
+(single-1 e4m3 sweeps); the minimal M=2/N=2/K=128 example matched the
+hand-computed [256,-128;128,-64] exactly.
+
+Toolchain + silicon findings (all measured):
+- mma.sync m16n8k32 e4m3 compiles on sm_90a, sm_100a AND sm_121 — the
+  densest path is available everywhere on this CUDA 13.0 toolchain.
+- GB10 QMMA write-back hazard: at -O2 the FFMA consumers reading the mma
+  accumulator return stale zeros nondeterministically (the same binary gave
+  0 and 256 on identical data across runs). Isolated via stage-by-stage
+  dumps: tacc (the mma result) was always correct at the mma→mma chain, but
+  acc-after-fold read 0 even when the eventual output was right. Hoisting
+  all scale LDGs before the QMMA loop fixed 1-block shapes at every -O
+  level (16/16 runs) but the perf shape (concurrent blocks) still failed
+  (1272/8M elements wrong). Smem round-trips, bar.warp.sync, and QMMA-drain
+  dummy mmas all failed to restore ordering.
+- Verdict: the fp32-LUT regblock (8.86 ms / 3.88 TFLOPS) stands; the e4m3
+  path is recorded as blocked on the QMMA hazard. Revisit with a newer
+  CUDA/toolchain or after ptxas fixes the D-source overlap emission.
