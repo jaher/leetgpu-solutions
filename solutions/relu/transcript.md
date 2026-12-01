@@ -61,3 +61,20 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
   - `v2` float4: **1.198 ms** (224.1 GB/s)
 - **Verdict**: both are at DRAM streaming peak (~231 GB/s ceiling on GB10 for read+write mix); the float4 delta is noise. float4 kept per the vectorized-I/O mandate — it does 4x fewer memory instructions for identical measured throughput.
 - **Technique checklist**: vectorized loads/stores ✓ (float4, gated on `N%4==0`); coalescing ✓ (contiguous, one float4 per thread); smem tiling n/a (pure streaming, no reuse); warp shuffles n/a (no cross-thread reduction); tensor cores n/a (no matmul); occupancy: 1 thread/element, could go grid-stride but at DRAM peak there is nothing left to win.
+
+## T59 round (2026-12-01, bulk+tail vectorization sweep)
+
+The all-or-nothing gate (`if (N % 4 == 0)` → float4, else the ENTIRE array
+scalar) is replaced by bulk+tail: the float4 kernel ALWAYS runs over
+N/4*4 elements; a 1-launch 4-thread tail kernel handles the remaining <4
+elements on the GPU (dot_tail_kernel / leaky_relu_tail_kernel pattern).
+
+Bench (perf shape N=25M and the odd N=24,999,999 that used to take the
+whole-array-scalar path):
+- new bulk+tail: 0.915 ms (218 GB/s) even-N; 0.891 ms (225 GB/s) odd-N
+- old all-or-nothing (odd N, variant bench): 0.888 ms (225 GB/s) scalar-whole;
+  new bulk+tail 0.883 ms (226 GB/s) at the same N
+DRAM-bandwidth-bound as expected (~225 GB/s ceiling); the structural win is
+that ragged N keeps the vectorized bulk path instead of being downgraded.
+Harness PASS on all shapes {1,2,3,5,16,255,1024,10000,25000000}, worst
+spot-error 0. bench.cu added (both shapes, spot-check every 99991th element).
