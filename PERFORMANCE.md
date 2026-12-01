@@ -73,3 +73,20 @@ numbers — the exploration itself is the deliverable.
 
 This is a standing quality bar: a solution that skips the technique exploration
 is not done.
+
+## Standing rules (user orders, 2026-11-30)
+
+- **Launch minimization / fusion / persistence — everywhere it is
+  beneficial.** "minimizing kernel launches using persistent kernels, CUDA
+  graphs, that's kind of something that should be used everywhere, where
+  it's beneficial" + "Kernel fusion." Apply per problem: fold passes into
+  neighbouring kernels' staging (softmax folded into PV's A-staging on
+  causal-attention), cache workspaces across calls (2d-fft, causal-attention),
+  keep multi-kernel designs where the numbers justify them (paged-attention's
+  two-kernel weight cache). Benchmark before/after; keep the faster.
+- **Quantized-by-design problems: use ALL low-precision techniques** (see
+  OPTIMIZATION_TRICKS.md T51) — FP4/FP8/INT8 tensor paths, block scaling,
+  dequant fusion, per-arch.
+- **FP32 problems at tight tolerance: try split-precision recovery** (T52,
+  e.g. 3xTF32) before concluding the tensor cores don't apply — and keep it
+  only when it both passes tolerance and beats the fp32 path.

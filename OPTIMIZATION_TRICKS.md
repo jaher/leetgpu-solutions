@@ -820,6 +820,66 @@ binding constraint on each arch.
   looks fast in the dump and slow on the box. Always pair SASS with a
   timed run.
 
+## T51 — STANDING RULE: use ALL low-precision techniques on quantized-by-design problems
+- **What:** on every problem whose statement defines quantized inputs
+  (fp4-matmul, fp8-block-scaled-gemm, int8-quantized-matmul,
+  int8-kv-cache-attention, rmsnorm-w8a8-linear, turboquant-attention,
+  int4-matmul, weight-dequantization, and any others of that family), use
+  ALL applicable low-precision techniques, not just one: FP4/FP8/INT8
+  tensor-core paths, block scaling, dequant fusion, whatever the hardware
+  offers per architecture (sm_90 WGMMA fp8, sm_100 tcgen05 fp8/fp4,
+  sm_121 mma.sync/supermma fp8/fp4).
+- **Why (user order, 2026-11-30):** "just do all these tricks. Whatever you
+  can — the problem is quantized. You can use all the fancy stuff ... that
+  operate with lower precision numbers." The problem's quantized format IS
+  the accuracy contract; there is no fp64 reference to protect beyond the
+  stated tolerance.
+- **The individual techniques already exist here:** T08 (FP8 WGMMA), T16
+  (NVFP4/FP6/MX block scaling), T24 (FP4 on GB10 sm_121f), T39
+  (low-precision dtypes). This rule is the standing instruction to apply
+  ALL of them together on quantized problems.
+- **Boundary:** non-quantized FP32 problems keep the standing rule — low
+  precision inside is fine ONLY if the final result meets the FP32
+  tolerance (e.g. T52).
+
+## T52 — Split-precision recovery: multi-pass low-precision accumulation that recovers FP32 accuracy
+- **What:** when a tensor-core input format is too coarse for the problem's
+  tolerance, run the GEMM as several low-precision passes whose SUM has
+  fp32-class accuracy. Canonical form (3xTF32, Ootamo & Yokota): split
+  each input `x` into `hi = tf32(x)` and `lo = x - hi` (both tf32-roundable),
+  then compute `C = Ah·Bh + Ah·Bl + Al·Bh` — three tf32 tensor-core GEMMs
+  whose total per-product error is ~2^-21 relative instead of tf32's 2^-11.
+- **When:** FP32 problems where plain TF32 fails the tolerance (measured on
+  this repo: matrix-multiplication sm_90/sm_100/sm_121, atol=rtol=1e-4;
+  plain tf32 ~1e-3, 3xTF32 passes the harness). NOT a substitute for the
+  fp32 CUDA-core path when the 3-pass cost exceeds the fp32 regblock time
+  (measured on GB10: raw mma.sync 3xTF32 44.2 ms / 9.33 TFLOPS beats the
+  fp32 regblock's 68.4 ms / 6.03 TFLOPS at 8192x6144x4096 — keep the
+  faster; on shapes where it loses, keep fp32).
+- **Per-arch paths:** sm_121: raw `mma.sync.aligned.m16n8k8.row.col.f32.
+  tf32.tf32.f32` (fastest); sm_90/sm_100: the WMMA tf32 fragment API
+  (raw mma.sync tf32 PTX is REJECTED by ptxas for the sm_90 target under
+  CUDA 13.0 — verified 2026-12-01; WMMA compiles on both and lowers to the
+  supported instruction). WGMMA/tcgen05 would be the ideal carriers but are
+  not compilable on this toolchain (verified 2026-11-29 / 2026-12-01).
+- **Implementation traps (all measured on this repo):**
+  - the hi split needs the `.b32` register form:
+    `{ .reg .b32 t; cvt.rna.tf32.f32 t, %1; mov.b32 %0, t; }` — a bare
+    float-register `cvt` fails with "arguments mismatch" on sm_90/sm_100.
+  - the correction passes must accumulate in their OWN registers per
+    k-block and merge ONCE after the k-block loop — merging per k8-chunk
+    double-counts (measured: uniform-K test off by exactly one correction).
+  - fragment layouts for m16n8k8 tf32: a0=(g,t) a1=(g+8,t) a2=(g,t+4)
+    a3=(g+8,t+4); b0=(t,g) b1=(t+4,g); c regs {0,1}=row g cols t*2,t*2+1,
+    {2,3}=row g+8. Verify with delta probes (single-1 A and B), not with
+    uniform data — uniform values hide row/col swaps.
+  - accuracy is data-dependent: uniform-input microtests pass at 1e-6 while
+    cancelling random dots hit 1e-2 — always verify against fp64 on random
+    data at the real K before trusting a split scheme.
+- **Numbers (GB10, 8192x6144x4096):** fp32 regblock 68.4 ms / 6.03 TFLOPS;
+  3xTF32 raw mma.sync 44.2 ms / 9.33 TFLOPS (1.55x, harness PASS);
+  3xTF32 WMMA BK=16 63.2 ms / 6.53 TFLOPS (the fragment API costs 1.4x).
+
 ---
 
 # Part E — Per-problem-type applicability
@@ -827,7 +887,8 @@ binding constraint on each arch.
 | Problem family | First tricks to reach for | Notes |
 |---|---|---|
 | GEMM / batched / grouped GEMM | T01/T11/T19 (arch MMA) + T02/T14 + T03 + T04 + T31/T33 + T46 + T35 | The full stack. Tile 128x128 (sm_90/100) / 64x128 (sm_121). |
-| FP16/BF16/FP8/INT8/INT4 matmul | T08/T16/T24 + T39 | Mind the dtype-accuracy rule (T39). |
+| FP16/BF16/FP8/INT8/INT4 matmul | T08/T16/T24 + T39 | Mind the dtype-accuracy rule (T39). Quantized-by-design: apply ALL of them (T51). |
+| FP32 GEMM at tight tolerance | T52 + arch MMA | Split-precision recovery before giving up on tensor cores. |
 | Attention / GQA / causal / sliding-window | T36 + T02/T14 (K/V multicast T07) + T01/T11/T19 + T04 | Never materialize NxN. Causal mask before rowmax. |
 | Softmax / RMSNorm / LayerNorm | T37 + T27 + T41 + T34 | One warp/block per row; vectorized loads; online two-pass. |
 | Reductions / dot / MSE / cross-entropy | T37 + T27 + T32 + T44 | Warp-shuffle then smem; split-K if K is huge. |
