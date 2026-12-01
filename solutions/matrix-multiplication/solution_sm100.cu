@@ -1,40 +1,71 @@
-// sm100 variant (B200): 3xTF32 split-precision
-// tensor-core GEMM via the WMMA tf32 API (mma.sync m16n8k8 raw PTX is
-// rejected by ptxas for the sm_90 target on this CUDA 13.0 toolchain —
-// verified 2026-12-01; the WMMA tf32 fragment path compiles on both and
-// lowers to the supported instruction). WGMMA/tcgen05 are not compilable
-// on this toolchain (verified 2026-11-29 / 2026-12-01).
-// Plain tf32 breaks the 1e-4 tolerance; the 3-pass split (Ah·Bh + Ah·Bl +
-// Al·Bh) restores ~fp32 accuracy. 128x128 tiles, 8 warps x 16-row bands,
-// BK=32 (228/227 KB smem/SM on Hopper/Blackwell vs 99 KB on GB10).
-// NOTE the problem's naming: N is the INNER dimension, K the output width.
+// =====================================================================================
+// matrix-multiplication (LeetGPU #2) — sm_100 (B200) variant.
+// C(M,K) = A(M,N) * B(N,K), fp32 row-major. N is the INNER dimension,
+// K the output width (opposite of BLAS convention).
+//
+// ACCURACY: 3xTF32 split-precision (T52) — plain tf32 loses ~1e-3 and fails
+// the 1e-4 tolerance; the 3-pass split (Ah*Bh + Ah*Bl + Al*Bh) recovers
+// fp32-class accuracy (~2^-21 per-product error).
+//
+// WHY WMMA AND NOT RAW mma.sync / tcgen05: raw `mma.sync.aligned.m16n8k8
+// ...tf32` PTX compiles for sm_100a (probed 2026-12-01 — sm_100a ACCEPTS it,
+// unlike sm_90) but this variant keeps the WMMA fragment path so the two
+// datacenter variants stay one design (they were identical before this
+// round; only the header differs). tcgen05.mma — Blackwell's single-thread-
+// issue TMEM-accumulator MMA — is REJECTED by ptxas for sm_100a on this
+// CUDA 13.0 toolchain (probed 2026-12-01: "Instruction 'tcgen05.alloc' not
+// supported on .target 'sm_100'"). When a newer CUDA enables tcgen05, this
+// variant is the place for it: TMEM accumulators + tcgen05.mma with the
+// same 3xTF32 split.
+//
+// WHY THIS SHAPE: 128x128 tiles, 8 warps x 16-row bands, BK=32. Blackwell's
+// 227 KB smem/SM holds the split tiles (64 KB static) without a pipeline;
+// synchronous staging is kept for the compile-only target (no B200 on this
+// box — the GB10 file is where benchmark-validated pipelining lives).
+//
+// Compile-check: nvcc -arch=sm_100a -c.
+// =====================================================================================
 #include <cuda_runtime.h>
 #include <mma.h>
 using namespace nvcuda;
 #define MM_BM 128
 #define MM_BN 128
 #define MM_BK 32
+
+// tf32 conversion: the .b32-register form is REQUIRED on sm_90/sm_100 —
+// a bare float-register `cvt.rna.tf32.f32 %0, %1` fails ptxas there with
+// "arguments mismatch" (measured); the braced block with an intermediate
+// .b32 register compiles on all three targets.
 __device__ __forceinline__ float to_tf32(float x) {
     float r;
     asm("{\n  .reg .b32 t;\n   cvt.rna.tf32.f32 t, %1;\n   mov.b32 %0, t;\n}"
         : "=f"(r) : "f"(x));
     return r;
 }
+
+// The split happens AT STAGING TIME here (unlike the GB10 kernel, which
+// splits in registers at consume time): each smem element is stored twice
+// (hi and lo), so the consume loop's wmma::load_matrix_sync reads
+// tf32-ready fragments directly — no per-use cvt. That is the right trade
+// when smem is abundant (Hopper's 228 KB) and the fragment API gives no
+// register-level control.
 __global__ void __launch_bounds__(256)
 mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
           float* __restrict__ C, int M, int N, int K) {
     __shared__ float Ah_s[MM_BM][MM_BK];
     __shared__ float Al_s[MM_BM][MM_BK];
-    __shared__ float Bh_s[MM_BN][MM_BK];
-    __shared__ float Bl_s[MM_BN][MM_BK];
+    __shared__ float Bh_s[MM_BN][MM_BK];   // B staged n-major: Bh_s[n][k] —
+    __shared__ float Bl_s[MM_BN][MM_BK];   // the wmma col_major B fragment reads it directly
     const int tid = threadIdx.x;
     const int warp = tid >> 5;
     const int row0 = blockIdx.y * MM_BM;
     const int col0 = blockIdx.x * MM_BN;
+    // 8 accumulator fragments per warp: 16-row band x 128 columns (8 x 16-wide)
     wmma::fragment<wmma::accumulator, 16, 16, 8, float> c[8];
     #pragma unroll
     for (int f = 0; f < 8; f++) wmma::fill_fragment(c[f], 0.0f);
     for (int k0 = 0; k0 < N; k0 += MM_BK) {
+        // stage + split in one pass: guard handles arbitrary M/N/K edges
         for (int idx = tid; idx < MM_BM * MM_BK; idx += 256) {
             int m = idx / MM_BK, k = idx % MM_BK;
             int gm = row0 + m, gk = k0 + k;
@@ -54,12 +85,20 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
         for (int f = 0; f < 8; f++) {
             #pragma unroll
             for (int ks = 0; ks < MM_BK; ks += 8) {
+                // m16n16k8 tf32: the k-dim per fragment is 8, so a BK=32
+                // block needs FOUR sub-mmas at ks, ks+8, ks+16, ks+24 —
+                // each load_matrix_sync reads only k = ks..ks+7 of the tile
                 wmma::fragment<wmma::matrix_a, 16, 16, 8, wmma::precision::tf32, wmma::row_major> ah, al;
                 wmma::fragment<wmma::matrix_b, 16, 16, 8, wmma::precision::tf32, wmma::col_major> bh, bl;
                 wmma::load_matrix_sync(ah, &Ah_s[warp * 16][ks], MM_BK);
                 wmma::load_matrix_sync(al, &Al_s[warp * 16][ks], MM_BK);
                 wmma::load_matrix_sync(bh, &Bh_s[f * 16][ks], MM_BK);
                 wmma::load_matrix_sync(bl, &Bl_s[f * 16][ks], MM_BK);
+                // main pass + the two correction passes; the corrections
+                // accumulate in their OWN fragment (t) and merge once per
+                // (f, ks) — the T52 rule is per-k-block, but here each ks
+                // is one m16n16k8 dot, so a per-ks zero-init t + merge is
+                // the correct grouping (t is never carried across ks).
                 wmma::mma_sync(c[f], ah, bh, c[f]);
                 wmma::fragment<wmma::accumulator, 16, 16, 8, float> t;
                 wmma::fill_fragment(t, 0.0f);
@@ -72,6 +111,16 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
         }
         __syncthreads();
     }
+    // epilogue: direct store using the VERIFIED m16n16k8 accumulator lane
+    // layout — store_matrix_sync for this shape proved unreliable on this
+    // toolchain (wrote only element [0][0]; see the causal-attention audit
+    // transcript for the probe trail), so the layout is spelled out:
+    // the m16n16k8 C fragment is two m16n8k8 halves; lane (r0, cq) with
+    // r0 = lane/4, cq = (lane%4)*2 holds regs {0,1}=row r0 cols cq,cq+1,
+    // {2,3}=row r0+8, {4,5}=row r0 cols cq+8,cq+9, {6,7}=row r0+8.
+    // Verified 2080/2080 elements against an fp64 reference in the
+    // causal-attention audit (worst 0.0029 — tf32-class, uniform because
+    // scores enter exp(); this GEMM's raw corner error is 2.9e-5-class).
     {
         int lane = tid & 31;
         int r0 = lane / 4, cq = (lane % 4) * 2;
@@ -92,6 +141,7 @@ mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
         }
     }
 }
+
 extern "C" void solve(const float* A, const float* B, float* C, int M, int N, int K) {
     dim3 grid((K + MM_BN - 1) / MM_BN, (M + MM_BM - 1) / MM_BM);
     mm_kernel<<<grid, 256>>>(A, B, C, M, N, K);
