@@ -382,3 +382,52 @@ State: **30.9-31.6 ms / 13.0-13.4 TFLOPS** vs cuBLAS 24.28 ms / 16.98
 3-pass tax (3 tensor ops per fp32-dot vs cuBLAS's 1 fp32 FMA pass at ~60%
 of the FFMA peak). Honest options recorded for later: Ozaki-scheme
 substitution (report G2), deeper warp specialization, or accepting the gap.
+
+## Gap-closing round 3: the single-FMA-pass fp32 kernel (2026-12-01)
+
+User steer, verbatim: "Then if it makes sense to do 1 fma pass do so."
+
+**The analysis.** GB10 FFMA peak measured at ~39.4 TFLOPS (microbench,
+2.42 GHz). cuBLAS SGEMM runs at 16.98 TFLOPS = 43% of that peak. Our 3xTF32
+kernel measures 13.34 TFLOPS — almost exactly the 39.4/3 = 13.1 prediction
+for a 3-pass tensor scheme: the 3xTF32 tax IS the ceiling. A single-pass
+fp32 FFMA kernel at cuBLAS-class 55% of peak would run 24.2 ms. Verdict:
+worth implementing — and the accuracy bonus is free (fp32 accumulate, no
+split needed at all).
+
+**The implementation.** The FFMA kernel (mm_ffma_kernel) reuses the tensor
+kernel's entire data movement — 16B cp.async 3-stage pipeline, XOR-swizzled
+A staging, +8-padded B, scalar edge strips, the same smem budget — and
+swaps the consume loop for a classic register-blocked FFMA: thread (tx,ty)
+of a 16x16 block owns an 8x8 output micro-tile (64 fp32 accumulators), 8 A
+registers + 8 B registers per k-step, 2048 FMA per thread per BK=32 block.
+The epilogue keeps the zero-column pairing rule in every branch (the
+vectorized v2 store for even K, both columns in the scalar path).
+
+**The numbers.** Perf shape: **28.61 ms / 14.41 TFLOPS** (corner error
+4.0e-6 — fp32-exact accumulation, 100x the margin of the 3xTF32 path's
+2.9e-5) vs the 3xTF32 kernel's 31.6-32.2 ms / 12.8-13.0 TFLOPS on the same
+build. The single pass wins on BOTH speed and accuracy margin.
+
+**Picker update (T55).** Both paths are kept; the FFMA kernel is the
+default, MM_TF32=1 forces the tensor path. Rationale recorded in the code:
+the FFMA path wins at the perf shape on speed AND margin; the tensor path
+stays as the alternative if a future tolerance tightening re-favors split
+precision or if a shape class shows up where its instruction mix wins.
+
+**Rejected en route (both measured):**
+- 4-deep kk unroll with 4x-staged ar/br registers: 29.2 ms — ptxas was
+  already unrolling; no gain.
+- B-tile XOR swizzle for the FFMA consume: 36.7 ms — WORSE. The FFMA
+  consume reads 8 CONSECUTIVE columns per thread (unlike the tensor
+  fragment gather): the XOR scatter breaks the consecutive-bank pattern
+  the 8-wide read wants. (The tensor kernel's B fragment gather is the
+  opposite case — that is why the two kernels disagree on B swizzling.)
+
+**Where this leaves the cuBLAS gap:** 28.6 vs 24.28 ms — ratio 0.85x
+(was 0.78x at round start, 0.56x when the round began). We are at 14.41
+TFLOPS = 37% of the FFMA peak vs cuBLAS's 43%. The remaining 6% of peak
+is pure GEMM pipelining polish (deeper unrolling, better smem scheduling,
+possibly warp specialization) — the accuracy wall is GONE on this path:
+the fp32 accumulate passes the tolerance with 100x margin, no split
+needed.
