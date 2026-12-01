@@ -6,7 +6,10 @@
 #include <cuda_runtime.h>
 
 // Leaky ReLU with alpha = 0.01: f(x) = x if x > 0, else 0.01 * x.
-// Vectorized: float4 loads/stores when N % 4 == 0; scalar fallback otherwise.
+// Bulk + tail (T59): the float4 path ALWAYS runs over the first N/4*4
+// elements; when N % 4 != 0 a tiny tail kernel handles the remaining <4
+// elements — the all-or-nothing `if (N % 4 == 0)` gate is gone (one
+// leftover element never downgrades the whole array to scalar).
 __global__ void leaky_relu_f4_kernel(const float4* __restrict__ input, float4* __restrict__ output,
                                      int n4) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -17,19 +20,19 @@ __global__ void leaky_relu_f4_kernel(const float4* __restrict__ input, float4* _
     }
 }
 
-__global__ void leaky_relu_kernel(const float* __restrict__ input, float* __restrict__ output,
-                                  int N) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
+// scalar tail: at most 3 elements
+__global__ void leaky_relu_tail_kernel(const float* __restrict__ input, float* __restrict__ output,
+                                       int n4, int N) {
+    int i = n4 * 4 + threadIdx.x;
     if (i < N) output[i] = input[i] > 0.0f ? input[i] : 0.01f * input[i];
 }
 
 // input, output are device pointers (i.e. pointers to memory on the GPU)
 extern "C" void solve(const float* input, float* output, int N) {
-    if (N % 4 == 0) {
-        int n4 = N / 4;
-        leaky_relu_f4_kernel<<<(n4 + 255) / 256, 256>>>((const float4*)input, (float4*)output, n4);
-    } else {
-        leaky_relu_kernel<<<(N + 255) / 256, 256>>>(input, output, N);
-    }
+    int n4 = N / 4;
+    leaky_relu_f4_kernel<<<(n4 + 255) / 256, 256>>>((const float4*)input, (float4*)output, n4);
+    int rem = N - n4 * 4;
+    if (rem > 0)
+        leaky_relu_tail_kernel<<<1, 4>>>(input, output, n4, N);
     cudaDeviceSynchronize();
 }
