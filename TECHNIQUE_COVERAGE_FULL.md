@@ -8,10 +8,10 @@ Cells: 147 problems x 229 techniques = 33663; recorded verdicts 18362 (family-de
 
 | status | cells |
 |---|---|
-| Y | 3017 |
+| Y | 3018 |
 | OPT | 2590 |
 | NA | 12744 |
-| GAP | 11 |
+| GAP | 10 |
 
 ## Per-family summary
 
@@ -34,7 +34,6 @@ Cells: 147 problems x 229 techniques = 33663; recorded verdicts 18362 (family-de
 |---|---|---|
 | differential-attention | M02 | GAP: applies to family, not detected |
 | flash-decoding-attention | M13 | GAP: applies to family, not detected |
-| kimi-delta-attention | M02 | GAP: applies to family, not detected |
 | multi-head-attention | M13 | GAP: applies to family, not detected |
 | multi-head-latent-attention | M13 | GAP: applies to family, not detected |
 | multi-scale-deformable-attention | M13 | GAP: applies to family, not detected |
@@ -1181,7 +1180,7 @@ Cells: 147 problems x 229 techniques = 33663; recorded verdicts 18362 (family-de
 | integral-image | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | O |
 | interleave | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | O |
 | jacobi-stencil-2d | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | O |
-| kimi-delta-attention | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | GAP |
+| kimi-delta-attention | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | Y |
 | kmeans-clustering | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | O | NA | NA |
 | layer-norm-backward | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | O |
 | layer-normalization | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | O |

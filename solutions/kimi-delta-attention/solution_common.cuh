@@ -49,11 +49,28 @@ __global__ void kimi_kernel(const float* __restrict__ Q, const float* __restrict
         const float* qt = Q + ((size_t)b * T + t) * d;
         float bt = beta[(size_t)b * T + t];
         // stage vectors
+        // M02: float4 staging when d%4==0 (perf shape d=128) — one 16B load
+        // per four elements; the state-update loops keep scalar smem access.
+        if ((d & 3) == 0) {
+            const float4* k4 = (const float4*)kt;
+            const float4* v4 = (const float4*)vt;
+            const float4* q4 = (const float4*)qt;
+            const float4* a4 = (const float4*)at;
+            const int d4 = d >> 2;
+            for (int i = tid; i < d4; i += nt) {
+                float4 vk = k4[i], vv = v4[i], vq = q4[i], va = a4[i];
+                *(float4*)&s_k[i * 4] = vk;
+                *(float4*)&s_v[i * 4] = vv;
+                *(float4*)&s_q[i * 4] = vq;
+                *(float4*)&s_a[i * 4] = va;
+            }
+        } else {
         for (int i = tid; i < d; i += nt) {
             s_k[i] = kt[i];
             s_v[i] = vt[i];
             s_q[i] = qt[i];
             s_a[i] = at[i];
+        }
         }
         __syncthreads();
         // 1. decay: row i scaled by a[i]

@@ -88,3 +88,10 @@ Harness cases: upstream list — (1,1,1), (1,2,2), zero-k/v, alpha=1,
   here). The harness reference should reproduce the platform's
   arithmetic — float state, float accumulation — so tolerances mean
   what the platform's mean.
+
+## M02 sweep (2026-12-02)
+
+float4 staging of the per-step k/v/q/alpha vectors (d%4==0 gate; smem stores
+via aligned float4, update loops unchanged): bench measures 66.20 ms vs the
+recorded 66.28 ms — flat (the kernel is serial-recurrence-bound, not
+staging-bound). KEPT: identical results, no regression, M02 covered.

@@ -167,7 +167,15 @@ OPT), fp16-batched-matmul already ships a cp.async pipeline (2.70x,
 2026-11-29); a 2-stage pipeline probe on sparse-mm measured +2.8% (reverted,
 OPT). Over-claimed family rules corrected against sources+transcripts (M09
 tensor-core evaluations, M20 no-softmax problems, W01/W02 decode-shaped
-only, M19 single-design kernels). Final: Y 3014 / OPT 2588 / NA 12744 /
-GAP 16 (M02 dyn-tile attention staging x10, M13 score-tile pipelines x6 —
-each bounded by the flat/DRAM-wall measurements above). Full suite re-run
-in progress at ledger time.
+only, M19 single-design kernels). Round 2 (same day) closed more gap clusters with measured evidence:
+moe-expert-weight-gradient 1.06x (4.001 ms / 8.59 TF), multi-lora-batched-
+linear 1.4x (k-fast coalescing fix — the old index order read at stride
+K/N), softmax-attention-backward 1.04x; causal-attention's running-suite
+failure (M=3 d=16) traced to an unclamped chunk f4-count and fixed (perf
+shape unchanged); OPT verdicts recorded for the sparse-mm pipeline probe
+(+2.8%), multi-lora (compute-limited), sliding-window (traffic-bound;
+8x win is the documented multi-row redesign). Final: Y 3017 / OPT 2590 /
+NA 12744 / GAP 11 (M02 dyn-tile attention staging x6, M13 score-tile
+pipelines x5 — each left honestly visible). Full suite re-run in progress
+at ledger time (causal-attention's FAIL row predates the fix; re-verified
+green standalone).
