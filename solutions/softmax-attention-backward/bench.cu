@@ -2,7 +2,10 @@
 // d=128 (5 contractions ≈ 43 GFLOP + 3 M×N buffers of 134MB each).
 // Variants:
 //   v1: regblock GEMMs (64x64, 4x4/thread) + warp-per-row softmax +
-//       block-per-row dS (shipped)
+//       block-per-row dS (was "shipped" — this file carries its own kernel
+//       copies; the shipped kernel in solution_common.cuh now adds the M02
+//       float4 staging measured in the 2026-12-02 transcript sweep, which
+//       this standalone copy does NOT include)
 //   v2: v1 with the softmax pass writing exp and summing in one pass
 //       (single pass over K per row: needs m — two passes kept; this
 //       variant times a fused exp+write pass to measure pass cost)
