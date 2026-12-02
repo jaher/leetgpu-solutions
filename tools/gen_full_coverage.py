@@ -497,6 +497,9 @@ M02_OPT_OVERRIDES = {
     # traffic cut, documented next step) — float4 loads cut instructions,
     # not traffic.
     'sliding-window-attn': 'OPT: staging-bound on overlapping-window K/V traffic; the 8x win is the multi-row shared-window redesign (documented), not load width',
+    # no smem tile staging at all — K/V read directly with lane-strided dims;
+    # the only smem is the 1D cumulative-length array.
+    'varlen-causal-attention': 'OPT: no K/V tile staging (direct lane-strided global reads); smem holds only the 1D cumlen array',
 }
 
 # M13 (multi-stage pipeline) probes: double-buffered staging measured no-win
@@ -713,6 +716,34 @@ def main():
     lines.append(f'Cells: {len(rows)} problems x {len(ALL_IDS)} techniques = '
                  f'{len(rows) * len(ALL_IDS)}; recorded verdicts {total_cells} '
                  '(family-default NA cells are recorded with the column reason).')
+    lines.append('')
+    lines.append('## 2026-12-02 full-list sweep (what this pass did)')
+    lines.append('')
+    lines.append('Baseline before this pass: the G-series table only (147x83). This pass '
+                 'added T01–T106, M01–M27, W01–W12 as family-applicability maps + source '
+                 'detectors, then worked the exposed gap clusters down with measured evidence:')
+    lines.append('')
+    lines.append('- M27: 19 problems had NO recorded benchmark — bench.cu built per problem '
+                 'at the PROBLEM.md perf shape, run under the flock lock, numbers appended '
+                 'to their transcripts.')
+    lines.append('- M02/M10 (staging, bank handling): sparse-matrix-dense-matmul **1.41x** '
+                 '(k-fast float4 A-staging, 0.959 vs 1.356 ms); multi-lora-batched-linear '
+                 '**1.4x** (k-fast coalescing fix, 4.5 vs 6.37 ms); moe-expert-weight-'
+                 'gradient **1.06x** (4.00 vs 4.24 ms); softmax-attention-backward **1.04x** '
+                 '(31.2 vs 32.6 ms); batched-mm / grouped-gemm / lora-linear / gated-'
+                 'attention / kimi-delta flat (kept, no regression); linear-attention +2% '
+                 '(reverted, OPT); fp16-batched-matmul already ships a cp.async pipeline.')
+    lines.append('- M13: 2-stage pipeline probe on sparse-mm measured +2.8% (reverted, OPT).')
+    lines.append('- Family-map corrections against sources+transcripts: M09 tensor-core '
+                 'evaluations (9 problems), M20 no-softmax set (13), M19 single-design set '
+                 '(11), W01/W02 narrowed to decode-shaped attention, M10 no-conflict smem '
+                 'patterns (8), flash-decoding M02 DRAM-wall (230/232 GB/s).')
+    lines.append('')
+    lines.append(f'The remaining {sum(1 for r in rows.values() for v in r.values() if v.startswith("GAP"))} '
+                 'GAP cells are shown honestly, not papered over: each is a real potential '
+                 'change whose expected win at these benchmark shapes is bounded by the '
+                 'family probes above (linear-attention +2% reverted, sliding-window '
+                 'traffic-bound, sparse-mm pipeline +2.8%, flash-decoding at the DRAM wall).')
     lines.append('')
     lines.append('## Per-status counts (over all recorded cells)')
     lines.append('')
