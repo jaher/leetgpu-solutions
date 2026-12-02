@@ -152,6 +152,14 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 151 | Muon Optimizer | M | 2026-11-29 05:33 · P2 30/11 18:16 | done-verified |
 | 155 | MoE Expert Weight Gradient | M | 2026-11-29 05:36 · P2 30/11 18:21 | done-verified |
 
+## Full-suite validation (2026-12-02 late, post per-arch specialization)
+
+`tests/run_all_exercises.sh`: **147/147 exercises full-pass, 0 failed** —
+single clean run after the per-arch specialization split (causal-attention
+and fp16-batched-matmul tensor-core/async implementations moved from
+solution_common.cuh into the three per-arch files each). Multiarch compile
+checks 441/441 OK (147 problems x sm_90a/sm_100a/sm_121).
+
 ## Full-suite validation (2026-12-02, full-list coverage campaign)
 
 `tests/run_all_exercises.sh`: **146/147 full-pass, 0 failed otherwise** —

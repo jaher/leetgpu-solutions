@@ -190,4 +190,5 @@ notes, common keeping only arch-neutral kernels + dispatch via per-arch
 launcher functions (ca_qk_launch / bmm_arch_launch). matrix-multiplication
 and gemm were already fully specialized. Verification: both problems green
 (all four languages), multiarch.sh 441/441 compile checks OK, full suite
-re-run in progress at ledger time.
+re-run complete: 147/147 exercises full-pass, 0 failed — single clean run
+after the split.
