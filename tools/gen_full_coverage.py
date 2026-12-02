@@ -492,12 +492,21 @@ M02_OPT_OVERRIDES = {
     # measured at the DRAM wall (230 GB/s of ~232 peak, 99%) — instruction
     # reduction cannot add bandwidth (transcript, split-KV section).
     'flash-decoding-attention': 'OPT: measured at the DRAM wall (230/232 GB/s) — no headroom for staging changes',
+    # bandwidth kernel in attention clothing (330 MB of overlapping-window
+    # K/V reads); the real win is the shared-window multi-row block (8x
+    # traffic cut, documented next step) — float4 loads cut instructions,
+    # not traffic.
+    'sliding-window-attn': 'OPT: staging-bound on overlapping-window K/V traffic; the 8x win is the multi-row shared-window redesign (documented), not load width',
 }
 
 # M13 (multi-stage pipeline) probes: double-buffered staging measured no-win
 # at the benchmark shapes (2026-12-02).
 M13_OPT_OVERRIDES = {
     'sparse-matrix-dense-matmul': 'OPT: 2-stage double-buffer measured +2.8% (0.986 vs 0.959 ms) — reverted',
+    # base GEMM is compute-limited (7.66 TF > plain 2048^3 SGEMM 6.32 after
+    # the M02 coalescing fix); staging depth is not the limiter, and the
+    # family's one pipeline probe (sparse-mm) measured slower.
+    'multi-lora-batched-linear': 'OPT: base GEMM compute-limited after the M02 fix (7.66 TF); pipeline probe class measured slower on this family',
 }
 M13_GAP_NOTE = 'GAP: applies to family, not detected'
 M19_OPT_OVERRIDES = {

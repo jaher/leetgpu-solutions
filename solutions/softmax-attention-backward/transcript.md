@@ -94,3 +94,14 @@ $ ./harness/multiarch.sh softmax-attention-backward
   the M x N materialization is inherent to the published backward semantics (P is needed
   by dV, dS, dK, dQ). Recorded as evaluated; the GEMM-stage vectorization is the follow-up
   if the perf score ever matters.
+
+## M02 sweep (2026-12-02)
+
+float4 global loads on the non-transposed GEMM sides (vec gates: !transA &&
+K%4==0 for A, !transB && N%4==0 for B; transposed sides stay scalar): perf
+shape (M=8192, N=4096, d=128) measures **31.219 ms vs the original 32.579 ms
+— 1.04x**. KEPT: suite green (dQ fp64 probe worst err/tol 0.0010), real
+measured win. Two edge/probe-caught fixes on the way: the B tile spans all
+TILE k-rows (first loop only staged RB of them) and its column base must be
+the block-level TILE base (per-thread col0 double-offset the columns —
+the grouped-gemm lesson repeating).

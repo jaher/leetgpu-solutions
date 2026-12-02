@@ -38,18 +38,50 @@ moe_dW_kernel(const float* __restrict__ X, const float* __restrict__ dY,
     for (int i = 0; i < MRT; i++)
         #pragma unroll
         for (int j = 0; j < MRT; j++) acc[i][j] = 0.0f;
+    // M02: float4 global loads (16B-aligned when K%4==0 and N%4==0); the
+    // +1-padded smem rows break 16B store alignment, so each float4 lands as
+    // four scalar smem stores — the win is the single global transaction.
+    const bool vec_ok = ((K & 3) == 0) && ((N & 3) == 0);
     for (int m0 = 0; m0 < rows; m0 += MBK) {
         // stage A^T: As[m][k] = X[s + m0 + m][k0 + k] — m is the REDUCTION index
+        if (vec_ok) {
+            const float4* x4 = (const float4*)X;
+            const int k4n = MBK / 4;
+            for (int idx = tid; idx < MBM * k4n; idx += nth) {
+                int k4 = idx % (MBM / 4), m = idx / (MBM / 4);
+                int gm = s + m0 + m, gk = k0 + k4 * 4;
+                bool in = (m0 + m < rows) && (gk + 4 <= K);
+                float4 v = in ? x4[(size_t)gm * (K / 4) + (gk / 4)]
+                              : make_float4(0.f, 0.f, 0.f, 0.f);
+                As[m][k4 * 4 + 0] = v.x;
+                As[m][k4 * 4 + 1] = v.y;
+                As[m][k4 * 4 + 2] = v.z;
+                As[m][k4 * 4 + 3] = v.w;
+            }
+            // stage B: Bs[m][n] = dY[s + m0 + m][n0 + n]
+            const float4* d4 = (const float4*)dY;
+            for (int idx = tid; idx < (MBN / 4) * MBK; idx += nth) {
+                int n4 = idx % (MBN / 4), m = idx / (MBN / 4);
+                int gn = n0 + n4 * 4, gm = s + m0 + m;
+                bool in = (m0 + m < rows) && (gn + 4 <= N);
+                float4 v = in ? d4[(size_t)gm * (N / 4) + (gn / 4)]
+                              : make_float4(0.f, 0.f, 0.f, 0.f);
+                Bs[m][n4 * 4 + 0] = v.x;
+                Bs[m][n4 * 4 + 1] = v.y;
+                Bs[m][n4 * 4 + 2] = v.z;
+                Bs[m][n4 * 4 + 3] = v.w;
+            }
+        } else {
         for (int idx = tid; idx < MBM * MBK; idx += nth) {
             int k = idx % MBM, m = idx / MBM;
             int gm = s + m0 + m, gk = k0 + k;
             As[m][k] = (m0 + m < rows && gk < K) ? X[(size_t)gm * K + gk] : 0.0f;
         }
-        // stage B: Bs[m][n] = dY[s + m0 + m][n0 + n]
         for (int idx = tid; idx < MBN * MBK; idx += nth) {
             int n = idx % MBN, m = idx / MBN;
             int gn = n0 + n, gm = s + m0 + m;
             Bs[m][n] = (m0 + m < rows && gn < N) ? dY[(size_t)gm * N + gn] : 0.0f;
+        }
         }
         __syncthreads();
         #pragma unroll

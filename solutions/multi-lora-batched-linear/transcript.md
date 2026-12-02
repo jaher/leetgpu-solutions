@@ -51,3 +51,13 @@ Three kernels:
   problem: A is read strided (K rows × R), B strided (R rows × N). Layout, not
   compute, is its constraint — which is why the two-pass z decomposition (materialize
   z = xA once per token) beats per-output-token recomputation.
+
+## M02 sweep (2026-12-02)
+
+float4 global loads + k-fast per thread on both staging sides (the old
+m/n-fast index order read consecutive threads at stride K/N — uncoalesced):
+bench measures **4.49-4.60 ms (base GEMM 7.5-7.7 TFLOPS) vs the recorded
+6.37 ms / 5.39 TFLOPS baseline — 1.4x**. KEPT: suite green, real measured
+win. First attempt had the B-side mapping wrong (float4 along gn belongs to
+ONE gk row — four consecutive smem columns, not four k-rows); the edge
+suite's r64 case caught it (127 bad outputs).

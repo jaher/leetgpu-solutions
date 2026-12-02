@@ -164,3 +164,15 @@ sm_90a/sm_100a/sm_121 compile OK (tf32 WMMA is arch-neutral CUDA);
 lane-per-key flash (broken layout), GN=128 PV (illegal access — the
 kernel body still staged GN=64 tiles; would need its own staging loop),
 GR=8 regblock (1.28 ms), cp.async double-buffer (1.32 ms).
+
+## M02 sweep (2026-12-02)
+
+float4 Q/K staging in the QK kernel (pre-loop first chunk + per-k0-chunk
+re-stage; vec gate d%4==0): bench measures 2.264-2.281 ms vs the 2.275 ms
+scalar baseline — flat (the S-matrix kernels dominate). KEPT: bit-identical
+outputs (fingerprint O1[0]/O1[12345] match the original), no regression.
+Two edge-suite-caught bugs on the way: (1) pre-loop stage wrote the whole
+d-wide row into the [CA_TF_K=32]-wide smem tile — smem overflow, illegal
+access; (2) d=16 < CA_TF_K left the chunk f4-count unclamped — OOB global
+reads feeding garbage into As columns 16..31 (numeric mismatch at M=3 d=16).
+Both fixed by clamping the f4 count to the row remainder.

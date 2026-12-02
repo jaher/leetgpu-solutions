@@ -59,3 +59,12 @@ fp32 regblock SGEMM with the transpose folded into staging:
 - Zero-fill-then-overwrite is the clean answer to "un-initialized output, empty
   groups": one memset covers correctness for all degenerate cases, and the GEMM only
   touches tiles that have work.
+
+## M02 sweep (2026-12-02)
+
+float4 global loads on both staging sides (vec gate: K%4==0 && N%4==0; four
+scalar smem stores per load since the +1-padded rows break 16B store
+alignment): bench measures **4.001 ms / 8.59 TFLOPS vs the recorded 4.24 ms /
+8.11 TFLOPS baseline — 1.06x**. KEPT: suite green, real measured win. Loop-bound
+bug caught by the edge suite on the first attempt (B-side idx bound
+MBN*MBK ran the row index to 63 > MBK-1 — must be (MBN/4)*MBK).

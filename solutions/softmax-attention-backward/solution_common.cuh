@@ -38,8 +38,26 @@ __global__ void gemm_kernel(const float* __restrict__ A, const float* __restrict
     for (int i = 0; i < RB; i++)
         for (int j = 0; j < RB; j++) acc[i][j] = 0.0f;
     int num_k = (K + TILE - 1) / TILE;
+    // M02: float4 global loads for the non-transposed sides (row-major,
+    // 16B-aligned when K%4==0 / N%4==0); transposed sides stay scalar.
+    const bool avec = !transA && ((K & 3) == 0);
+    const bool bvec = !transB && ((N & 3) == 0);
     for (int t = 0; t < num_k; t++) {
         int kbase = t * TILE;
+        if (avec) {
+            const float4* a4 = (const float4*)A;
+            for (int idx = threadIdx.x; idx < RB * (TILE / 4); idx += (TILE / RB)) {
+                int i = idx / (TILE / 4), c4 = idx % (TILE / 4);
+                int r = row0 + i, c = kbase + c4 * 4;
+                bool in = (r < M) && (c + 4 <= K);
+                float4 v = in ? a4[(size_t)r * (K / 4) + (c / 4)]
+                              : make_float4(0.f, 0.f, 0.f, 0.f);
+                As[ty * RB + i][c4 * 4 + 0] = v.x;
+                As[ty * RB + i][c4 * 4 + 1] = v.y;
+                As[ty * RB + i][c4 * 4 + 2] = v.z;
+                As[ty * RB + i][c4 * 4 + 3] = v.w;
+            }
+        } else {
         for (int i = 0; i < RB; i++) {
             int r = row0 + i;
             for (int j = 0; j < RB; j++) {
@@ -49,6 +67,24 @@ __global__ void gemm_kernel(const float* __restrict__ A, const float* __restrict
                 As[ty * RB + i][tx * RB + j] = av;
             }
         }
+        }
+        if (bvec) {
+            const float4* b4 = (const float4*)B;
+            // B tile spans all TILE k-rows: i over TILE, split across all
+            // (ty, tx) threads.
+            for (int idx = threadIdx.x + threadIdx.y * (TILE / RB);
+                 idx < TILE * (TILE / 4); idx += (TILE / RB) * (TILE / RB)) {
+                int i = idx / (TILE / 4), c4 = idx % (TILE / 4);
+                int r2 = kbase + i, c2 = blockIdx.y * TILE + c4 * 4;  // block-level base
+                bool in = (r2 < K) && (c2 + 4 <= N);
+                float4 v = in ? b4[(size_t)r2 * (N / 4) + (c2 / 4)]
+                              : make_float4(0.f, 0.f, 0.f, 0.f);
+                Bs[i][c4 * 4 + 0] = v.x;
+                Bs[i][c4 * 4 + 1] = v.y;
+                Bs[i][c4 * 4 + 2] = v.z;
+                Bs[i][c4 * 4 + 3] = v.w;
+            }
+        } else {
         for (int i = 0; i < RB; i++) {
             int r2 = kbase + ty * RB + i;
             for (int j = 0; j < RB; j++) {
@@ -57,6 +93,7 @@ __global__ void gemm_kernel(const float* __restrict__ A, const float* __restrict
                 if (r2 < K && c2 < N) bv = transB ? B[(size_t)c2 * K + r2] : B[(size_t)r2 * N + c2];
                 Bs[ty * RB + i][tx * RB + j] = bv;
             }
+        }
         }
         __syncthreads();
         for (int kk = 0; kk < TILE; kk++) {

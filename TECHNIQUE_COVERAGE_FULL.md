@@ -8,10 +8,10 @@ Cells: 147 problems x 229 techniques = 33663; recorded verdicts 18362 (family-de
 
 | status | cells |
 |---|---|
-| Y | 3014 |
-| OPT | 2588 |
+| Y | 3017 |
+| OPT | 2590 |
 | NA | 12744 |
-| GAP | 16 |
+| GAP | 11 |
 
 ## Per-family summary
 
@@ -35,16 +35,11 @@ Cells: 147 problems x 229 techniques = 33663; recorded verdicts 18362 (family-de
 | differential-attention | M02 | GAP: applies to family, not detected |
 | flash-decoding-attention | M13 | GAP: applies to family, not detected |
 | kimi-delta-attention | M02 | GAP: applies to family, not detected |
-| moe-expert-weight-gradient | M02 | GAP: applies to family, not detected |
 | multi-head-attention | M13 | GAP: applies to family, not detected |
 | multi-head-latent-attention | M13 | GAP: applies to family, not detected |
-| multi-lora-batched-linear | M02 | GAP: applies to family, not detected |
-| multi-lora-batched-linear | M13 | GAP: applies to family, not detected |
 | multi-scale-deformable-attention | M13 | GAP: applies to family, not detected |
 | paged-chunked-prefill-attention | M02 | GAP: applies to family, not detected |
-| sliding-window-attn | M02 | GAP: applies to family, not detected |
 | softcapped-sliding-window-attention | M02 | GAP: applies to family, not detected |
-| softmax-attention-backward | M02 | GAP: applies to family, not detected |
 | speculative-tree-attention | M02 | GAP: applies to family, not detected |
 | split-kv-attention-reduction | M13 | GAP: applies to family, not detected |
 | varlen-causal-attention | M02 | GAP: applies to family, not detected |
@@ -1204,7 +1199,7 @@ Cells: 147 problems x 229 techniques = 33663; recorded verdicts 18362 (family-de
 | max-subarray-sum | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | O | NA | NA |
 | mean-squared-error | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | O |
 | min-p-sampling | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | O |
-| moe-expert-weight-gradient | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | O | . | . | NA | . | NA | GAP |
+| moe-expert-weight-gradient | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | O | . | . | NA | . | NA | Y |
 | moe-token-dispatch | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | O |
 | moe-topk-gating | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | O |
 | monte-carlo-integration | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | O | NA | NA |
@@ -1212,7 +1207,7 @@ Cells: 147 problems x 229 techniques = 33663; recorded verdicts 18362 (family-de
 | multi-head-attention | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | Y |
 | multi-head-cross-attention | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | Y |
 | multi-head-latent-attention | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | O |
-| multi-lora-batched-linear | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | O | . | . | NA | . | NA | GAP |
+| multi-lora-batched-linear | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | O | . | . | NA | . | NA | Y |
 | multi-scale-deformable-attention | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | O |
 | muon-optimizer | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | O |
 | n-body-force | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | O | NA | NA |
@@ -1241,11 +1236,11 @@ Cells: 147 problems x 229 techniques = 33663; recorded verdicts 18362 (family-de
 | sigmoid | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | O |
 | silu | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | O |
 | simple-inference | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | O |
-| sliding-window-attn | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | GAP |
+| sliding-window-attn | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | O |
 | softcapped-sliding-window-attention | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | GAP |
 | softmax | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | O |
 | softmax-attention | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | Y |
-| softmax-attention-backward | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | GAP |
+| softmax-attention-backward | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | Y |
 | sorting | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | O |
 | sparse-matrix-dense-matmul | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | O | . | . | NA | . | NA | Y |
 | sparse-matrix-vector-multiplication | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | . | O | . | . | NA | . | NA | O |
@@ -1364,7 +1359,7 @@ Cells: 147 problems x 229 techniques = 33663; recorded verdicts 18362 (family-de
 | multi-head-attention | NA | O | NA | NA | NA | NA | Y | Y | O | O | GAP | NA | NA | NA | NA | NA | O | Y | O | NA | NA | NA | NA | Y |
 | multi-head-cross-attention | NA | O | NA | NA | NA | NA | Y | Y | O | O | Y | NA | NA | NA | NA | NA | O | Y | O | NA | NA | NA | NA | Y |
 | multi-head-latent-attention | NA | O | NA | NA | NA | NA | Y | O | O | O | GAP | NA | NA | NA | NA | NA | O | Y | O | NA | NA | NA | NA | Y |
-| multi-lora-batched-linear | NA | O | NA | NA | NA | NA | O | Y | O | O | GAP | NA | NA | NA | NA | NA | Y | NA | O | NA | NA | NA | NA | Y |
+| multi-lora-batched-linear | NA | O | NA | NA | NA | NA | O | Y | O | O | O | NA | NA | NA | NA | NA | Y | NA | O | NA | NA | NA | NA | Y |
 | multi-scale-deformable-attention | NA | O | NA | NA | NA | NA | Y | O | O | O | GAP | NA | NA | NA | NA | NA | O | NA | O | NA | NA | NA | NA | Y |
 | muon-optimizer | NA | NA | NA | NA | NA | NA | NA | NA | NA | NA | NA | NA | NA | NA | NA | NA | O | NA | NA | NA | NA | NA | NA | Y |
 | n-body-force | NA | NA | NA | NA | NA | NA | NA | NA | NA | NA | NA | NA | NA | NA | NA | NA | O | NA | NA | NA | NA | NA | NA | Y |
@@ -1660,7 +1655,7 @@ Cells: 147 problems x 229 techniques = 33663; recorded verdicts 18362 (family-de
 - **M10**: CONV: OPT: no shared-memory tiles in this kernel — nothing to swizzle; REDUCTION: NA; GLU: NA; SCAN: NA; ATTN: OPT: no shared-memory tiles in this kernel — nothing to swizzle; NORM: NA: no smem tiles; SOFTMAX_VEC: NA; MISC: OPT: per kernel; GEMM: OPT: shipped pipeline won 2.70x without swizzle; wmma-managed smem loads make XOR swizzle moot here; QUANT: NA: no smem tiles in dequant kernels
 - **M11**: CONV: NA: no tile reuse across CTAs; REDUCTION: NA; GLU: NA; SCAN: NA; ATTN: OPT: attention has no C-tile L2 reuse to swizzle; NORM: NA: no tile reuse; GEMM: OPT: L2 swizzle measured no-win; SOFTMAX_VEC: NA; MISC: OPT: per kernel; QUANT: NA: streaming, no tile reuse
 - **M12**: CONV: NA; REDUCTION: NA; GLU: NA; SCAN: NA; ATTN: OPT: evaluated, GB10 SM count favors simple; NORM: NA: no warp specialization; GEMM: OPT: warp specialization evaluated — GB10 small SM count; SOFTMAX_VEC: NA; MISC: NA; QUANT: NA: no producer/consumer split
-- **M13**: CONV: OPT: halo double-buffer measured no-win; REDUCTION: NA; GLU: NA; SCAN: NA; NORM: NA: streaming; SOFTMAX_VEC: NA; MISC: OPT: per kernel; ATTN: GAP: applies to family, not detected; QUANT: NA: streaming, no pipeline; GEMM: GAP: applies to family, not detected
+- **M13**: CONV: OPT: halo double-buffer measured no-win; REDUCTION: NA; GLU: NA; SCAN: NA; NORM: NA: streaming; SOFTMAX_VEC: NA; MISC: OPT: per kernel; ATTN: GAP: applies to family, not detected; QUANT: NA: streaming, no pipeline; GEMM: OPT: base GEMM compute-limited after the M02 fix (7.66 TF); pipeline probe class measured slower on this family
 - **M14**: CONV: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; REDUCTION: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; GLU: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; SCAN: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; ATTN: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; NORM: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; GEMM: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; SOFTMAX_VEC: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; MISC: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; QUANT: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique
 - **M15**: CONV: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; REDUCTION: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; GLU: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; SCAN: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; ATTN: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; NORM: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; GEMM: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; SOFTMAX_VEC: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; MISC: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; QUANT: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique
 - **M16**: CONV: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; REDUCTION: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; GLU: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; SCAN: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; ATTN: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; NORM: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; GEMM: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; SOFTMAX_VEC: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; MISC: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique; QUANT: NA: Modular/Mojo toolchain pattern (TileIO/TileTensor/CLC/TMEM family) — not a CUDA-source technique

@@ -31,7 +31,42 @@ mm_regblock_kernel(const float* __restrict__ A, const float* __restrict__ B,
     for (int i = 0; i < RT; i++)
         #pragma unroll
         for (int j = 0; j < RT; j++) acc[i][j] = 0.0f;
+    // M02: float4 global loads + k-fast per thread (consecutive lanes read
+    // consecutive floats; the old m/n-fast order strided by K/N). The +1
+    // padded smem rows break 16B store alignment, so each float4 lands as
+    // four scalar stores into the k-major tile.
+    const bool vec_ok = ((K & 3) == 0) && ((N & 3) == 0);
     for (int k0 = 0; k0 < K; k0 += BK) {
+        if (vec_ok) {
+            const float4* a4 = (const float4*)A;
+            const float4* b4 = (const float4*)B;
+            const int bk4 = BK / 4;
+            for (int idx = tid; idx < BM * bk4; idx += nth) {
+                int m = idx % BM, k4 = idx / BM;
+                int gm = row0 + m, gk = k0 + k4 * 4;
+                bool in = (gm < M) && (gk + 4 <= K);
+                float4 v = in ? a4[(size_t)gm * (K / 4) + (gk / 4)]
+                              : make_float4(0.f, 0.f, 0.f, 0.f);
+                As[k4 * 4 + 0][m] = v.x;
+                As[k4 * 4 + 1][m] = v.y;
+                As[k4 * 4 + 2][m] = v.z;
+                As[k4 * 4 + 3][m] = v.w;
+            }
+            // B float4 runs along gn (B is (K,N) row-major): the four lanes
+            // of one load all belong to ROW gk — four consecutive smem
+            // COLUMNS of Bs[k] (n-fast), not four k-rows.
+            for (int idx = tid; idx < (BN / 4) * BK; idx += nth) {
+                int n4 = idx % (BN / 4), k = idx / (BN / 4);
+                int gn = col0 + n4 * 4, gk = k0 + k;
+                bool in = (gn + 4 <= N) && (gk < K);
+                float4 v = in ? b4[(size_t)gk * (N / 4) + (gn / 4)]
+                              : make_float4(0.f, 0.f, 0.f, 0.f);
+                Bs[k][n4 * 4 + 0] = v.x;
+                Bs[k][n4 * 4 + 1] = v.y;
+                Bs[k][n4 * 4 + 2] = v.z;
+                Bs[k][n4 * 4 + 3] = v.w;
+            }
+        } else {
         for (int idx = tid; idx < BM * BK; idx += nth) {
             int m = idx % BM, k = idx / BM;
             int gm = row0 + m, gk = k0 + k;
@@ -41,6 +76,7 @@ mm_regblock_kernel(const float* __restrict__ A, const float* __restrict__ B,
             int n = idx % BN, k = idx / BN;
             int gn = col0 + n, gk = k0 + k;
             Bs[k][n] = (gn < N && gk < K) ? B[(size_t)gk * N + gn] : 0.0f;
+        }
         }
         __syncthreads();
         #pragma unroll

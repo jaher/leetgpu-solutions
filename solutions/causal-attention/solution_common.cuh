@@ -45,15 +45,17 @@ ca_qk_kernel(const float* __restrict__ Q, const float* __restrict__ K,
         const float4* q4 = (const float4*)Q;
         const float4* k4 = (const float4*)K;
         int d4 = d >> 2;
-        for (int idx = tid; idx < CA_TF_M * (CA_TF_K / 4); idx += 128) {
-            int m = idx / (CA_TF_K / 4), f4 = idx % (CA_TF_K / 4);
+        // first-chunk f4 count: CA_TF_K/4 clamped to the row (d may be < CA_TF_K)
+        const int f40 = d4 < (CA_TF_K / 4) ? d4 : (CA_TF_K / 4);
+        for (int idx = tid; idx < CA_TF_M * f40; idx += 128) {
+            int m = idx / f40, f4 = idx % f40;
             int gm = row0 + m;
             float4 v = (gm < M) ? q4[(size_t)gm * d4 + f4]
                                 : make_float4(0.f, 0.f, 0.f, 0.f);
             *(float4*)&As[m][f4 * 4] = v;
         }
-        for (int idx = tid; idx < CA_TF_N * (CA_TF_K / 4); idx += 128) {
-            int n = idx / (CA_TF_K / 4), f4 = idx % (CA_TF_K / 4);
+        for (int idx = tid; idx < CA_TF_N * f40; idx += 128) {
+            int n = idx / f40, f4 = idx % f40;
             int gn = col0 + n;
             float4 v = (gn < M) ? k4[(size_t)gn * d4 + f4]
                                 : make_float4(0.f, 0.f, 0.f, 0.f);
@@ -86,16 +88,19 @@ ca_qk_kernel(const float* __restrict__ Q, const float* __restrict__ K,
             const float4* k4 = (const float4*)K;
             int d4 = d >> 2;
             const int nz = k0 >> 2;              // first f4 inside this chunk
-            for (int idx = tid; idx < CA_TF_M * (CA_TF_K / 4); idx += 128) {
-                int m = idx / (CA_TF_K / 4), f4 = idx % (CA_TF_K / 4);
+            // chunk f4 count: CA_TF_K/4, clamped to what remains of the row
+            // (d may be < CA_TF_K, e.g. the M=3 d=16 edge case)
+            const int cf4 = (d4 - nz) < (CA_TF_K / 4) ? (d4 - nz) : (CA_TF_K / 4);
+            for (int idx = tid; idx < CA_TF_M * cf4; idx += 128) {
+                int m = idx / cf4, f4 = idx % cf4;
                 int gm = row0 + m;
                 bool in = (gm < M);
                 float4 v = in ? q4[(size_t)gm * d4 + nz + f4]
                               : make_float4(0.f, 0.f, 0.f, 0.f);
                 *(float4*)&As[m][f4 * 4] = v;
             }
-            for (int idx = tid; idx < CA_TF_N * (CA_TF_K / 4); idx += 128) {
-                int n = idx / (CA_TF_K / 4), f4 = idx % (CA_TF_K / 4);
+            for (int idx = tid; idx < CA_TF_N * cf4; idx += 128) {
+                int n = idx / cf4, f4 = idx % cf4;
                 int gn = col0 + n;
                 bool in = (gn < M);
                 float4 v = in ? k4[(size_t)gn * d4 + nz + f4]
