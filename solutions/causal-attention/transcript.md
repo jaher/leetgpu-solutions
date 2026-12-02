@@ -176,3 +176,15 @@ d-wide row into the [CA_TF_K=32]-wide smem tile — smem overflow, illegal
 access; (2) d=16 < CA_TF_K left the chunk f4-count unclamped — OOB global
 reads feeding garbage into As columns 16..31 (numeric mismatch at M=3 d=16).
 Both fixed by clamping the f4 count to the row remainder.
+
+## Per-arch specialization (2026-12-02, steer: arch-only techniques live per-arch)
+
+The tf32 WMMA QK kernel (the tensor-core path) moved OUT of
+solution_common.cuh into solution_sm90.cu / solution_sm100.cu / solution_sm121.cu —
+each per-arch file now owns its tensor-core implementation with its own
+arch notes (sm_90: WMMA is the supported carrier, WGMMA rejected by ptxas;
+sm_100: tcgen05 rejected, WMMA carrier; sm_121: WMMA m16n16k8, measured
+1.58x over the fp32 regblock). solution_common.cuh keeps ONLY genuinely
+arch-neutral code: the row-LSE kernel, the PV fp32 regblock, the reference
+cell, and the host dispatch — which now calls the per-arch ca_qk_launch().
+Multiarch compile checks: sm_90a / sm_100a / sm_121 all OK. Suite green.

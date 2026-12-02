@@ -136,3 +136,14 @@ Toolchain: nvcc 13.0, `-O3 -arch=sm_121 -Xptxas -O3`, GB10.
   shapes.
 - **Checklist**: tensor cores ✓ (WMMA); pipeline ✓ (cp.async x2); vectorized I/O ✓
   (16B cp.async chunks); scalar fallback ✓.
+
+## Per-arch specialization (2026-12-02, steer: arch-only techniques live per-arch)
+
+The WMMA 16x16x16 fast path and the cp.async double-buffered pipeline moved
+OUT of solution_common.cuh into the three per-arch files — each now owns its
+tensor-core + async-path implementation with per-arch carrier notes (sm_90:
+WMMA carrier, WGMMA rejected by ptxas; sm_100: tcgen05 rejected, WMMA
+carrier; sm_121: measured 2.70x pipeline win, 2026-11-29). solution_common.cuh
+keeps only the scalar one-thread-per-output fallback and the host dispatch,
+which calls the per-arch bmm_arch_launch() for the fast paths. Multiarch
+compile checks: sm_90a / sm_100a / sm_121 all OK. Suite green.
