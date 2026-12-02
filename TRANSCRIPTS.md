@@ -178,3 +178,16 @@ shape unchanged); OPT verdicts recorded for the sparse-mm pipeline probe
 (M02 x4, M13 x5 — left honestly visible). Suite re-run completed:
 146/147 full-pass + causal-attention PASS standalone post-fix (its FAIL
 row predated the mid-run fix) = 147/147 with one re-run.
+
+- Per-arch specialization audit (2026-12-02 evening, steer): every
+solution_common.cuh across all 147 problems audited for arch-class
+techniques (wgmma, tcgen05/TMEM, TMA/cp.async.bulk, clusters/DSMEM, DPX,
+setmaxnreg, mma.sync/wmma, cp.async pipelines, inline PTX). Exactly two
+problems held tensor-core/async implementations in common — causal-attention
+(tf32 WMMA QK) and fp16-batched-matmul (WMMA fast path + cp.async pipeline);
+both split out into the three per-arch files, each with its own arch-carrier
+notes, common keeping only arch-neutral kernels + dispatch via per-arch
+launcher functions (ca_qk_launch / bmm_arch_launch). matrix-multiplication
+and gemm were already fully specialized. Verification: both problems green
+(all four languages), multiarch.sh 441/441 compile checks OK, full suite
+re-run in progress at ledger time.
