@@ -101,3 +101,13 @@ compile-only check: OK.
 - Already regblock + smem (the earlier session's design). float4 staging increments apply
   here exactly as in matrix-multiplication — same measured verdict class (regblock is the
   big win; load width is second-order at these batch sizes).
+
+## M02/M10 sweep (2026-12-02)
+
+float4 global staging (vec gate: K%4==0 && N%4==0) + TILE+4 padded smem rows
+(16B-safe padding that also breaks the power-of-two row stride): v2 measures
+0.1557 ms vs the 0.1560 ms scalar baseline — flat at the perf shape, which is
+L2-resident (32 batches x 256 KB tiles). KEPT: bit-identical results, no
+regression, and the kernels now cover the techniques for larger shapes. The
+first padding attempt (TILE+1) faulted with "misaligned address" — odd-padded
+rows break float4 store alignment; TILE+4 keeps both properties.

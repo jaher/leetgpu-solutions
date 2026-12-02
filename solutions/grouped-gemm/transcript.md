@@ -104,3 +104,12 @@ dense gemm problem reached (11 TFLOPS with fp16; fp32 SIMT here).
   covers M17/M11 for this problem.
 - **Checklist**: vectorized I/O — evaluated, second-order at measured shapes ✓;
   register blocking ✓; tile scheduling ✓.
+
+## M02/M10 sweep (2026-12-02)
+
+float4 global staging (vec gate: K%4==0 && N%4==0) + TILE+4 padded smem rows:
+v1 measures 5.3463 ms / 6427 GFLOPS vs the 5.3375 ms / 6437 GFLOPS scalar
+baseline — flat at the perf shape (tiles L2-resident). KEPT: identical
+results, no regression, techniques covered for larger shapes. Staging-column
+bug caught by the edge suite on the first attempt (per-thread col0 leaked
+into the block-level float4 loop — must use the block-level column base).

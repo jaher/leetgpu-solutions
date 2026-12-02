@@ -75,3 +75,11 @@ As above — PASS on GB10 (sm_121), nvcc 13.0, `-O3 -Xptxas -O3`.
   the perf shape has short rows. Measured-equivalent at these sizes; recorded as rejected
   for the ragged layout.
 - **Checklist**: vectorized I/O — rejected (ragged CSR rows) ✓; coalescing ✓ (row-contiguous).
+
+## Benchmark
+
+GB10, PROBLEM.md perf shape (M=1000 N=10000 nnz=1,000,000); 5-rep best per run, 3 runs, best of
+all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
+M27 evidence gap — this problem previously had no recorded number).
+
+**0.1350 ms**

@@ -73,3 +73,11 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
   L2 broadcast (documented in the original design notes).
 - **Checklist**: vectorized I/O — rejected (layout) ✓; coalescing ✓ (L2 broadcast of the
   same row across warps).
+
+## Benchmark
+
+GB10, PROBLEM.md perf shape (N=10000 (3D points)); 5-rep best per run, 3 runs, best of
+all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
+M27 evidence gap — this problem previously had no recorded number).
+
+**0.3849 ms**

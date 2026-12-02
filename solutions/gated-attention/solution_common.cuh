@@ -39,7 +39,30 @@ ga_gate_kernel(const float* __restrict__ X, const float* __restrict__ Wg,
         #pragma unroll
         for (int j = 0; j < GR; j++) acc[i][j] = 0.0f;
 
+    // M02: float4 staging when 16B-aligned (C%4==0 covers both X rows and
+    // Wg rows); k-fast per thread so consecutive lanes read consecutive floats.
+    const bool vec_ok = ((C & 3) == 0);
     for (int k0 = 0; k0 < C; k0 += GK) {
+        if (vec_ok) {
+            const float4* x4 = (const float4*)X;
+            const int gk4 = GK / 4;
+            for (int idx = tid; idx < GB * gk4; idx += nth) {
+                int m = idx % GB, k4 = idx / GB;
+                int gm = row0 + m, gk = k0 + k4 * 4;
+                bool in = (gm < M) && (gk + 4 <= C);
+                float4 v = in ? x4[(size_t)gm * (C / 4) + (gk / 4)]
+                              : make_float4(0.f, 0.f, 0.f, 0.f);
+                As[k4 * 4 + 0][m] = v.x;
+                As[k4 * 4 + 1][m] = v.y;
+                As[k4 * 4 + 2][m] = v.z;
+                As[k4 * 4 + 3][m] = v.w;
+            }
+            for (int idx = tid; idx < GN * GK; idx += nth) {
+                int n = idx % GN, k = idx / GN;
+                int gn = col0 + n, gk = k0 + k;
+                Bs[k][n] = (gn < C && gk < C) ? Wg[(size_t)gk * C + gn] : 0.0f;
+            }
+        } else {
         for (int idx = tid; idx < GB * GK; idx += nth) {
             int m = idx % GB, k = idx / GB;
             int gm = row0 + m, gk = k0 + k;
@@ -49,6 +72,7 @@ ga_gate_kernel(const float* __restrict__ X, const float* __restrict__ Wg,
             int n = idx % GN, k = idx / GN;
             int gn = col0 + n, gk = k0 + k;
             Bs[k][n] = (gn < C && gk < C) ? Wg[(size_t)gk * C + gn] : 0.0f;
+        }
         }
         __syncthreads();
         #pragma unroll

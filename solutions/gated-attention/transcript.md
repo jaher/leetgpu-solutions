@@ -91,3 +91,11 @@ traffic avoided — ~0.1 ms, small here but the pattern is the point).
   (C,C) vs (M,C) mixup produced a deterministic failure that survived two
   kernel fixes. When a repro resists a confirmed fix, audit the TEST's
   memory layout, not just the kernel's.
+
+## M02 sweep (2026-12-02)
+
+float4 X-staging in the gate GEMM (vec gate: C%4==0, k-fast per thread —
+consecutive lanes read consecutive floats) + scalar Wg staging: bench measures
+**39.775 ms vs the recorded 39.75 ms baseline** — flat (the causal flash
+part dominates; the gate GEMM is ~0.4 ms of the total). KEPT: identical
+results, no regression, M02 covered for this kernel.

@@ -84,3 +84,11 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
 - VALID cross-correlation with per-output window reads: same conv-family verdict as
   2d/3d (compute-bound, L1-resident reuse, halo measured slower in the 2D sibling).
 - **Checklist**: vectorized I/O — rejected (family-measured reason) ✓.
+
+## Benchmark
+
+GB10, PROBLEM.md perf shape (input_size=1,500,000 kernel_size=2,047); 5-rep best per run, 3 runs, best of
+all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
+M27 evidence gap — this problem previously had no recorded number).
+
+**3.2451 ms**

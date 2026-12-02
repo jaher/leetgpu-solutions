@@ -87,3 +87,11 @@ regblock for `num` would coalesce; 5.3 ms is within family range.
 - **fp64 where the sum exceeds fp32's integer-ish range**: 10⁴ terms of 10⁶
   magnitude products — the reference-class rule (double ref ↔ fp64 kernel
   accumulation) applied exactly as in kmeans/OLS/PPO.
+
+## M02 sweep (2026-12-02)
+
+float4 Kp/V loads along d (16B-aligned, four scalar smem stores per load
+because the +1-padded As/Bs rows break 16B store alignment): bench measures
+5.428–5.459 ms vs the 5.33 ms scalar baseline — a consistent ~2% REGRESSION
+(predication overhead exceeds the coalescing win at GB=64/d=128 tile sizes).
+REVERTED to the scalar staging; M02 verdict for this kernel: evaluated no-win.

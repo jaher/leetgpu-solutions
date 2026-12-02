@@ -37,15 +37,39 @@ ca_qk_kernel(const float* __restrict__ Q, const float* __restrict__ K,
     const int row0 = blockIdx.y * CA_TF_M;
     const int col0 = blockIdx.x * CA_TF_N;
     // stage: As[m][k] = Q[row0+m][k0+k]; Bs[n][k] = K[col0+n][k0+k]
-    for (int idx = tid; idx < CA_TF_M * CA_TF_K; idx += 128) {
-        int m = idx / CA_TF_K, k = idx % CA_TF_K;
-        int gm = row0 + m;
-        As[m][k] = (gm < M) ? Q[(size_t)gm * d + k] : 0.0f;
-    }
-    for (int idx = tid; idx < CA_TF_N * CA_TF_K; idx += 128) {
-        int n = idx / CA_TF_K, k = idx % CA_TF_K;
-        int gn = col0 + n;
-        Bs[n][k] = (gn < M) ? K[(size_t)gn * d + k] : 0.0f;
+    // float4 path (M02): d%4==0 (guaranteed: d <= 128, harness d is 64/128)
+    // lets each lane copy four k-elements per access; the As/Bs layouts are
+    // k-major contiguous (CA_TF_K=32), so four consecutive floats land in one
+    // float4 store. Scalar tail covers the boundary rows.
+    if ((d & 3) == 0) {
+        const float4* q4 = (const float4*)Q;
+        const float4* k4 = (const float4*)K;
+        int d4 = d >> 2;
+        for (int idx = tid; idx < CA_TF_M * (CA_TF_K / 4); idx += 128) {
+            int m = idx / (CA_TF_K / 4), f4 = idx % (CA_TF_K / 4);
+            int gm = row0 + m;
+            float4 v = (gm < M) ? q4[(size_t)gm * d4 + f4]
+                                : make_float4(0.f, 0.f, 0.f, 0.f);
+            *(float4*)&As[m][f4 * 4] = v;
+        }
+        for (int idx = tid; idx < CA_TF_N * (CA_TF_K / 4); idx += 128) {
+            int n = idx / (CA_TF_K / 4), f4 = idx % (CA_TF_K / 4);
+            int gn = col0 + n;
+            float4 v = (gn < M) ? k4[(size_t)gn * d4 + f4]
+                                : make_float4(0.f, 0.f, 0.f, 0.f);
+            *(float4*)&Bs[n][f4 * 4] = v;
+        }
+    } else {
+        for (int idx = tid; idx < CA_TF_M * CA_TF_K; idx += 128) {
+            int m = idx / CA_TF_K, k = idx % CA_TF_K;
+            int gm = row0 + m;
+            As[m][k] = (gm < M) ? Q[(size_t)gm * d + k] : 0.0f;
+        }
+        for (int idx = tid; idx < CA_TF_N * CA_TF_K; idx += 128) {
+            int n = idx / CA_TF_K, k = idx % CA_TF_K;
+            int gn = col0 + n;
+            Bs[n][k] = (gn < M) ? K[(size_t)gn * d + k] : 0.0f;
+        }
     }
     __syncthreads();
     // 4 warps: warp w handles 16 rows (w*16..w*16+15) × all 64 cols (8 n-fragments)
@@ -54,17 +78,41 @@ ca_qk_kernel(const float* __restrict__ Q, const float* __restrict__ K,
     for (int f = 0; f < 4; f++) wmma::fill_fragment(c[f], 0.0f);
     #pragma unroll
     for (int k0 = 0; k0 < d; k0 += CA_TF_K) {
-        // reload tiles per k-chunk (d=128 → 4 chunks)
+        // reload tiles per k-chunk (d=128 → 4 chunks); float4 stage for the
+        // k-major contiguous slice [k0, k0+CA_TF_K) (M02), scalar fallback otherwise
         __syncthreads();
-        for (int idx = tid; idx < CA_TF_M * CA_TF_K; idx += 128) {
-            int m = idx / CA_TF_K, k = idx % CA_TF_K;
-            int gm = row0 + m, gk = k0 + k;
-            As[m][k] = (gm < M && gk < d) ? Q[(size_t)gm * d + gk] : 0.0f;
-        }
-        for (int idx = tid; idx < CA_TF_N * CA_TF_K; idx += 128) {
-            int n = idx / CA_TF_K, k = idx % CA_TF_K;
-            int gn = col0 + n, gk = k0 + k;
-            Bs[n][k] = (gn < M && gk < d) ? K[(size_t)gn * d + gk] : 0.0f;
+        if ((d & 3) == 0) {
+            const float4* q4 = (const float4*)Q;
+            const float4* k4 = (const float4*)K;
+            int d4 = d >> 2;
+            const int nz = k0 >> 2;              // first f4 inside this chunk
+            for (int idx = tid; idx < CA_TF_M * (CA_TF_K / 4); idx += 128) {
+                int m = idx / (CA_TF_K / 4), f4 = idx % (CA_TF_K / 4);
+                int gm = row0 + m;
+                bool in = (gm < M);
+                float4 v = in ? q4[(size_t)gm * d4 + nz + f4]
+                              : make_float4(0.f, 0.f, 0.f, 0.f);
+                *(float4*)&As[m][f4 * 4] = v;
+            }
+            for (int idx = tid; idx < CA_TF_N * (CA_TF_K / 4); idx += 128) {
+                int n = idx / (CA_TF_K / 4), f4 = idx % (CA_TF_K / 4);
+                int gn = col0 + n;
+                bool in = (gn < M);
+                float4 v = in ? k4[(size_t)gn * d4 + nz + f4]
+                              : make_float4(0.f, 0.f, 0.f, 0.f);
+                *(float4*)&Bs[n][f4 * 4] = v;
+            }
+        } else {
+            for (int idx = tid; idx < CA_TF_M * CA_TF_K; idx += 128) {
+                int m = idx / CA_TF_K, k = idx % CA_TF_K;
+                int gm = row0 + m, gk = k0 + k;
+                As[m][k] = (gm < M && gk < d) ? Q[(size_t)gm * d + gk] : 0.0f;
+            }
+            for (int idx = tid; idx < CA_TF_N * CA_TF_K; idx += 128) {
+                int n = idx / CA_TF_K, k = idx % CA_TF_K;
+                int gn = col0 + n, gk = k0 + k;
+                Bs[n][k] = (gn < M && gk < d) ? K[(size_t)gn * d + gk] : 0.0f;
+            }
         }
         __syncthreads();
         #pragma unroll

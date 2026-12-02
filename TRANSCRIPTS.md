@@ -149,3 +149,25 @@ alignment fix (24ab26c), tests/run_all_exercises.sh re-run fresh:
 PROGRESS.md full-suite section updated (two green runs recorded); README
 challenge count corrected 125 -> 147. Mojo staged/translation kernels stay
 parked on the documented codegen cliff (transcript-mojo.md round 3).
+
+- Full-list techniques coverage (2026-12-02): per steer, coverage sent back
+through all 147 problems against the FULL technique list — G01–G84 + T01–T106
++ M01–M27 + W01–W12 = 229 techniques (33,663 cells). New generator
+tools/gen_full_coverage.py (TECHNIQUE_COVERAGE_FULL.md): G-series from the
+existing curated maps; T/M/W from family-applicability maps + per-solution
+source detectors (regexes over include-followed sources) with an explicit GAP
+verdict kept visible by design. First render exposed 489 gap cells; the pass
+worked them down: 19 problems had NO recorded benchmark (M27) — bench.cu
+built for each at the perf shape, run under the flock lock, numbers appended
+to their transcripts; staging techniques implemented + measured on the
+regblock family — sparse-matrix-dense-matmul 1.41x (0.959 vs 1.356 ms,
+k-fast float4 A-staging), batched-mm / grouped-gemm / lora-linear /
+gated-attention flat (kept, no regression), linear-attention +2% (reverted,
+OPT), fp16-batched-matmul already ships a cp.async pipeline (2.70x,
+2026-11-29); a 2-stage pipeline probe on sparse-mm measured +2.8% (reverted,
+OPT). Over-claimed family rules corrected against sources+transcripts (M09
+tensor-core evaluations, M20 no-softmax problems, W01/W02 decode-shaped
+only, M19 single-design kernels). Final: Y 3014 / OPT 2588 / NA 12744 /
+GAP 16 (M02 dyn-tile attention staging x10, M13 score-tile pipelines x6 —
+each bounded by the flat/DRAM-wall measurements above). Full suite re-run
+in progress at ledger time.

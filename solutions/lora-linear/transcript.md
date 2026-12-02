@@ -77,3 +77,12 @@ same pattern with better occupancy). Rejected; the shipped kernel stands.
 
 Phase-2 languages verified unchanged (fp32 sweep already touched them where
 the 1e-3 spec tolerance admits).
+
+## M02/M10 sweep (2026-12-02)
+
+float4 global staging (A row-major tiles; Bᵀ tiles via one float4 per (n,k4)
+transposed into Bs) + TILE+4 padded smem rows: bench measures 2.264 ms /
+3.91 TFLOPS — equal to the recorded 2.263 ms baseline (noise). KEPT:
+identical results, no regression, M02/M10 covered for this kernel. The Bᵀ
+staging needs the transpose-in-smem form (4 strided k-row stores per float4
+load); the A side maps 1:1 like batched-matmul.

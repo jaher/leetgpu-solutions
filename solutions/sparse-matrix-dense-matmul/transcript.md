@@ -55,3 +55,21 @@ Two sparse-aware designs were built and measured before settling:
 - Measure the trivial baseline first: 20 minutes of regblock reuse beat hours of
   sparse-kernel design here. The `nnz` parameter is a red herring — the signature
   takes dense A.
+
+## M02/M10 sweep (2026-12-02)
+
+float4 A-staging (vec gate: N%4==0 && K%4==0) with the index order switched
+from m-fast to k-fast per thread — consecutive lanes now read consecutive
+floats (the old m-fast order strided by N, uncoalesced): bench measures
+**0.959 ms / 2.96 TFLOPS effective vs the 1.356 ms / 2.09 TFLOPS baseline —
+1.41x**. B-side stays scalar: its float4 runs along the output-column
+direction and the +1-padded Bs rows break 16B alignment for the transposed
+store (first attempt got this wrong and the edge suite caught a full-row
+mismatch). KEPT: suite green (cuda PASS), real measured win.
+
+## M13 probe (2026-12-02)
+
+Double-buffered staging (2 x As/Bs, next tile loads during the current
+compute): 0.986 ms vs the single-buffered float4 version's 0.959 ms — 2.8%
+SLOWER (extra __syncthreads + doubled smem footprint). REVERTED; M13 verdict
+for this kernel: evaluated no-win.

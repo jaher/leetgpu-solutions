@@ -195,3 +195,11 @@ Toolchain: nvcc 13.0 (`V13.0.88`), `-arch=sm_121`, NVIDIA GB10.
 - The winner-selection loop ("first tid whose head equals max") makes ties
   deterministic: exactly one thread pops per round, so equal values are
   emitted k times if they occupy k slots.
+
+## Benchmark
+
+GB10, PROBLEM.md perf shape (N=50,000,000 k=100); 5-rep best per run, 3 runs, best of
+all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
+M27 evidence gap — this problem previously had no recorded number).
+
+**33.7240 ms**

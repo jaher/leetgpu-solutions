@@ -19,8 +19,10 @@
 
 __global__ void bmm_kernel(const float* A, const float* B, float* C, int BATCH, int M, int N,
                            int K) {
-    __shared__ float As[TILE][TILE];
-    __shared__ float Bs[TILE][TILE];
+    // M10: +4 padded rows keep 16B alignment for the float4 stores while
+    // breaking the power-of-two row stride that causes bank conflicts.
+    __shared__ float As[TILE][TILE + 4];
+    __shared__ float Bs[TILE][TILE + 4];
 
     int block_m = blockIdx.y * TILE;   // tile row within M
     int block_n = blockIdx.z * TILE;   // tile col within N
@@ -39,7 +41,32 @@ __global__ void bmm_kernel(const float* A, const float* B, float* C, int BATCH, 
     const float* Bb = B + (size_t)batch * K * N;
     float* Cb = C + (size_t)batch * M * N;
 
+    // M02: when the tile slice is 16B-aligned and full (K%4==0, N%4==0,
+    // TILE%4==0 always), stage with float4 loads/stores — one 16B transaction
+    // per thread instead of four scalar ones.
+    const bool vec_ok = ((K & 3) == 0) && ((N & 3) == 0);
     for (int t = 0; t < num_tiles; t++) {
+        if (vec_ok) {
+            const int t4 = TILE / 4;   // float4s per tile row
+            // linear index over TILE rows x t4 float4s = 256 float4 slots;
+            // 64 threads -> 4 each
+            const int nslots = TILE * t4;
+            const float4* a4 = (const float4*)Ab;
+            const float4* b4 = (const float4*)Bb;
+            for (int idx = tx + ty * (TILE / RB); idx < nslots; idx += (TILE / RB) * (TILE / RB)) {
+                int r = idx / t4, f4 = idx % t4;
+                int grow_a = block_m + r, gcol_a = t * TILE + f4 * 4;
+                bool in_a = (grow_a < M) && (gcol_a + 4 <= K);
+                float4 za = in_a ? a4[(size_t)grow_a * (K / 4) + (gcol_a / 4)]
+                                 : make_float4(0.f, 0.f, 0.f, 0.f);
+                *(float4*)&As[r][f4 * 4] = za;
+                int grow_b = t * TILE + r, gcol_b = block_n + f4 * 4;
+                bool in_b = (grow_b < K) && (gcol_b + 4 <= N);
+                float4 zb = in_b ? b4[(size_t)grow_b * (N / 4) + (gcol_b / 4)]
+                                 : make_float4(0.f, 0.f, 0.f, 0.f);
+                *(float4*)&Bs[r][f4 * 4] = zb;
+            }
+        } else {
         // cooperative load: each thread loads RB elements of As and Bs
 #pragma unroll
         for (int i = 0; i < RB; i++) {
@@ -55,6 +82,7 @@ __global__ void bmm_kernel(const float* A, const float* B, float* C, int BATCH, 
             for (int j = 0; j < RB; j++)
                 Bs[ty * RB + i][tx * RB + j] =
                     (r2 < K && c2 + j < N) ? Bb[(size_t)(r2) * N + c2 + j] : 0.0f;
+        }
         }
         __syncthreads();
 #pragma unroll

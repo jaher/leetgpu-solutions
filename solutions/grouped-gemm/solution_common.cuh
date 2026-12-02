@@ -26,8 +26,8 @@
 __global__ void grouped_gemm2_kernel(const float* __restrict__ A, const float* __restrict__ B,
                                      const int* __restrict__ sched, float* __restrict__ C, int K,
                                      int N) {
-    __shared__ float As[TILE][TILE];
-    __shared__ float Bs[TILE][TILE];
+    __shared__ float As[TILE][TILE + 4];   // +4 pad: bank conflicts + 16B-safe float4 stores
+    __shared__ float Bs[TILE][TILE + 4];
     int g = sched[blockIdx.x * 3];
     int m0 = sched[blockIdx.x * 3 + 1];
     int mend = sched[blockIdx.x * 3 + 2];
@@ -45,8 +45,32 @@ __global__ void grouped_gemm2_kernel(const float* __restrict__ A, const float* _
         for (int j = 0; j < RB; j++) acc[i][j] = 0.0f;
 
     int num_k = (K + TILE - 1) / TILE;
+    // M02: float4 staging when the slice is 16B-aligned (K%4==0, N%4==0);
+    // scalar fallback otherwise.
+    const bool vec_ok = ((K & 3) == 0) && ((N & 3) == 0);
+    const int t4 = TILE / 4;
+    const int nth = blockDim.x * blockDim.y;
     for (int t = 0; t < num_k; t++) {
         int kbase = t * TILE;
+        if (vec_ok) {
+            const float4* a4 = (const float4*)Ag;
+            const float4* b4 = (const float4*)Bg;
+            const int col_base = blockIdx.y * TILE;   // block-level column base
+            const int row_base = m0;                  // block-level row base
+            for (int idx = tx + ty * blockDim.x; idx < TILE * t4; idx += nth) {
+                int r = idx / t4, f4 = idx % t4;
+                int gr = row_base + r, gc = kbase + f4 * 4;
+                bool in = (gr < mend) && (gc + 4 <= K);
+                float4 v = in ? a4[(size_t)gr * (K / 4) + (gc / 4)]
+                              : make_float4(0.f, 0.f, 0.f, 0.f);
+                *(float4*)&As[r][f4 * 4] = v;
+                int gr2 = kbase + r, gc2 = col_base + f4 * 4;
+                bool in2 = (gr2 < K) && (gc2 + 4 <= N);
+                float4 v2 = in2 ? b4[(size_t)gr2 * (N / 4) + (gc2 / 4)]
+                                : make_float4(0.f, 0.f, 0.f, 0.f);
+                *(float4*)&Bs[r][f4 * 4] = v2;
+            }
+        } else {
         for (int i = 0; i < RB; i++) {
             int r = row0 + i;
             for (int j = 0; j < RB; j++) {
@@ -61,6 +85,7 @@ __global__ void grouped_gemm2_kernel(const float* __restrict__ A, const float* _
                 Bs[ty * RB + i][tx * RB + j] =
                     (r2 < K && c2 < N) ? Bg[(size_t)r2 * N + c2] : 0.0f;
             }
+        }
         }
         __syncthreads();
         for (int kk = 0; kk < TILE; kk++) {

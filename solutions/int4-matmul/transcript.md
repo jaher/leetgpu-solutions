@@ -63,3 +63,11 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
   fused form is cheap.
 - The `nibble − 8` offset (unsigned storage of signed int4) is the classic
   symmetric-quantization trick; forgetting it doubles every weight error.
+
+## Benchmark
+
+GB10, PROBLEM.md perf shape (M=N=K=4096, group_size=128); 5-rep best per run, 3 runs, best of
+all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
+M27 evidence gap — this problem previously had no recorded number).
+
+**28.9316 ms**

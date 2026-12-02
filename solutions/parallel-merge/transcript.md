@@ -57,3 +57,11 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
   serial merge (25k elements per block here) — the memory system is the
   bottleneck, not thread count. The multi-thread merge (each thread takes a
   strided sub-slice after a co-rank refinement) is the next occupancy step.
+
+## Benchmark
+
+GB10, PROBLEM.md perf shape (M=N=25,000,000 sorted); 5-rep best per run, 3 runs, best of
+all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
+M27 evidence gap — this problem previously had no recorded number).
+
+**5.4814 ms**

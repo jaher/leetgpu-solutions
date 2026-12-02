@@ -108,3 +108,11 @@ whole-problem branch). For D % 4 != 0 the row bases (i*D, slot*D) are
 themselves misaligned, so the scalar row copy is the only legal path (a
 per-row alignment fallback, not a downgrade; perf shape D=512 always
 float4). Rationale recorded in source. Harness PASS.
+
+## Benchmark
+
+GB10, PROBLEM.md perf shape (T=16384 D=512 E=8 capacity=T); 5-rep best per run, 3 runs, best of
+all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
+M27 evidence gap — this problem previously had no recorded number).
+
+**0.6737 ms**

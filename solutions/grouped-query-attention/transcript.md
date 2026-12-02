@@ -88,3 +88,11 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
   are the two extremes the harness covers.
 - Small-D attention (D=4..8) breaks lane-tiling assumptions; the
   `ceil(D/32)` + guarded-write form covers all D uniformly.
+
+## Benchmark
+
+GB10, PROBLEM.md perf shape (32 q-heads, 8 kv-heads, S=1024, d=128); 5-rep best per run, 3 runs, best of
+all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
+M27 evidence gap — this problem previously had no recorded number).
+
+**51.6629 ms**

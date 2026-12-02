@@ -90,3 +90,11 @@ misaligned — float4 row groups would fault. The scalar kernel covers
 C % 4 != 0 as a misalignment fallback (same class as a misaligned-range
 subarray sum); the perf shape C=4096 always takes the float4 path.
 Harness PASS.
+
+## Benchmark
+
+GB10, PROBLEM.md perf shape (N=4096 C=4096); 5-rep best per run, 3 runs, best of
+all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
+M27 evidence gap — this problem previously had no recorded number).
+
+**1.4522 ms**

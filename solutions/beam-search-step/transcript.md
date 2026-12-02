@@ -63,3 +63,11 @@ does. The thread-0 merge is the same tournament pattern as top-k-selection
 - One block per batch keeps everything in shared memory; B=16 blocks is
   low occupancy but the kernel is a 6.4M-element scan per block —
   bandwidth-bound, not occupancy-bound.
+
+## Benchmark
+
+GB10, PROBLEM.md perf shape (B=16 K=8 V=50000); 5-rep best per run, 3 runs, best of
+all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
+M27 evidence gap — this problem previously had no recorded number).
+
+**1.9795 ms**

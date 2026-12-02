@@ -10,7 +10,7 @@ import json
 import os
 import re
 
-SOLS = 'solutions'
+SOLS = '/workspace/solutions'
 OUT = 'TECHNIQUE_COVERAGE.md'
 
 # ---------------------------------------------------------------- detection

@@ -22,7 +22,7 @@
 // (i.e. Bᵀ is K×N), C(M,N). Accessing B as Bᵀ: Bᵀ[k][n] = B[n][k].
 __global__ void gemm_bt_kernel(const float* A, const float* B, float* C, int M, int N, int K,
                                float alpha, float beta) {
-    __shared__ float As[TILE][TILE], Bs[TILE][TILE];
+    __shared__ float As[TILE][TILE + 4], Bs[TILE][TILE + 4];   // +4 pad: banks + 16B-safe stores
     int block_m = blockIdx.y * TILE, block_n = blockIdx.x * TILE;
     int tx = threadIdx.x, ty = threadIdx.y;
     float acc[RB][RB];
@@ -32,7 +32,37 @@ __global__ void gemm_bt_kernel(const float* A, const float* B, float* C, int M, 
         for (int j = 0; j < RB; j++) acc[i][j] = 0.0f;
 
     int num_tiles = (K + TILE - 1) / TILE;
+    // M02: float4 staging when 16B-aligned (K%4==0 && N%4==0 — the K%4 gate
+    // covers A rows and B columns, N%4 the B rows); scalar fallback otherwise.
+    const bool vec_ok = ((K & 3) == 0) && ((N & 3) == 0);
+    const int t4 = TILE / 4;
+    const int nth = (TILE / RB) * (TILE / RB);
     for (int t = 0; t < num_tiles; t++) {
+        if (vec_ok) {
+            const float4* a4 = (const float4*)A;
+            const float4* b4 = (const float4*)B;
+            for (int idx = tx + ty * (TILE / RB); idx < TILE * t4; idx += nth) {
+                int r = idx / t4, f4 = idx % t4;
+                // A tile: rows block_m+r, cols t*TILE + f4*4 (row-major)
+                int grow = block_m + r, gcol = t * TILE + f4 * 4;
+                bool ina = (grow < M) && (gcol + 4 <= K);
+                float4 va = ina ? a4[(size_t)grow * (K / 4) + (gcol / 4)]
+                                : make_float4(0.f, 0.f, 0.f, 0.f);
+                *(float4*)&As[r][f4 * 4] = va;
+            }
+            // B side needs the transpose-in-smem form: one float4 per (n, k4).
+            for (int idx = tx + ty * (TILE / RB); idx < TILE * t4; idx += nth) {
+                int n_local = idx / t4, k4 = idx % t4;
+                int gn = block_n + n_local, gk = t * TILE + k4 * 4;
+                bool inb = (gn < N) && (gk + 4 <= K);
+                float4 vb = inb ? b4[(size_t)gn * (K / 4) + (gk / 4)]
+                                : make_float4(0.f, 0.f, 0.f, 0.f);
+                Bs[k4 * 4 + 0][n_local] = vb.x;
+                Bs[k4 * 4 + 1][n_local] = vb.y;
+                Bs[k4 * 4 + 2][n_local] = vb.z;
+                Bs[k4 * 4 + 3][n_local] = vb.w;
+            }
+        } else {
 #pragma unroll
         for (int i = 0; i < RB; i++) {
             int row = block_m + ty * RB + i, col = t * TILE + tx * RB;
@@ -47,6 +77,7 @@ __global__ void gemm_bt_kernel(const float* A, const float* B, float* C, int M, 
             for (int j = 0; j < RB; j++)
                 Bs[ty * RB + i][tx * RB + j] =
                     (r2 < K && c2 + j < N) ? B[(size_t)(c2 + j) * K + r2] : 0.0f;
+        }
         }
         __syncthreads();
 #pragma unroll

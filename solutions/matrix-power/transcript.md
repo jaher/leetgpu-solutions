@@ -59,3 +59,11 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
 - fp32 powers grow fast: uniform_(-10,10) inputs at N=512 would overflow
   (‖A‖~512·10² per entry); the harness draws from [−1,1] to keep the
   reference in range, matching the upstream test's tolerance intent.
+
+## Benchmark
+
+GB10, PROBLEM.md perf shape (N=512 P=8); 5-rep best per run, 3 runs, best of
+all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
+M27 evidence gap — this problem previously had no recorded number).
+
+**0.6832 ms**

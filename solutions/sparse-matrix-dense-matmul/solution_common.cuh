@@ -31,7 +31,33 @@ mm_regblock_kernel(const float* __restrict__ A, const float* __restrict__ B,
     for (int i = 0; i < RT; i++)
         #pragma unroll
         for (int j = 0; j < RT; j++) acc[i][j] = 0.0f;
+    // M02: float4 staging when 16B-aligned (N%4==0 covers A rows; K%4==0 the
+    // B rows); also switches the A index to k-fast per thread so consecutive
+    // threads read consecutive floats (the old m-fast order strided by N).
+    const bool vec_ok = ((N & 3) == 0) && ((K & 3) == 0);
     for (int k0 = 0; k0 < N; k0 += BK) {
+        if (vec_ok) {
+            const float4* a4 = (const float4*)A;
+            const int bk4 = BK / 4;
+            for (int idx = tid; idx < BM * bk4; idx += nth) {
+                int m = idx % BM, k4 = idx / BM;
+                int gm = row0 + m, gk = k0 + k4 * 4;
+                bool in = (gm < M) && (gk + 4 <= N);
+                float4 v = in ? a4[(size_t)gm * (N / 4) + (gk / 4)]
+                              : make_float4(0.f, 0.f, 0.f, 0.f);
+                As[k4 * 4 + 0][m] = v.x;
+                As[k4 * 4 + 1][m] = v.y;
+                As[k4 * 4 + 2][m] = v.z;
+                As[k4 * 4 + 3][m] = v.w;
+            }
+            // B stays scalar: its float4 runs along gn (row stride K),
+            // and Bs's +1-padded rows break 16B alignment for float4 stores.
+            for (int idx = tid; idx < BN * BK; idx += nth) {
+                int n = idx % BN, k = idx / BN;
+                int gn = col0 + n, gk = k0 + k;
+                Bs[k][n] = (gn < K && gk < N) ? B[(size_t)gk * K + gn] : 0.0f;
+            }
+        } else {
         for (int idx = tid; idx < BM * BK; idx += nth) {
             int m = idx % BM, k = idx / BM;
             int gm = row0 + m, gk = k0 + k;
@@ -41,6 +67,7 @@ mm_regblock_kernel(const float* __restrict__ A, const float* __restrict__ B,
             int n = idx % BN, k = idx / BN;
             int gn = col0 + n, gk = k0 + k;
             Bs[k][n] = (gn < K && gk < N) ? B[(size_t)gk * K + gn] : 0.0f;
+        }
         }
         __syncthreads();
         #pragma unroll

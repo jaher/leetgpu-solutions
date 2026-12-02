@@ -70,3 +70,11 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
   second-order.
 - **Checklist**: vectorized I/O — rejected (launch-bound small-k) ✓; insertion top-k ✓
   (book-recommended for small k).
+
+## Benchmark
+
+GB10, PROBLEM.md perf shape (M=1024 E=256 k=2); 5-rep best per run, 3 runs, best of
+all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
+M27 evidence gap — this problem previously had no recorded number).
+
+**0.3738 ms**

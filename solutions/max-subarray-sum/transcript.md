@@ -125,3 +125,11 @@ integer equality against a CPU sliding window.
   N=50000 perf size (launch-bound).
 - **Checklist**: vectorized I/O — rejected (scan structure) ✓; smem scan ✓; atomicMax on
   ordered ints ✓ (handles negatives).
+
+## Benchmark
+
+GB10, PROBLEM.md perf shape (N=50000 window=1000); 5-rep best per run, 3 runs, best of
+all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
+M27 evidence gap — this problem previously had no recorded number).
+
+**0.0380 ms**

@@ -66,3 +66,11 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
 - Segmented scan: segment boundaries break contiguity (a 4-group would span segments);
   the scan machinery is smem-tree based as in prefix-sum.
 - **Checklist**: vectorized I/O — rejected (segment boundaries) ✓; smem segmented scan ✓.
+
+## Benchmark
+
+GB10, PROBLEM.md perf shape (N=50,000,000 (~10% segment starts)); 5-rep best per run, 3 runs, best of
+all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
+M27 evidence gap — this problem previously had no recorded number).
+
+**17.1367 ms**

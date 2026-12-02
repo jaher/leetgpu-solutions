@@ -63,3 +63,11 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
   throughput for the streaming cases in the 2D sibling.
 - **Verdict**: direct kernel kept; vectorized I/O and halo tiling recorded as OPT with the
   measured family reason per the bars.
+
+## Benchmark
+
+GB10, PROBLEM.md perf shape (512x512, 7x7 kernel); 5-rep best per run, 3 runs, best of
+all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
+M27 evidence gap — this problem previously had no recorded number).
+
+**0.0260 ms**
