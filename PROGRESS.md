@@ -152,6 +152,21 @@ Live solves on GB10 (sm_121, CUDA 13.0.88), recorded in git. Format: # | challen
 | 151 | Muon Optimizer | M | 2026-11-29 05:33 · P2 30/11 18:16 | done-verified |
 | 155 | MoE Expert Weight Gradient | M | 2026-11-29 05:36 · P2 30/11 18:21 | done-verified |
 
+## Full-suite validation (2026-12-02, full-list coverage campaign)
+
+`tests/run_all_exercises.sh`: **146/147 full-pass, 0 failed otherwise** —
+the single FAIL (causal-attention) was the pre-fix row: the suite reached
+that exercise while its unclamped float4 chunk-stage bug (M=3 d=16 edge)
+was still on disk; the fix landed mid-run and the exercise re-verified
+**PASS** standalone immediately after (all four languages). Every kernel
+edited in the campaign was additionally verified green via
+tests/run_exercise.sh before commit.
+
+Campaign: full-list technique coverage (G+T+M+W = 229 techniques x 147
+problems, TECHNIQUE_COVERAGE_FULL.md) with measured gap-closing —
+sparse-mm 1.41x, multi-lora 1.4x, moe-grad 1.06x, softmax-bwd 1.04x,
+19 missing benchmarks recorded; 9 honest GAP cells remain (evidence-bounded).
+
 ## Full-suite validation (2026-12-01, two green runs)
 
 `tests/run_all_exercises.sh`: **147/147 exercises full-pass, 0 failed** —

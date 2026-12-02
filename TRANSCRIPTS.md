@@ -174,8 +174,7 @@ K/N), softmax-attention-backward 1.04x; causal-attention's running-suite
 failure (M=3 d=16) traced to an unclamped chunk f4-count and fixed (perf
 shape unchanged); OPT verdicts recorded for the sparse-mm pipeline probe
 (+2.8%), multi-lora (compute-limited), sliding-window (traffic-bound;
-8x win is the documented multi-row redesign). Final: Y 3017 / OPT 2590 /
-NA 12744 / GAP 11 (M02 dyn-tile attention staging x6, M13 score-tile
-pipelines x5 — each left honestly visible). Full suite re-run in progress
-at ledger time (causal-attention's FAIL row predates the fix; re-verified
-green standalone).
+8x win is the documented multi-row redesign). Final counts after all rounds: Y 3018 / OPT 2591 / NA 12744 / GAP 9
+(M02 x4, M13 x5 — left honestly visible). Suite re-run completed:
+146/147 full-pass + causal-attention PASS standalone post-fix (its FAIL
+row predated the mid-run fix) = 147/147 with one re-run.
