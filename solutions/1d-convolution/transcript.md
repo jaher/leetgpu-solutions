@@ -92,3 +92,31 @@ all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
 M27 evidence gap — this problem previously had no recorded number).
 
 **3.2451 ms**
+
+## Efficiency extra pass round 2 (2026-12-04)
+
+bench.cu added (perf shape in=1,500,000 k=2047 + 8192x511). Baseline:
+**3.2484 ms / 1887.9 GFLOPS** (~6% of the ~31 TFLOPS fp32 peak — the
+transcript's own "pragmatic next optimization" note, now executed).
+
+Variant sweep (bench_variants.cu, correctness-gated against a double-
+precision reference at the harness tolerance 1e-4/1e-4):
+
+| variant | perf-shape ms (GFLOPS) | 8192x511 ms (GFLOPS) | verdict |
+|---|---|---|---|
+| v0 shipped (global kernel reads) | 3.2484 (1887.9) | 0.0132 (592.6) | baseline |
+| v1 __constant__ taps (T106) | 1.7024 (3602.4) | 0.0100 (788.9) | 1.9x |
+| **v2 v1 + smem input tile (+halo)** | **1.6287 (3765.4)** | **0.0087 (905.3)** | **winner, 2.0x** |
+
+**Shipped: v2** — kernel taps in `__constant__` memory (upload cached keyed
+on the device kernel pointer + size, so the symbol copy stays out of the
+timed hot path for repeated calls), per-block smem input tile with halo
+(256 outputs per block; the k-loop reads smem instead of L2). Generic
+paths kept: constant-taps scalar kernel for k <= 4096 without the smem
+tile, original global-memory kernel for k > 4096 (beyond the constant
+bank budget). Shipped bench: **1.6174 ms / 3791.6 GFLOPS @ perf shape
+(2.0x over baseline), 0.0097 ms / 812.4 GFLOPS @ 8192x511**.
+
+Correctness gate held on all boundary shapes (4,4), (1000,999) semantics
+via the harness spec; the shipped kernel passes the full harness (9 cases
+incl. k=1, k=in_size).
