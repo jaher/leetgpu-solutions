@@ -81,3 +81,37 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
   headroom for it to pay. Recorded as OPT with this reason per the vectorized-I/O bar.
 - **Checklist**: coalescing ✓ (both sides via smem); bank conflicts ✓ (+1 padding);
   vectorized I/O — evaluated, rejected (no headroom, component-split cost); smem tiling ✓.
+
+## Efficiency extra pass (2026-12-04)
+
+bench.cu added (cudaEvent 5-rep best x 3 runs; perf shape 7000x6000 and
+8192x8192). Baseline (shipped 16x16+1): **219.7 GB/s @ 7000x6000 (1.5295 ms),
+226.9 GB/s @ 8192^2 (2.3658 ms)** — right at the audit's 209-227 GB/s band.
+
+Variant sweep (bench_variants.cu, every variant correctness-gated against a
+host reference before timing):
+
+| variant | 7000x6000 GB/s | 8192^2 GB/s | verdict |
+|---|---|---|---|
+| v0 16x16+1 (shipped) | 219.6-221.8 | 223.7-227.0 | baseline |
+| v1 32x32 float4-in/float4-out (transposed smem, +4 pad) | 218.7-220.3 | 220.0-222.2 | flat/slower |
+| v2 32x32 float4-in, scalar-out | 210.0-215.8 | 216.7-218.2 | slower |
+| v3 32x8 rectangular tile | 220.9-222.9 | 228.1-230.1 | flat (variance) |
+| v4 8x32 rectangular tile | 199.8 | 201.5 | much slower (8-wide load segments) |
+| v5 16x16+1 + __ldg | 217.7-221.2 | 222.3-228.6 | no-op as expected |
+
+Focused confirm (v0 vs v3, 6 runs x 5 reps each): v0 226.9 vs v3 226.0 GB/s
+at 8192^2; v0 220.0 vs v3 221.1 at 7000x6000 — statistically identical.
+
+**Verdict: no change ships.** The float4 rejection from the 2026-11-29 audit
+is now backed by numbers, not paper: both float4 forms measure at or below
+the scalar kernel (the transpose's corner-turning makes the float4 store
+fight the smem layout — the transposed-tile form adds 4-way smem read
+conflicts, the scalar-out form loses the store coalescing). Rectangular
+32x8 tied within run noise; 8x32 loses badly (8-wide load segments).
+__ldg is a no-op as predicted. The shipped 16x16+1 kernel stays.
+
+Development notes: three mapping bugs caught by the correctness gate
+(non-square-tile store remap inverting output row/col; the 8x32 smem read
+indices; v1's accidental copy-not-transpose). The gate earned its keep —
+every wrong variant was skipped, never timed.
