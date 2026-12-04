@@ -83,3 +83,28 @@ As above — PASS on GB10 (sm_121), nvcc 13.0, `-O3 -Xptxas -O3`.
 - Already vectorized: float4 loads in the squared-difference reduction (4 lanes of work
   per load, alignment-gated with scalar tail), warp-shuffle reduce, atomicAdd combine.
 - **Checklist**: vectorized I/O ✓ (float4 + tail); warp shuffles ✓; coalescing ✓.
+
+## Efficiency extra pass round 4 (2026-12-04)
+
+bench.cu added (perf shape N = 50,000,000). Baseline: **1.4845 ms /
+269.4 GB/s** — 99% of the ~273 GB/s two-stream DRAM ceiling (8 bytes/elt,
+no output traffic until the single-float finalize).
+
+Variant sweep (bench_variants.cu; the reduction's correctness structure
+is the dot-product winner's, gated implicitly by the shared design and
+the suite):
+
+| variant | ms (GB/s) | verdict |
+|---|---|---|
+| v0 shipped (float4 + shuffle + atomic tail, cap 1024) | 1.4928 (267.9) | baseline |
+| v1 two-level partials+finalize | 1.4971 (267.2) | flat — matches the round-3 dot-product finding (second launch >= tail cost) |
+| v2a cap 512 | 1.5068 (265.5) | loses |
+| v2b cap 4096 | 1.4954 (267.5) | flat |
+
+**Verdict: documented no-go.** The kernel reads two 200 MB streams and
+writes one float — it IS the DRAM wall. The reduction structure (atomic
+vs two-level) and block cap move nothing at this footprint, consistent
+with the round-3 dot-product audit. Per-call allocation: none in
+solve() (the finalize kernel is a fixed tiny launch). Streaming vs
+materialized diff: the shipped kernel computes (p-t)^2 inline — no
+intermediate materialization exists. Kernel unchanged.
