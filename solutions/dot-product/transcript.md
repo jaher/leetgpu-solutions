@@ -90,3 +90,29 @@ Toolchain: nvcc 13.0, `-O3 -arch=sm_121 -Xptxas -O3`, GB10.
   alignment-gated with a scalar tail), warp-shuffle reduce, `__ldg` on the read-only
   streams (the measured +SM% case from the original session).
 - **Checklist**: vectorized I/O ✓ (float4 + tail); warp shuffles ✓; __ldg ✓ (measured win).
+
+## Efficiency extra pass round 3 (2026-12-04)
+
+bench.cu already shipped. Baseline re-measure: **0.1309 ms / 256.3 GB/s @
+N=4,194,304** (94% of the cold-path ceiling).
+
+Variant sweep (bench_variants.cu, gated vs a double-precision reference;
+the warm-rep numbers run ~290 GB/s — L2-warm above the 273 cold ceiling,
+consistent across all variants so comparisons are fair):
+
+| variant | ms (GB/s, warm) | verdict |
+|---|---|---|
+| v0 shipped (atomic tail, cap 1024) | 0.1157 (290.1) | baseline |
+| v1 two-level partials+finalize | 0.1193 (281.3) | loses — second launch costs more than the atomic tail; gate also failed (962x tol, unresolved — moot given the loss) |
+| v2a cap 512 | 0.1145 (293.0) | +0.7% — noise-level |
+| v2b cap 2048 | 0.1164 (288.4) | flat |
+| v2c cap 4096 | 0.1164 (288.1) | flat |
+| v3 persistent 2 blocks/SM | 0.1169 (287.0) | flat |
+
+**Verdict: documented no-go.** The atomic tail is not the limiter: the
+two-level design that removes it entirely measures SLOWER (the finalize
+launch costs ~4 µs > the tail's cost), and the block-cap sweep brackets
+the shipped 1024 within noise (512 best at +0.7%, within run-to-run
+variance). Zero-init dependency confirmed: the platform zeroes the output
+(the harness spec does it); no hidden launch in our path. Shipped kernel
+unchanged.
