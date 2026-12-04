@@ -88,3 +88,35 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
   splitting d keeps 16 registers/lane. Both are valid FlashAttention decompositions — the
   choice is register-pressure-driven.
 - `solution.cu` → thin forwarder to `solution_sm121.cu` (no arch macros).
+
+## Efficiency extra pass round 4 (2026-12-04)
+
+bench.cu added (perf shape M=N=2048, d=1024, alpha=0.5 per the harness
+spec). Baseline: **49.1015 ms / 349.9 GFLOPS** — per-call
+`cudaMalloc`/`Free` of the 4M-entry scores buffer plus two naive
+thread-per-output kernels (1-thread-per-(m,n) dot for scores;
+thread-per-(m,j) column scan for the weighted sum).
+
+Variant sweep (bench_variants.cu, gated on row 0 against a double-
+precision softmax reference at 1e-4/1e-4):
+
+| variant | ms (GFLOPS) | verdict |
+|---|---|---|
+| v0 shipped (malloc + naive dots) | 49.0006 (350.6) | baseline |
+| v1 cached scores workspace | 48.2301 (356.2) | +1.6% only — malloc NOT dominant at 4M-entry scores |
+| v2 warp-cooperative scores | 18.3412 (936.7) | 2.7x — scores kernel was the bottleneck |
+| v3 warp-per-m weighted sum (naive scores) | 46.7327 (367.6) | wsum alone insufficient |
+| **v4 v2scores + warp-per-m wsum combo** | **16.7773 (1024.0)** | **winner, 2.9x** |
+
+**Shipped: v4** — warp-cooperative scores kernel (one warp per (m,n)
+pair, lanes stride d, shuffle-reduce), warp-per-m weighted sum (warp m
+loops the d axis in 32-wide chunks; lanes read V rows coalesced instead
+of stride-d), scores workspace cached across calls. Two edge-suite-caught
+fixes on the way: the scores grid math produced 0 blocks for tiny mn
+(integer-division bug), and the wsum 32-wide j chunks overwrote past row
+end when d is not a multiple of 32. Shipped bench: **16.8200 ms /
+1021.4 GFLOPS (2.9x over baseline)**.
+
+Round-1 lesson partially refuted: at 4M-entry scores the malloc cost
+(~0.8 ms) is small next to the 47 ms of bad kernel structure — caching
+alone was +1.6%; the structural fix (warp cooperation) was the win.
