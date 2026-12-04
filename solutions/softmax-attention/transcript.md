@@ -39,3 +39,27 @@ rationale in source: rows have stride d, so d % 4 != 0 misaligns every
 float4 q/K/V load, smem stage and O store. The scalar kernel covers
 d % 4 != 0; the perf shape d=128 always takes the float4 path. Harness
 PASS.
+
+## Efficiency extra pass round 4 (2026-12-04)
+
+bench.cu added (harness perf shape M=512, N=256, d=128). Baseline:
+**0.2140 ms / 313.6 GFLOPS** — the shipped flash kernel (warp per query
+row, lane-per-key, online softmax, smem K/V tiles).
+
+Variant sweep (gated on row 0 vs a double-precision softmax reference):
+
+| variant | ms (GFLOPS) | verdict |
+|---|---|---|
+| v0 shipped flash (4 warps/block) | 0.2140 (313.6) | baseline |
+| v1 flash with 8 warps/block | 0.2150 (312.1) | ties — geometry already balanced |
+| v2 materialized 3-kernel (warp-coop scores + row softmax + warp-per-m PV) | 0.3217 (208.6) | loses 50% |
+
+**Verdict: documented no-go.** The flash-style design is the right shape
+for this problem: at N=256 the K/V tiles (2 x 32 x 128 x 4 B = 32 KB per
+block stage) fit smem comfortably and the online-softmax state lives in
+registers — materializing the M x N scores (the ALiBi round-4 pattern
+that won there) loses 50% here because M*N = 128K scores add a full
+DRAM round trip the flash form never pays. The ALiBi win does not
+transfer: ALiBi's shipped kernels were thread-per-output naive (nothing
+to beat), while this kernel was already flash-shaped. Block-geometry
+sweep (8 warps) ties. Kernel unchanged.
