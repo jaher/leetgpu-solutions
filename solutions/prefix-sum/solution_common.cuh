@@ -119,11 +119,18 @@ extern "C" void solve(const float* input, float* output, int N) {
         cudaDeviceSynchronize();
         return;
     }
-    float* partials;
-    cudaMalloc(&partials, chunks * sizeof(float));
+    // partials workspace cached across calls (round-1 softmax/rms lesson:
+    // per-call cudaMalloc/Free cost ~0.15 ms/call under a fragmented
+    // allocator — measured 0.1738 -> 0.0192 ms at N=250K, 9.0x)
+    static float* partials = nullptr;
+    static int cap = 0;
+    if (cap < chunks) {
+        if (partials) cudaFree(partials);
+        cudaMalloc(&partials, chunks * sizeof(float));
+        cap = chunks;
+    }
     scan_kernel<<<chunks, BLOCK>>>(input, output, partials, N);
     scan_small<<<1, BLOCK>>>(partials, chunks);
     add_offsets_kernel<<<chunks, BLOCK>>>(output, partials, N);
     cudaDeviceSynchronize();
-    cudaFree(partials);
 }
