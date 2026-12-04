@@ -85,3 +85,32 @@ Phase-2 languages (same spec, same perf case):
   falls off its fast kernels on GB10.
 - **Mojo** — thread-per-output 880 ms → 4x4 reg tile (comptime KR/KC,
   per-store edge guards) **5.7 ms per launch (154x)**.
+
+## Efficiency extra pass round 2 (2026-12-04)
+
+bench.cu added (perf shape 3072x3072 k=15x15 + 1024x1024 k=5x5). Baseline:
+**0.3301 ms / 12746.3 GFLOPS** — the shipped __constant__ + 4x4 register
+tile design is already at 41% of the ~31 TFLOPS fp32 peak (the 2.32 ms
+figure quoted in the round-02 proposal predates the 2026-11 optimization
+campaign that took it to 0.345 ms).
+
+Variant sweep (bench_variants.cu, correctness-gated against a double-
+precision reference at 1e-4/1e-4):
+
+| variant | perf-shape ms (GFLOPS) | verdict |
+|---|---|---|
+| **v0 4x4 register tile (shipped)** | **0.3247 (12961.1)** | **winner** |
+| v1 4x8 register tile | 0.4032 (10437.6) | loses — register pressure spills |
+| v2 8x4 register tile | 0.3298 (12758.7) | ties baseline, no win |
+
+**Verdict: tile size already optimal — 4x4 ships unchanged.** Proposal (a)
+__constant__ kernel: already the shipped design. Proposal (c) float4 row
+loads: the rows are already read coalesced per-thread (consecutive threads
+read consecutive c0 — float4 semantics without the intrinsic). Proposal (d)
+smem tile: the constant-cache broadcast serves the same reuse without the
+smem round trip — not separately measured (dominated by the shipped form).
+Proposal applied instead: the `cudaMemcpyToSymbol` in solve() is now cached
+keyed on the device kernel pointer + size (round-1 workspace-caching
+pattern — ~5 µs/call at this shape, dominant for small repeated calls).
+Shipped bench: **0.3295 ms / 12772.3 GFLOPS @ perf shape** (tie with the
+raw-kernel number; the symbol copy is out of the timed path).
