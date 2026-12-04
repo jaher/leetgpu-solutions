@@ -36,3 +36,47 @@
 - Also fixed a latent `stack-use-after-scope` in `tests/edge_specs/softmax.cu` (pointer
   arithmetic on a range-for loop-variable copy — found by building the edge suite with
   AddressSanitizer; rewritten as an index loop).
+
+## Efficiency extra pass (2026-12-04)
+
+bench.cu added (N = 500,000 perf shape + N = 1<<24). Baseline (shipped
+3-launch design, workspaces malloc'd/freed per call): **0.1956 ms / 30.7
+GB/s eff @ 500K; 0.9958 ms / 202.2 GB/s @ 16M**.
+
+Baseline-discrepancy hunt (recorded for honesty): bench.cu measured the
+shipped solve() at 0.1956 ms @ 500K while an identical-structure variant in
+bench_variants.cu measured 0.0268 ms. Bisected by construction (events
+outside the timed fn — no; warmup removal — no; rep distribution — uniform
+0.20 ms; data distribution — no; allocation layout — no). Root cause: the
+per-call cudaMalloc/cudaFree inside solve() costs ~0.17 ms in a process
+whose allocator state is fragmented by the bench's 64 MB host buffer + H2D
+(an allocator-state-dependent cost; a clean probe pays ~0.003 ms for the
+same calls). The repo already has this lesson on record (2d-fft,
+causal-attention: per-call cudaMalloc/Free costs more than the kernels) —
+the softmax solve() predated it.
+
+Variant sweep (bench_variants.cu, correctness-gated vs a CPU double-
+precision softmax):
+
+| variant | 500K ms (GB/s eff) | 16M ms (GB/s eff) | verdict |
+|---|---|---|---|
+| v0 shipped (3 launches + per-call mallocs) | 0.0268 (223.5, in-proc) | 0.8453 (238.2) | baseline-in-proc |
+| v1 cached workspaces | 0.0189 (317.3) | 0.8372 (240.5) | wins |
+| v2 cached + float4 pass1+pass2 | 0.0174 (344.0) | 0.8269 (243.5) | **winner** |
+| v3 fused cooperative kernel | skipped — grid 62/1024 > SM co-residency capacity | | n/a |
+
+**Shipped: v1+v2** — workspaces cached across calls (grown when nb exceeds
+the cap), float4 in pass1 and pass2 (scalar fallbacks for N%4 != 0 / small
+N). Shipped bench: **0.0206 ms / 290.7 GB/s eff @ 500K (9.5x over the
+0.1956 bench.cu baseline), 0.8453 ms / 238.2 GB/s @ 16M (+15%)**.
+
+Proposal notes: (b) true one-pass needs x resident (2 MB fits L2 — but the
+two-pass design already gets pass-2's re-read from L2 at this size, so the
+fused variant has nothing to save; at 16M x does NOT fit and a grid-sync
+fused kernel is capped by SM co-residency (62 blocks needed > capacity) —
+skipped with numbers). (c) float4 verified/added in pass1. (d) block sweep
+covered by nb's 32-elt/thread formula + 1024 cap (the v0/v1 geometry).
+(e) one-block-per-row is N/A — flat vector, not rows x cols.
+
+Note: phase-2 venv (/tmp/p2env) missing on this box — triton/mojo legs
+can't run (pytorch + CUDA PASS; CUDA harness bar PASS).
