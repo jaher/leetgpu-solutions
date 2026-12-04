@@ -78,3 +78,27 @@ to take the whole-matrix-scalar path): new bulk+tail 0.927 ms (217 GB/s)
 even; 0.897 ms (224 GB/s) odd — DRAM-bound, tail launch is noise. Harness
 PASS on {1,2,3,4,7,16,32,100,513,4096}, worst spot-error 2.38e-07. bench.cu
 added.
+
+## Efficiency extra pass round 2 (2026-12-04)
+
+bench.cu already shipped. Baseline re-measure: **0.841 ms / 240 GB/s @
+N=4096** (88% of the ~273 GB/s GB10 ceiling).
+
+Variant sweep (bench_variants.cu, correctness-gated — bitwise-zero diff
+vs A+B on a 997-stride spot check):
+
+| variant | ms (GB/s) | verdict |
+|---|---|---|
+| v0 shipped (256 thr, plain stores) | 0.8346 (241.2) | baseline |
+| v1 __stcs streaming stores | 0.8336 (241.5) | flat (+0.1%, noise) |
+| v2 threads=512 | 0.8337 (241.5) | flat (+0.1%, noise) |
+| v3 persistent 98 blocks | 0.8757 (229.9) | loses -5% |
+| v3b persistent 196 blocks | 0.8759 (229.9) | loses -5% |
+
+**Verdict: documented no-go.** The kernel is at the 3-stream DRAM wall:
+241 GB/s of the ~273 GB/s ceiling with a 1:2 read:write mix — the residual
+~12% is DRAM bus turnaround (write-allocate/invalidate between the three
+streams), not addressable from SM-side code on this part. Streaming-store
+hints (st.global.cs via __stcs) change nothing — the L2 is not the
+bottleneck at this footprint. Persistent-block designs lose 5% (fewer
+read streams in flight). Shipped kernel unchanged.
