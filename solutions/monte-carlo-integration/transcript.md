@@ -59,3 +59,28 @@ sm_90/sm_100 compile-verified. Toolchain: nvcc 13.0, `-O3 -arch=sm_121
   scalar tail kernel for the ragged remainder) + warp-shuffle reduce + warp-leader
   atomicAdd — the standard reduction skeleton.
 - **Checklist**: vectorized I/O ✓ (float4 + tail); warp shuffles ✓; coalescing ✓.
+
+## Efficiency extra pass round 4 (2026-12-04)
+
+bench.cu added (perf shape n_samples = 10,000,000). Baseline: **0.1441 ms
+/ 277.5 GB/s** — above the nominal 273 GB/s single-stream ceiling (the
+40 MB stream is L2-warm across bench reps).
+
+Variant sweep (bench_variants.cu):
+
+| variant | ms (GB/s) | verdict |
+|---|---|---|
+| v0 shipped (cap 1024 + 1-thread finalize) | 0.1393 (287.2) | baseline |
+| v1 no finalize (scale deferred) | 0.1390 (287.7) | flat — the finalize launch is ~0.3 µs, noise |
+| v2 cap 512 | 0.1392 (287.4) | flat |
+| v3 cap 4096 | 0.1381 (289.6) | flat |
+
+**Verdict: documented no-go.** The kernel is a single-stream mean
+reduction at the DRAM wall. RNG audit (proposal b): N/A by design — the
+problem statement delivers PRE-DRAWN samples (`y_samples` is an input);
+there is no per-thread RNG state, no curand, no sampling kernel. The
+reduction is the dot-product-winner skeleton (float4 + shuffle +
+atomic tail), which rounds 1/3 already established as not the limiter.
+ILP/persistent variants (c/d): the grid-stride loop already covers any
+sample count with 1024 blocks; a persistent form is the same loop with a
+smaller grid — measured flat via the cap sweep. Kernel unchanged.
