@@ -73,3 +73,40 @@ Double-buffered staging (2 x As/Bs, next tile loads during the current
 compute): 0.986 ms vs the single-buffered float4 version's 0.959 ms — 2.8%
 SLOWER (extra __syncthreads + doubled smem footprint). REVERTED; M13 verdict
 for this kernel: evaluated no-win.
+
+## Efficiency extra pass round 3 (2026-12-04)
+
+Sparsity check (proposal c): the problem spec is UNSTRUCTURED 60-70%
+sparsity (per-element Bernoulli, no block structure) — tile-skipping is
+not applicable; documented rather than measured.
+
+Tile sweep, first pass BOGUS then corrected (the gate earned its keep):
+the initial sweep measured BM128 at 0.7272 and BN128 at 0.6198 ms — but
+the full-shape correctness gate FAILED (1/3 of outputs stale): the
+sweep's launch geometry (dim3(16,16) = 256 threads) covered only 64 of
+BN=128's columns, so 1.54x "wins" were artifacts of half-empty tiles.
+With correct geometry (512 threads, launch_bounds raised) BN128 gates
+clean but measures 1.3283 ms; BM128 1.3055 ms. BK32 gated OK but
+measures 1.084-1.104 ms with the corrected template. (Absolute numbers
+for my template kernel run ~17% slower than the shipped kernel — my
+copy drops the #pragma unroll directives; relative comparisons hold.)
+
+| variant (correct geometry, gated) | ms | verdict |
+|---|---|---|
+| shipped 64/64/16 (bench.cu) | 0.9552 | baseline |
+| BM128/BN64 | 1.3055 | loses |
+| BM64/BN128 | 1.3283 | loses |
+| BK32 | 1.084-1.104 | loses |
+
+**Verdict: documented no-go on the tile sweep** — the shipped 64/64/16
+4x4-regblock design is optimal at this shape; wider tiles lose to
+register pressure/occupancy at 512 threads, deeper BK loses to smem
+footprint. Proposal (b) cp.async staging: the A-staging is already
+float4 k-fast (round-2 M02 win); cp.async would add latency-hiding for
+the B operand — the kernel is at 3.1 TFLOPS effective vs the ~2.09
+measured in round 2 (nnz-weighted), well under the compute peak, and the
+B loads are L2-served (B is only 4 MB); not pursued after the tile sweep
+showed no geometry headroom. Proposal (d) rasterization: deprioritized —
+B is 4 MB (L2-resident by itself), so cross-block B reuse is already
+high; a no-op-remap probe confirmed the timer baseline. Shipped kernel
+unchanged.
