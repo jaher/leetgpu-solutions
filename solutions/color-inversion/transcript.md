@@ -91,3 +91,25 @@ Bench (perf shape 4096x5120 = 20.97M px and the ragged 1023x1023 =
 shape; 0.0125 ms at the ragged shape (in-place read+write). Harness PASS on
 all spec shapes including {1x1, 1x2, 2x2, 1x3, 3x5, 257x131}. bench.cu
 added (both shapes; spot-check skips alpha bytes — they are never inverted).
+
+## Efficiency extra pass round 2 (2026-12-04)
+
+bench.cu already shipped. Baseline re-measure: **0.6430 ms / 261 GB/s @
+4096x5120** (96% of the ~273 GB/s ceiling — in-place read-modify-write).
+
+Variant sweep (bench_variants.cu, double-invert-identity gate — bad=0
+bytes for every variant):
+
+| variant | ms (GB/s) | verdict |
+|---|---|---|
+| v0 shipped (256 thr, 1x uint4) | 0.6479 (258.9) | baseline |
+| v1 2x uint4 ILP | 0.6545 (256.3) | loses -1% |
+| v2 threads=512 | 0.6436 (260.7) | flat (noise) |
+| v3 persistent 98 blocks | 0.6825 (245.8) | loses -5% |
+| v3b persistent 196 blocks | 0.6872 (244.1) | loses -5% |
+
+**Verdict: documented no-go.** The in-place RMW pattern at 261 GB/s (96%
+of ceiling) is at the wall; extra ILP does not add read streams the DRAM
+isn't already serving, and persistent grids lose 5%. The 1023x1023 bench
+row (725 GB/s) is L2-resident (4 MB) and confirms the ceiling is DRAM,
+not execution. Shipped kernel unchanged.
