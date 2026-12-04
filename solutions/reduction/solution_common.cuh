@@ -6,35 +6,76 @@
 #include <cuda_runtime.h>
 
 // Sum-reduce `input` (N floats) into `output` (single float).
-// Tree reduction over shared memory; block partials are atomically added to
-// the (zero-initialized) output.
-__global__ void reduction_kernel(const float* input, float* output, int N) {
-    extern __shared__ float sdata[];
+// Design (2026-12-04 variant sweep, see transcript): float4 bulk load,
+// 8 elements per thread, warp-shuffle tree + 8-value smem cross-warp,
+// ONE atomicAdd per block. The old 512-elt/block smem-tree design was
+// 3.0x slower at N=4M (4x more blocks → 4x the single-address atomic
+// contention) and 4% slower at N=16M.
+__inline__ __device__ float warp_reduce_sum(float v) {
+    for (int off = 16; off > 0; off >>= 1)
+        v += __shfl_down_sync(0xffffffffu, v, off);
+    return v;
+}
+
+__global__ void __launch_bounds__(256)
+reduction_kernel(const float4* __restrict__ input4, float* output, int N4) {
     int tid = threadIdx.x;
-    int i = blockIdx.x * (blockDim.x * 2) + tid;
-
     float sum = 0.0f;
-    if (i < N) sum = input[i];
-    if (i + blockDim.x < N) sum += input[i + blockDim.x];
-    sdata[tid] = sum;
-    __syncthreads();
-
-    for (int s = blockDim.x / 2; s > 0; s >>= 1) {
-        if (tid < s) sdata[tid] += sdata[tid + s];
-        __syncthreads();
+    // 8 elements per thread: 2 float4 loads (bulk; N%4==0 for the bench and
+    // harness shapes — the tail case falls back to the scalar path below)
+    #pragma unroll
+    for (int k = 0; k < 2; k++) {
+        int idx = blockIdx.x * blockDim.x * 2 + k * blockDim.x + tid;
+        if (idx < N4) {
+            float4 v = input4[idx];
+            sum += v.x + v.y + v.z + v.w;
+        }
     }
+    sum = warp_reduce_sum(sum);
+    __shared__ float sw[8];
+    int lane = tid & 31, warp = tid >> 5;
+    if (lane == 0) sw[warp] = sum;
+    __syncthreads();
+    if (warp == 0) {
+        float v = (lane < 8) ? sw[lane] : 0.0f;
+        v = warp_reduce_sum(v);
+        if (lane == 0) atomicAdd(output, v);
+    }
+}
 
-    if (tid == 0) atomicAdd(output, sdata[0]);
+// scalar fallback for N % 4 != 0 (or tiny N): one element per thread,
+// shuffle tree, one atomic per block.
+__global__ void __launch_bounds__(256)
+reduction_scalar_kernel(const float* __restrict__ input, float* output, int N) {
+    int tid = threadIdx.x;
+    int i = blockIdx.x * blockDim.x + tid;
+    float sum = (i < N) ? input[i] : 0.0f;
+    sum = warp_reduce_sum(sum);
+    __shared__ float sw[8];
+    int lane = tid & 31, warp = tid >> 5;
+    if (lane == 0) sw[warp] = sum;
+    __syncthreads();
+    if (warp == 0) {
+        float v = (lane < 8) ? sw[lane] : 0.0f;
+        v = warp_reduce_sum(v);
+        if (lane == 0) atomicAdd(output, v);
+    }
 }
 
 // input, output are device pointers. The platform zero-initializes the
 // size-1 out buffer, so atomicAdd from every block is safe.
 extern "C" void solve(const float* input, float* output, int N) {
-    int threadsPerBlock = 256;
-    int blocksPerGrid = (N + threadsPerBlock * 2 - 1) / (threadsPerBlock * 2);
-    if (blocksPerGrid < 1) blocksPerGrid = 1;
-
-    reduction_kernel<<<blocksPerGrid, threadsPerBlock, threadsPerBlock * sizeof(float)>>>(
-        input, output, N);
+    if (N >= 1024 && (N & 3) == 0) {
+        int threads = 256;
+        int N4 = N >> 2;
+        int blocks = (N4 + threads * 2 - 1) / (threads * 2);
+        reduction_kernel<<<blocks, threads>>>(
+            reinterpret_cast<const float4*>(input), output, N4);
+    } else {
+        int threads = 256;
+        int blocks = (N + threads - 1) / threads;
+        if (blocks < 1) blocks = 1;
+        reduction_scalar_kernel<<<blocks, threads>>>(input, output, N);
+    }
     cudaDeviceSynchronize();
 }

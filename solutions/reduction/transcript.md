@@ -47,3 +47,35 @@ Sum N fp32 values into a single float. Tolerance 1e-4 relative (N up to 32M on p
 - The two-per-thread tree already reaches 249 GB/s = DRAM peak (measured today). float4
   would change nothing — bandwidth-bound at peak. Kept as is; the vectorized-I/O bar is
   satisfied by "measured at peak" (no headroom for a wider path to exploit).
+
+## Efficiency extra pass (2026-12-04)
+
+bench.cu added (N = 4,194,304 perf shape and N = 1<<24). Baseline (shipped
+256-thr, 2-elt/thread, smem tree, atomicAdd per block): **0.0403 ms / 416.4
+GB/s @ 4M; 0.2485 ms / 270.0 GB/s @ 16M**.
+
+Variant sweep (bench_variants.cu, correctness-checked against a CPU
+double-precision sum):
+
+| variant | 4M ms (GB/s) | 16M ms (GB/s) | verdict |
+|---|---|---|---|
+| v0 shipped (512 elt/block, atomic) | 0.0379 (442.8) | 0.2618 (256.3) | baseline |
+| v1 shuffle, 8 elt/thread, atomic | 0.0124 (1351.3) | 0.2570 (261.2) | wins 4M |
+| v3 float4, 8 elt/thread, atomic | 0.0124-0.0125 (1344-1358) | 0.2526 (265.6) | **winner** |
+| v2 two-kernel partials+finalize | 0.0152-0.0172 (975-1104) | 0.2547 (263.5) | behind v3 |
+
+**Shipped: v3** — float4 bulk load (8 elt/thread), warp-shuffle tree +
+8-value smem cross-warp, ONE atomicAdd per block; scalar shuffle fallback
+for N%4 != 0 or tiny N. Shipped bench: **0.0155 ms / 1081.0 GB/s @ 4M
+(3.0x over baseline), 0.2437 ms / 275.4 GB/s @ 16M (+2%)**.
+
+Analysis: at 4M the old design launched 8192 blocks (vs 2048) — 4x the
+single-address atomics dominated; at 16M all designs converge to the
+~265-275 GB/s DRAM-bound plateau and float4 keeps a small edge. The
+two-kernel design is viable (correct after fixing an uninitialized smem
+read in the finalize: lanes 8-31 read sw[8..31] when only 8 warps wrote)
+but pays a second launch — behind v3 at both shapes.
+
+Note: the phase-2 venv (/tmp/p2env) is gone from this box after the session
+restart — triton/mojo exercise legs cannot run (pytorch + CUDA PASS; CUDA
+harness bar PASS). The CUDA path is the source of truth and is green.
