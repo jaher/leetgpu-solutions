@@ -81,3 +81,28 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
   the interleaved layout.)
 - **Checklist**: vectorized I/O — evaluated, rejected with measured reason ✓; coalescing ✓;
   smem/shuffles/tensor cores n/a.
+
+## Efficiency extra pass round 3 (2026-12-04)
+
+bench.cu added (PROBLEM.md perf shape 2048x2048 + 4096x4096). Baseline:
+**0.2709 ms / 247.7 GB/s @ 2048x2048; 1.0607 ms / 253.1 GB/s @ 4096x4096**
+(91-93% of the ~273 GB/s ceiling; traffic 12 B/px in + 4 B/px out).
+
+Variant sweep (bench_variants.cu, correctness-gated vs a double-precision
+reference on a 997-stride sample):
+
+| variant | 2048^2 ms (GB/s) | 4096^2 ms (GB/s) | verdict |
+|---|---|---|---|
+| v0 shipped scalar | 0.2676 (250.7) | 1.0615 (252.9) | baseline |
+| v1 float4 4px/thread | 0.3397 (197.5) | 1.3488 (199.0) | **0.78x — loses** |
+| v2 2-px/thread ILP | 0.2731 (245.7) | 1.0898 (246.3) | flat/loses |
+| v3 __ldg | 0.2666 (251.7) | 1.0630 (252.5) | flat (no-op) |
+| v4 threads=512 | 0.2668 (251.5) | 1.0611 (253.0) | flat |
+
+**Verdict: documented no-go — and the 2026-11-29 paper rejection is now
+measurement-confirmed.** The float4 4-pixel path measures exactly 0.78x
+of scalar at both platform shapes, matching the paper figure from the
+32M-pixel probe: the 3-float pixel stride means 2 of every 3 float4
+loads land off 16B sector boundaries (the component-split cost). The
+scalar kernel at 251-253 GB/s is at the streaming wall for the 4:1
+read:write mix. Kernel unchanged.
