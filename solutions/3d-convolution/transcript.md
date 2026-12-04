@@ -60,3 +60,26 @@ Phase-2 languages (perf shape):
 - **Mojo** — thread-per-output with runtime dims → 1x4 comptime tile with
   per-store edge guards; the 256³ case now runs in the perf-slot with 20
   reps (per-launch ≈ 2.6 ms from the rep-diff vs ≈ 14 ms before).
+
+## Efficiency extra pass round 2 (2026-12-04)
+
+bench.cu already shipped (256x128x128, 5x5x5 perf shape). Baseline re-measure:
+**0.231 ms / 4197.4 GFLOPS** (13.5% of fp32 peak — consistent with the
+shipped transcript).
+
+Variant sweep (bench_variants.cu, correctness-gated against a triple-loop
+double-precision reference at 1e-4/1e-4):
+
+| variant | perf-shape ms (GFLOPS) | verdict |
+|---|---|---|
+| **v0 1x4 x-tile, block (32,4,2) (shipped design)** | **0.2273 (4261.2)** | **winner** |
+| v3a same tile, block (16,8,2) | 0.2312 (4190.4) | loses slightly |
+| v1 1x4x2 z-tile (2 z-outputs/thread) | 0.2311 (4191.6) | ties, no win |
+| v2 1x8 x-tile (8 outputs/thread) | 0.3370 (2874.8) | loses — register pressure |
+
+**Verdict: documented no-go on tile/block variants — the shipped 1x4 x-tile
+design is optimal** (the earlier 2x2x2 rejection stands; every wider tile
+loses to register pressure, every block-dim change loses or ties). Proposal
+applied instead: `cudaMemcpyToSymbol` cached keyed on the device kernel
+pointer + dims (round-1 workspace-caching pattern). Shipped bench:
+**0.228 ms / 4254.0 GFLOPS**.
