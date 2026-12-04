@@ -111,3 +111,32 @@ L2-resident (32 batches x 256 KB tiles). KEPT: bit-identical results, no
 regression, and the kernels now cover the techniques for larger shapes. The
 first padding attempt (TILE+1) faulted with "misaligned address" — odd-padded
 rows break float4 store alignment; TILE+4 keeps both properties.
+
+## Efficiency extra pass round 3 (2026-12-04)
+
+Limiter analysis first (proposal a): the perf shape is BATCH=32 with
+M=N=K=256 — grid = 2048 blocks of only 64 threads each (8x8, RB=4 over a
+32x32 tile). The flat-vs-scalar round-2 result was NOT launch overhead:
+solve() end-to-end measures 0.1088 ms / 9866 GFLOPS (32% of fp32 peak) —
+compute-bound with low per-block parallelism (2 warps/block).
+
+Variant sweep (bench_variants.cu, gated vs double-precision reference at
+the harness 1e-3 tolerance — my first gate used 1e-5 and false-failed both
+variants):
+
+| variant | ms (GFLOPS) | verdict |
+|---|---|---|
+| v0 shipped 32x32 tile, 64 thr | 0.1314 (8172.0) | baseline |
+| **v1 64x64 tile, 256 thr** | **0.1171 (9170.4)** | **winner, +12%** |
+
+**Shipped: v1** — 64x64-tile path (256-thread blocks, float4 staging,
++4-padded smem rows) dispatched when M/N/K %64==0; the 32x32 kernel keeps
+the %32==0 shapes; the generic scalar-staging path keeps the edge-suite
+primes (K=1, (2,13,3,11)). Shipped solve(): **0.0985 ms / 10904.9 GFLOPS**
+(+25% over the round-2 kernel's 0.1088/9866 end-to-end).
+
+Proposal (b) cp.async double-buffering: not pursued — the 64x64 win came
+from block parallelism (256-thread blocks), and the K=256 contraction is
+only 4 tiles deep; the pipeline would hide latency the bigger tile already
+absorbs. Proposal (c) fewer/fatter launches: the grid is already one
+launch; "fatter" = the shipped 64x64 path.

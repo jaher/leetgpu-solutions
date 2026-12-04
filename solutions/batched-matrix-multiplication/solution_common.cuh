@@ -108,10 +108,98 @@ __global__ void bmm_kernel(const float* A, const float* B, float* C, int BATCH, 
         }
 }
 
+// ---- 64x64-tile fast path (round-3 sweep winner: 0.1171 vs 0.1314 ms at
+// the perf shape, 9170 vs 8172 GFLOPS) — 256-thread blocks, float4
+// staging, +4-padded smem rows (16B-safe) ----
+__global__ void __launch_bounds__(256)
+bmm_kernel_64(const float* A, const float* B, float* C, int BATCH, int M, int N, int K) {
+    __shared__ float As[64][64 + 4];
+    __shared__ float Bs[64][64 + 4];
+    int block_m = blockIdx.y * 64;
+    int block_n = blockIdx.z * 64;
+    int batch = blockIdx.x;
+    if (batch >= BATCH) return;
+    int tx = threadIdx.x, ty = threadIdx.y;
+    float acc[4][4];
+    #pragma unroll
+    for (int i = 0; i < 4; i++)
+        #pragma unroll
+        for (int j = 0; j < 4; j++) acc[i][j] = 0.0f;
+    int num_tiles = (K + 64 - 1) / 64;
+    const float* Ab = A + (size_t)batch * M * K;
+    const float* Bb = B + (size_t)batch * K * N;
+    float* Cb = C + (size_t)batch * M * N;
+    const bool vec_ok = ((K & 3) == 0) && ((N & 3) == 0);
+    for (int t = 0; t < num_tiles; t++) {
+        if (vec_ok) {
+            const int t4 = 16;
+            const float4* a4 = (const float4*)Ab;
+            const float4* b4 = (const float4*)Bb;
+            for (int idx = tx + ty * 16; idx < 64 * t4; idx += 256) {
+                int r = idx / t4, f4 = idx % t4;
+                int grow_a = block_m + r, gcol_a = t * 64 + f4 * 4;
+                bool in_a = (grow_a < M) && (gcol_a + 4 <= K);
+                float4 za = in_a ? a4[(size_t)grow_a * (K / 4) + (gcol_a / 4)]
+                                 : make_float4(0.f, 0.f, 0.f, 0.f);
+                *(float4*)&As[r][f4 * 4] = za;
+                int grow_b = t * 64 + r, gcol_b = block_n + f4 * 4;
+                bool in_b = (grow_b < K) && (gcol_b + 4 <= N);
+                float4 zb = in_b ? b4[(size_t)grow_b * (N / 4) + (gcol_b / 4)]
+                                 : make_float4(0.f, 0.f, 0.f, 0.f);
+                *(float4*)&Bs[r][f4 * 4] = zb;
+            }
+        } else {
+            for (int idx = tx + ty * 16; idx < 64 * 64; idx += 256) {
+                int r = idx / 64, c = idx % 64;
+                int grow_a = block_m + r, gcol_a = t * 64 + c;
+                As[r][c] = (grow_a < M && gcol_a < K) ? Ab[(size_t)grow_a * K + gcol_a] : 0.0f;
+                int grow_b = t * 64 + r, gcol_b = block_n + c;
+                Bs[r][c] = (grow_b < K && gcol_b < N) ? Bb[(size_t)grow_b * N + gcol_b] : 0.0f;
+            }
+        }
+        __syncthreads();
+        #pragma unroll
+        for (int kk = 0; kk < 64; kk++) {
+            float a_reg[4], b_reg[4];
+            #pragma unroll
+            for (int i = 0; i < 4; i++) a_reg[i] = As[ty * 4 + i][kk];
+            #pragma unroll
+            for (int j = 0; j < 4; j++) b_reg[j] = Bs[kk][tx * 4 + j];
+            #pragma unroll
+            for (int i = 0; i < 4; i++)
+                #pragma unroll
+                for (int j = 0; j < 4; j++) acc[i][j] += a_reg[i] * b_reg[j];
+        }
+        __syncthreads();
+    }
+    #pragma unroll
+    for (int i = 0; i < 4; i++)
+        #pragma unroll
+        for (int j = 0; j < 4; j++) {
+            int r = block_m + ty * 4 + i, c = block_n + tx * 4 + j;
+            if (r < M && c < N) Cb[(size_t)r * N + c] = acc[i][j];
+        }
+}
+
 // A, B, C are device pointers
 extern "C" void solve(const float* A, const float* B, float* C, int BATCH, int M, int N, int K) {
+    // 64x64 fast path when the dims divide cleanly (perf shape 256^3 does)
+    if ((M % 64 == 0) && (N % 64 == 0) && (K % 64 == 0)) {
+        bmm_kernel_64<<<dim3(BATCH, M / 64, N / 64), dim3(16, 16)>>>(A, B, C, BATCH, M, N, K);
+        cudaDeviceSynchronize();
+        return;
+    }
+    // 32x32 path for dims divisible by 32 (the round-2 float4+pad kernel)
+    if ((M % 32 == 0) && (N % 32 == 0) && (K % 32 == 0)) {
+        dim3 grid(BATCH, (M + TILE - 1) / TILE, (N + TILE - 1) / TILE);
+        dim3 block(TILE / RB, TILE / RB);
+        bmm_kernel<<<grid, block>>>(A, B, C, BATCH, M, N, K);
+        cudaDeviceSynchronize();
+        return;
+    }
+    // generic scalar path for prime/odd shapes (edge suite: K=1, primes)
     dim3 grid(BATCH, (M + TILE - 1) / TILE, (N + TILE - 1) / TILE);
-    dim3 block(TILE / RB, TILE / RB);  // 8x8 threads, each doing 4x4 outputs
+    dim3 block(TILE / RB, TILE / RB);
     bmm_kernel<<<grid, block>>>(A, B, C, BATCH, M, N, K);
     cudaDeviceSynchronize();
 }
