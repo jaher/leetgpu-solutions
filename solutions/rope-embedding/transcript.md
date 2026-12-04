@@ -101,3 +101,34 @@ Toolchain: nvcc 13.0, `-O3 -arch=sm_121 -Xptxas -O3`, GB10.
   survives callers that pass non-duplicated tables).
 - The failing case (M=2, D=4) was in the harness precisely because it's the
   smallest shape that breaks a naive vectorization gate.
+
+## Efficiency extra pass round 4 (2026-12-04)
+
+bench.cu added (perf shape M = 1,048,576 rows, D = 128; plus M = 65536).
+Baseline: **44.7297 ms / 48.0 GB/s** — 5x BELOW the 4-stream DRAM wall
+(~240 GB/s for the 3-tables-in + 1-out pattern). Limiter found by
+inspection: the kernel assigned one thread per ROW with the grid capped
+at 1024 blocks — each thread walked 4 rows serially, a long dependency
+chain with almost no memory-level parallelism.
+
+Variant sweep (bench_variants.cu, gated on row 7 vs a double-precision
+reference):
+
+| variant | ms (GB/s) | verdict |
+|---|---|---|
+| v0 shipped (thread-per-row, cap 1024) | 44.6800 (48.1) | baseline |
+| v1 thread-per-row, no cap | 45.6844 (47.0) | flat — parallelism was not the row count but the per-thread serial walk |
+| **v3 flat element grid (thread per (row, half-chunk))** | **8.9012 (241.3)** | **winner, 5.0x** |
+
+**Shipped: v3** — one thread per (row, half-chunk): 8M independent chunks
+at the perf shape, every load/store a coalesced float4 on all four
+streams; the duplicate q[i]/q[i+half] loads of the row form are gone.
+Launch sized over chunks (not rows). Scalar path restored for D%8!=0.
+Shipped bench: **8.8544 ms / 242.5 GB/s @ M=1M (5.05x over baseline),
+0.5605 ms / 239.5 GB/s @ M=65536** — both at the 4-stream wall.
+
+Proposal notes: (b) sincosf fusion / __constant__ tables N/A — the
+cos/sin tables are problem INPUTS (already materialized by the caller),
+not computed per call. (c) float4 already shipped from the earlier
+variant bench; the flat form keeps it. (d) the cap removal alone (v1)
+changed nothing — the structural fix was the flat index space.
