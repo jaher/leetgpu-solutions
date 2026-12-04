@@ -83,3 +83,33 @@ all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
 M27 evidence gap — this problem previously had no recorded number).
 
 **0.1350 ms**
+
+## Efficiency extra pass round 3 (2026-12-04)
+
+bench.cu already shipped. Baseline re-measure: **0.1412 ms / 283.5 GB/s**
+at the perf shape (M=1000, N=10000; dense-buffer semantics, 35% filled).
+
+Variant sweep (bench_variants.cu, correctness-gated against a double-
+precision reference per row; three shapes: N=10000 perf, N=32 short-row,
+N=1024 L2-resident):
+
+| variant | N=10000 ms (GB/s) | N=1024 (GB/s) | N=32 (GB/s) | verdict |
+|---|---|---|---|---|
+| v0 warp-per-row (shipped) | 0.1412 (283.5) | 664.5 | 54.3 | baseline |
+| **v1 float4 rows** | **0.1383 (289.5)** | **732.9** | 53.6 | **winner** |
+| v2 2-rows-per-warp | 0.1476 (271.3) | 641.3 | 51.6 | loses |
+| v4 warps/block=16 | 0.1416 (282.7) | 638.1 | 54.3 | flat |
+| v4b warps/block=4 | 0.1414 (283.2) | 661.1 | 53.6 | flat |
+
+**Shipped: v1** — float4 row loads behind an (N%4==0 && N>=64) gate,
+scalar warp-per-row fallback otherwise. Shipped bench: **0.1403 ms**
+(within run noise of the 0.1350 recorded baseline; the sweep's +2% at
+N=10000 and +10% at the L2-resident N=1024 shape are consistent).
+
+Proposal notes: (a)/(b) short-row variants LOSE — the 2-rows-per-warp
+halved-lane form is 4-6% slower at every shape (fewer load streams per
+row; N=32 rows are launch-bound anyway at 54 GB/s, and block-per-row
+would add smem-reduce overhead the 0.0024 ms shape cannot amortize).
+(c) float4 = the shipped win. (d) block sweep flat. Shipped kernel's
+round-2 M27 benchmark number (0.1350) predates these variants; the
+current bench measures 0.1403 — run-to-run variance band.
