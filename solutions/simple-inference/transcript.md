@@ -76,3 +76,32 @@ Toolchain: nvcc 13.0, `-arch=sm_121`, GB10.
   (matching the book's "match kernel complexity to arithmetic intensity" rule — batch=1000
   GEMM at ~0.5 intensity).
 - **Checklist**: vectorized I/O — rejected (launch-bound size) ✓.
+
+## Efficiency extra pass round 4 (2026-12-04)
+
+bench.cu added (harness perf shape: batch=1000, in=512, out=256, bias).
+Baseline: **0.6305 ms / 415.8 GFLOPS** — thread-per-output with
+col-strided weight reads, 16x16 blocks.
+
+Limiter analysis (proposal b): one launch, no per-call allocations
+(audit clean), no sync inside the timed path beyond the final
+cudaDeviceSynchronize — the shape-bound kernel was the whole cost, not
+launch overhead (0.63 ms >> launch). Compute-bound with terrible reuse.
+
+Variant sweep (bench_variants.cu, gated on a 13/7-stride sample vs a
+double-precision reference at 1e-4/1e-4):
+
+| variant | ms (GFLOPS) | verdict |
+|---|---|---|
+| v0 shipped (thread-per-output) | 0.6289 (416.8) | baseline |
+| v1 warp-per-(row, j-chunk) | 1.1489 (228.2) | loses — weight reads still col-strided per lane |
+| **v2 regblock 32x32, 4x4/thread, smem K-chunks** | **0.0984 (2664.1)** | **winner, 6.4x** |
+
+**Shipped: v2** — 32x32 output tiles with 4x4 register blocking, input
+and weight tiles staged through smem per 32-wide K-chunk (the
+batched-matmul round-3 pattern), bias folded into the epilogue; scalar
+path kept for degenerate zero-dim shapes. Gate caught a real staging bug
+on the way: the smem staging loop used `idx = tx + ty*32` with an 8-wide
+blockDim.x — only slots with c < 8 were ever staged (thread-flatten
+bug); the single-tile debug probe isolated it, `idx = tx + ty*8` fixed
+it. Shipped bench: **0.1010 ms / 2595.7 GFLOPS (6.2x over baseline)**.
