@@ -29,6 +29,9 @@ mha_cross_kernel(const float* __restrict__ Q, const float* __restrict__ K,
     const int lane = threadIdx.x & 31;
     const int m = blockIdx.x * XA_ROWS + warp;
     const bool row_ok = (m < M);
+    // round-14 sweep: when launched with grid.y = H, blockIdx.y supplies
+    // the head — one fused launch replaces the H serialized launches
+    if (gridDim.y > 1) head_off = blockIdx.y * D;
     const int d4 = D4V;   // compile-time float4s per row -> acc sized exactly
     extern __shared__ float dyn[];
     float* sK = dyn;
@@ -179,12 +182,11 @@ extern "C" void solve(const float* Q, const float* K, const float* V,
         cudaFuncSetAttribute(mha_cross_kernel<64>, cudaFuncAttributeMaxDynamicSharedMemorySize, 96 * 1024);
         cudaFuncSetAttribute(mha_cross_scalar_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, 96 * 1024);
     }
-    for (int h = 0; h < H; h++) {
-        int off = h * D;
+    {
         int d4 = D / 4;
         #define XA_LAUNCH(D4V) \
-            mha_cross_kernel<D4V><<<(M + XA_ROWS - 1) / XA_ROWS, 128, smem>>>(\
-                Q, K, V, output, M, N, head_stride, D, off, scale)
+            mha_cross_kernel<D4V><<<dim3((M + XA_ROWS - 1) / XA_ROWS, H), 128, smem>>>(\
+                Q, K, V, output, M, N, head_stride, D, 0, scale)
         if (D % 4 == 0 && D <= 256) {
             switch (d4) {
                 case 1: XA_LAUNCH(1); break;
@@ -198,8 +200,9 @@ extern "C" void solve(const float* Q, const float* K, const float* V,
                 default: XA_LAUNCH(16); break;   // d4=16 covers D=64 (unused path)
             }
         } else {
-            mha_cross_scalar_kernel<<<(M + XA_ROWS - 1) / XA_ROWS, 128, smem>>>(
-                Q, K, V, output, M, N, head_stride, D, off, scale);
+            for (int h = 0; h < H; h++)
+                mha_cross_scalar_kernel<<<(M + XA_ROWS - 1) / XA_ROWS, 128, smem>>>(
+                    Q, K, V, output, M, N, head_stride, D, h * D, scale);
         }
         #undef XA_LAUNCH
     }

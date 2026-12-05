@@ -114,3 +114,12 @@ rationale in source: head bases are pos*head_stride + head*D, so
 D % 4 != 0 misaligns every head's float4 Q/K/V loads and O stores. The
 scalar kernel covers D % 4 != 0; the perf shape D=128 always takes the
 float4 path. Harness PASS.
+
+## Efficiency sweep round 14 (2026-12-05)
+
+Baseline re-measure: **44.931 ms** (bench.cu at M=1024, N=2048, H=16,
+D=128). The transcript's documented next step — the fused multi-head
+grid-z launch — implemented: the H serialized per-head launches replaced
+with one grid.y = H launch (head_off derived from blockIdx.y inside the
+kernel when gridDim.y > 1). Re-bench: **40.671 ms (-9.5%, 0.42 TFLOPS)**.
+CUDA harness bar PASS.
