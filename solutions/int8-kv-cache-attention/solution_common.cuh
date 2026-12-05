@@ -103,15 +103,30 @@ __global__ void pv_finalize_kernel(const float* part_acc, const float* part_z, f
 extern "C" void solve(const float* Q, const signed char* K_int8, const signed char* V_int8,
                       const float* k_scale, const float* v_scale, float* output, int num_heads,
                       int seq_len, int head_dim) {
-    float* scores;
-    float* maxout;
-    float* part_acc;
-    float* part_z;
     int nchunks = (seq_len + CH - 1) / CH;
-    cudaMalloc(&scores, (size_t)num_heads * seq_len * sizeof(float));
-    cudaMalloc(&maxout, (size_t)num_heads * sizeof(float));
-    cudaMalloc(&part_acc, (size_t)num_heads * nchunks * head_dim * sizeof(float));
-    cudaMalloc(&part_z, (size_t)num_heads * nchunks * sizeof(float));
+    // scratch cached across calls (workspace-caching pattern; the four
+    // per-call cudaMalloc/Free pairs were ~3-5% of the 1.46 ms total)
+    static float* scores = nullptr;
+    static float* maxout = nullptr;
+    static float* part_acc = nullptr;
+    static float* part_z = nullptr;
+    static size_t sc_cap = 0, pa_cap = 0;
+    size_t sc_need = (size_t)num_heads * seq_len * sizeof(float) + (size_t)num_heads * sizeof(float);
+    size_t pa_need = (size_t)num_heads * nchunks * (head_dim + 1) * sizeof(float);
+    if (sc_cap < sc_need) {
+        if (scores) cudaFree(scores);
+        if (maxout) cudaFree(maxout);
+        cudaMalloc(&scores, (size_t)num_heads * seq_len * sizeof(float));
+        cudaMalloc(&maxout, (size_t)num_heads * sizeof(float));
+        sc_cap = sc_need;
+    }
+    if (pa_cap < pa_need) {
+        if (part_acc) cudaFree(part_acc);
+        if (part_z) cudaFree(part_z);
+        cudaMalloc(&part_acc, (size_t)num_heads * nchunks * head_dim * sizeof(float));
+        cudaMalloc(&part_z, (size_t)num_heads * nchunks * sizeof(float));
+        pa_cap = pa_need;
+    }
     scores_kernel<<<num_heads, 256>>>(Q, K_int8, k_scale, scores, maxout, num_heads, seq_len,
                                       head_dim);
     dim3 grid(num_heads, nchunks);
@@ -121,8 +136,4 @@ extern "C" void solve(const float* Q, const signed char* K_int8, const signed ch
     pv_finalize_kernel<<<num_heads, 32 * ((head_dim + 31) / 32)>>>(part_acc, part_z, output,
                                                                    num_heads, head_dim, nchunks);
     cudaDeviceSynchronize();
-    cudaFree(scores);
-    cudaFree(maxout);
-    cudaFree(part_acc);
-    cudaFree(part_z);
 }

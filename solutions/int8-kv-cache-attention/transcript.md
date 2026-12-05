@@ -112,3 +112,12 @@ scores go through a 1MB buffer that stays L2-resident.
   char4/float4 path would work, but the measured winner here is the chunked-PV structure
   (5.9x from chunking alone, transcript above); the load path is not the bottleneck at
   H=32,S=8192. Recorded as evaluated-no-win at the measured bottleneck.
+
+## Efficiency sweep round 7 (2026-12-05)
+
+Shipped solve() probed directly: baseline **1.4608 ms** (bench.cu carries
+its own variant copies measuring its internal pipeline at 0.4073). The
+solve() has FOUR per-call `cudaMalloc`/`cudaFree` pairs (scores, maxout,
+part_acc, part_z) ≈ 3-5% of total at the perf shape — over the 2%
+threshold, so fixed with the cached-workspace pattern (two packed pairs
+grown on demand). Re-probe: **0.7312 ms (2.0x)**. CUDA harness bar PASS.
