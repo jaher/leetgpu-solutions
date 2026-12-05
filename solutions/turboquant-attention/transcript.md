@@ -120,3 +120,10 @@ loop into tensor-core work, deferred as G36.
   lesson, third time this session family: RoPE grid, f32 downcast, now
   warp-per-b). If warps map to a parameter dimension, blockDim is that
   parameter — not 256.
+
+## Efficiency sweep round 10 (2026-12-05)
+
+Baseline re-measure: **0.278 ms** (bench.cu at the perf shape). Pathology:
+two per-call `cudaMalloc`/`cudaFree` pairs (quantized-Q scratch). Fixed
+with the cached-workspace pattern. Re-bench: **0.273 ms (-1.8%)** — small
+but the kernel is only 0.27 ms total. CUDA harness bar PASS.

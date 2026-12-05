@@ -111,9 +111,20 @@ extern "C" void solve(const float* Q, const unsigned char* K_idx, const signed c
                       const float* gamma, const float* Pi, const float* S_mat,
                       const float* codebook, float* scores, int B, int S, int D, int C) {
     (void)C;
-    float* d_qpi; float* d_qs;
-    cudaMalloc(&d_qpi, (size_t)B * D * 4);
-    cudaMalloc(&d_qs, (size_t)B * D * 4);
+    // quantized-Q scratch cached across calls (workspace-caching pattern;
+    // at 0.278 ms total the two per-call cudaMalloc/Free pairs are a
+    // measurable fraction)
+    static float* d_qpi = nullptr;
+    static float* d_qs = nullptr;
+    static size_t cap = 0;
+    size_t need = (size_t)B * D * 4;
+    if (cap < need) {
+        if (d_qpi) cudaFree(d_qpi);
+        if (d_qs) cudaFree(d_qs);
+        cudaMalloc(&d_qpi, need);
+        cudaMalloc(&d_qs, need);
+        cap = need;
+    }
     dim3 pgrid((D + 31) / 32, B);
     tq_precompute<<<pgrid, 32>>>(Q, Pi, S_mat, d_qpi, d_qs, B, D);
     float scale = sqrtf((float)M_PI / 2.0f) / (float)D;
@@ -128,5 +139,4 @@ extern "C" void solve(const float* Q, const unsigned char* K_idx, const signed c
     tq_score_kernel<<<(S + TQ_CHUNK - 1) / TQ_CHUNK, 256, smem>>>(
         d_qpi, d_qs, K_idx, qjl_signs, gamma, codebook, scores, B, S, D, scale);
     cudaDeviceSynchronize();
-    cudaFree(d_qpi); cudaFree(d_qs);
 }
