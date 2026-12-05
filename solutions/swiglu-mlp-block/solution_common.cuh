@@ -153,10 +153,23 @@ sw_mlp_down_kernel(const float* __restrict__ A, const float* __restrict__ B,
 extern "C" void solve(const float* x, const float* W_gate, const float* W_up,
                       const float* W_down, float* output, int M, int d_model,
                       int d_ffn) {
-    float *gate, *up, *h;
-    cudaMalloc(&gate, (size_t)M * d_ffn * 4);
-    cudaMalloc(&up, (size_t)M * d_ffn * 4);
-    cudaMalloc(&h, (size_t)M * d_ffn * 4);
+    // intermediate buffers cached across calls (workspace-caching
+    // pattern; three per-call cudaMalloc/Free pairs of large M*d_ffn
+    // buffers synchronize and were a significant fraction of total)
+    static float* gate = nullptr;
+    static float* up = nullptr;
+    static float* h = nullptr;
+    static size_t cap = 0;
+    size_t need = (size_t)M * d_ffn * 4;
+    if (cap < need) {
+        if (gate) cudaFree(gate);
+        if (up) cudaFree(up);
+        if (h) cudaFree(h);
+        cudaMalloc(&gate, need);
+        cudaMalloc(&up, need);
+        cudaMalloc(&h, need);
+        cap = need;
+    }
     dim3 tblk(16, 16);
     // gate/up: (M, d_model) x (d_model, d_ffn)
     sw_mlp_gateup_kernel<<<dim3((d_ffn + WN - 1) / WN, (M + WB - 1) / WB), tblk>>>(
@@ -167,5 +180,4 @@ extern "C" void solve(const float* x, const float* W_gate, const float* W_up,
     sw_mlp_down_kernel<<<dim3((d_model + WN - 1) / WN, (M + WB - 1) / WB), tblk>>>(
         h, W_down, output, M, d_ffn, d_model);
     cudaDeviceSynchronize();
-    cudaFree(gate); cudaFree(up); cudaFree(h);
 }

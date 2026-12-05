@@ -91,3 +91,11 @@ pays for, not the SwiGLU math itself.
 - **64-bit element counts for elementwise kernels** whenever the product of
   two ≤2¹⁵ dimensions can reach 2³⁰+ — the grid computation is the first
   place int32 overflow bites.
+
+## Efficiency sweep round 10 (2026-12-05)
+
+Baseline re-measure: **31.519 ms** (bench.cu at the perf shape; 5.72
+TFLOPS). Pathology: three per-call `cudaMalloc`/`cudaFree` pairs of
+large M*d_ffn intermediates (gate/up/h) — large-buffer alloc/free
+synchronizes. Fixed with the cached-workspace pattern. Re-bench:
+**28.152 ms (-11%, 6.41 TFLOPS)**. CUDA harness bar PASS.
