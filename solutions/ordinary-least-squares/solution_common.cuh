@@ -163,15 +163,24 @@ __global__ void ols_f32_kernel(const double* __restrict__ src, float* __restrict
 extern "C" void solve(const float* x, const float* y, float* beta,
                       int n_samples, int n_features) {
     int F = n_features;
-    double *G, *bd, *betad;
-    cudaMalloc(&G, (size_t)F * F * 8);
-    cudaMalloc(&bd, (size_t)F * 8);
-    cudaMalloc(&betad, (size_t)F * 8);
+    // G/bd/betad cached across calls (workspace-caching pattern; at
+    // 0.124 ms total the three per-call cudaMalloc/Free pairs are a
+    // measurable fraction)
+    static double* ws = nullptr;   // [G F*F | bd F | betad F]
+    static size_t cap = 0;
+    size_t need = ((size_t)F * F + 2 * F) * 8;
+    if (cap < need) {
+        if (ws) cudaFree(ws);
+        cudaMalloc(&ws, need);
+        cap = need;
+    }
+    double* G = ws;
+    double* bd = ws + (size_t)F * F;
+    double* betad = bd + F;
     ols_gram_kernel<<<F, 256>>>(x, y, G, bd, n_samples, F);
     ols_cholesky_kernel<<<1, 1024>>>(G, bd, betad, F);
     // downcast fp64 -> fp32 on device (direct memcpy of double bytes as float
     // would reinterpret bits — the classic dtype mismatch)
     ols_f32_kernel<<<(F + 127) / 128, 128>>>(betad, beta, F);
     cudaDeviceSynchronize();
-    cudaFree(G); cudaFree(bd); cudaFree(betad);
 }

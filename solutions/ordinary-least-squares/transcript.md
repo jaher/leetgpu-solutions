@@ -106,3 +106,11 @@ statement-mandated perf bar to meet.
   head loop #74, this downcast). Rule: every launch's grid expression must
   reference the same count the kernel's loop bounds do — grep for `<<<1,`
   before committing any N-element kernel.
+
+## Efficiency sweep round 9 (2026-12-05)
+
+Baseline re-measure: **0.1242 ms** (bench.cu perf shape n=32, F=32).
+Pathology: three per-call `cudaMalloc`/`cudaFree` pairs (G, bd, betad).
+Fixed with one packed cached workspace. Re-bench: **0.1172 ms (-5.6%)**;
+the stress shape (n=2000, F=1000) unchanged at 601 ms (cholesky-bound).
+CUDA harness bar PASS.
