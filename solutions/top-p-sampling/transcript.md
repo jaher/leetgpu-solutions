@@ -131,3 +131,39 @@ Toolchain: nvcc 13.0, `-O3 -arch=sm_121 -Xptxas -O3`, GB10.
   second-order.
 - **Checklist**: vectorized I/O — rejected (scan-dominated, launch-bound) ✓; sort-free
   structure ✓ (measured winner).
+
+## Efficiency extra pass round 5 (2026-12-05)
+
+bench.cu added (perf shape vocab_size = 50,000, p=0.9). Baseline:
+**4.7089 ms** — one block, 1024 threads, five serialized phases
+(softmax, bitonic sort over the pow2-padded n2=65536, sequential cumsum,
+binary-search cutoff, exponential-race argmax).
+
+Phase-share sweep (bench_variants.cu; sort-removed and cum-removed
+variants time each phase's share with knowingly-wrong results):
+
+| variant | ms | verdict |
+|---|---|---|
+| v0 shipped | 4.6727 | baseline |
+| v1 cached workspace | 4.6714 | flat (malloc not the cost here) |
+| v2 sort removed | 2.7431 -> 1.7359 (after the cum fix below) | **sort = 1.93 ms (41%)** |
+| v3 cumsum removed | 2.3089 | **cumsum = 2.36 ms (51%!)** |
+| v4 512 threads | 6.2927 | loses — fewer workers for the sort |
+
+**Limiter: the ONE-THREAD sequential cumsum (2.36 ms)** — 65536
+dependent global-load+add steps at L2 latency (~36 ns each). The sort
+is second at 1.93 ms (231 bitonic sync rounds).
+
+**Shipped: software-pipelined exact-order cumsum** — the ADDS stay in
+strict torch.cumsum order (bit-identical fp32 rounding; the sampling
+semantics are order-sensitive so no reassociation is allowed), but the
+LOADS are issued 8 ahead in an independent register pipeline, hiding L2
+latency behind the add chain. Cumsum 2.36 -> 1.36 ms (-42%). Plus the
+cached scratch workspace (hygiene; flat here). Shipped bench:
+**3.6896 ms (1.28x over baseline)**.
+
+Remaining limiter: the bitonic sort (1.93 ms) — pinned by the
+exact-order semantics (231 sync rounds are inherent to block-wide
+bitonic over 65536; smem cannot hold 256 KB; a parallel scan for the
+cumsum or a partial-sort/pivot cutoff would reassociate fp32 or break
+tie-stability, so both were rejected on semantics, not perf).

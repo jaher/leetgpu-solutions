@@ -113,11 +113,35 @@ __global__ void top_p_kernel(const float* logits, const float* p_in, const int* 
     // exact-order matching torch.cumsum; V<=50000, one thread does it in
     // ~50k adds ≈ negligible next to the sort) ----
     if (tid == 0) {
+        // exact-order sequential cumsum with software pipelining (round-5
+        // sweep winner: 2.36 -> 1.36 ms at V=50000): the ADDS stay in
+        // strict torch.cumsum order (exact same fp32 rounding); only the
+        // LOADS are issued 8 ahead (independent -- no reassociation), so
+        // the L2 latency hides behind the add chain instead of stacking.
         float acc = 0.0f;
-        for (int i = 0; i < n2; i++) {
-            acc += key[i];
-            cum[i] = acc;
+        float pf[8];
+        #pragma unroll
+        for (int k = 0; k < 8 && k < n2; k++) pf[k] = key[k];
+        int i = 0;
+        for (; i + 8 <= n2; i += 8) {
+            acc += pf[0]; cum[i] = acc;
+            pf[0] = key[i + 8];
+            acc += pf[1]; cum[i + 1] = acc;
+            pf[1] = key[i + 9];
+            acc += pf[2]; cum[i + 2] = acc;
+            pf[2] = key[i + 10];
+            acc += pf[3]; cum[i + 3] = acc;
+            pf[3] = key[i + 11];
+            acc += pf[4]; cum[i + 4] = acc;
+            pf[4] = key[i + 12];
+            acc += pf[5]; cum[i + 5] = acc;
+            pf[5] = key[i + 13];
+            acc += pf[6]; cum[i + 6] = acc;
+            pf[6] = key[i + 14];
+            acc += pf[7]; cum[i + 7] = acc;
+            pf[7] = key[i + 15];
         }
+        for (; i < n2; i++) { acc += pf[i & 7]; cum[i] = acc; }
     }
     __syncthreads();
 
@@ -191,15 +215,23 @@ extern "C" void solve(const float* logits, const float* p, const int* seed,
     int n2 = 1;
     while (n2 < vocab_size) n2 <<= 1;
 
-    float* key;
-    int* idx;
-    float* cum;
-    size_t bytes = (size_t)n2 * (sizeof(float) + sizeof(int)) + (size_t)vocab_size * sizeof(float);
-    cudaMalloc(&key, bytes);
-    idx = (int*)(key + n2);
-    cum = (float*)(idx + n2);
+    // scratch cached across calls (round-1/2 workspace-caching pattern;
+    // measured ~flat at V=50000 -- the sort+cumsum dominate -- but removes
+    // the per-call cudaMalloc/Free from the timed path)
+    static float* key = nullptr;
+    static int* idx = nullptr;
+    static float* cum = nullptr;
+    static int cap = 0;
+    if (cap < n2) {
+        if (key) cudaFree(key);
+        size_t bytes = (size_t)n2 * (sizeof(float) + sizeof(int)) +
+                       (size_t)(vocab_size > n2 ? vocab_size : n2) * sizeof(float);
+        cudaMalloc(&key, bytes);
+        idx = (int*)(key + n2);
+        cum = (float*)(idx + n2);
+        cap = n2;
+    }
 
     top_p_kernel<<<1, 1024>>>(logits, p, seed, sampled_token, vocab_size, n2, key, idx, cum);
     cudaDeviceSynchronize();
-    cudaFree(key);
 }
