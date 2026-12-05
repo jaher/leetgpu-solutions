@@ -123,3 +123,11 @@ all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
 M27 evidence gap — this problem previously had no recorded number).
 
 **15.4239 ms**
+
+## Efficiency sweep round 10 (2026-12-05)
+
+Baseline re-measure: **13.1969 ms** (bench.cu at N=50M). Pathology: two
+per-call `cudaMalloc`/`cudaFree` pairs — pos is a 200 MB scan buffer
+(large-buffer alloc/free synchronizes and dominated). Fixed with the
+cached-workspace pattern. Re-bench: **4.0902 ms (3.2x)**. CUDA harness
+bar PASS.
