@@ -60,8 +60,12 @@ __global__ void merge_kernel(const float* A, const float* B, float* C, int M, in
 // A, B, C are device pointers
 extern "C" void solve(const float* A, const float* B, float* C, int M, int N) {
     long long total = (long long)M + N;
-    long long chunk = (total + 1023) / 1024;  // ~1024 blocks
+    // round-14 sweep: 1024 one-thread blocks was ~0.2% occupancy — the
+    // merge is memory-bound streaming, so raise the block count to fill
+    // the GPU (each block still merges its chunk serially via co_rank).
+    long long chunk = (total + 65535) / 65536;  // ~65536 blocks
     if (chunk < 1) chunk = 1;
-    merge_kernel<<<1024, 1>>>(A, B, C, M, N, chunk);
+    long long nblocks = (total + chunk - 1) / chunk;
+    merge_kernel<<<(int)nblocks, 1>>>(A, B, C, M, N, chunk);
     cudaDeviceSynchronize();
 }

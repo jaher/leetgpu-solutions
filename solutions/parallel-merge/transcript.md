@@ -65,3 +65,15 @@ all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
 M27 evidence gap — this problem previously had no recorded number).
 
 **5.4814 ms**
+
+## Efficiency sweep round 14 (2026-12-05)
+
+Baseline re-measure: **5.5971 ms** (bench.cu at M=N=25M; 107 GB/s for
+the 600 MB 3-stream — far under the wall). The transcript's known next
+step (more parallelism in the merge) implemented the cheap way: the
+1024 one-thread blocks raised to ~65536 (chunk = total/65536, grid sized
+to match). First attempt FAILed the harness (the launch grid was left
+at 1024 while the chunk shrank — tail unwritten); grid sizing fixed.
+Re-bench: **4.9876 ms (-11%)**. The thread-parallel merge within a
+slice remains the deeper redesign; the block-count raise captures most
+of the occupancy gap. CUDA harness bar PASS.
