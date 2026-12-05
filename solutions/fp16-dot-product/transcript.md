@@ -53,3 +53,33 @@ bench where vectorized streaming saturated practical bandwidth.
   contract).
 - The final fp16 conversion is one kernel on one value — cheaper than a
   device-side round trip through fixed-point tricks.
+
+## Efficiency extra pass round 5 (2026-12-05)
+
+bench.cu added (perf shape N = 100,000,000 per the header comment and
+PROBLEM.md). Baseline: **1.5540 ms / 257.4 GB/s** — 94% of the ~273 GB/s
+two-stream DRAM ceiling (200 MB of fp16 reads).
+
+Variant sweep (bench_variants.cu; result gated by determinism across
+variants — all produce the identical fp16 dot):
+
+| variant | ms (GB/s) | verdict |
+|---|---|---|
+| v0 shipped (per-call malloc + sync H2D + finalize) | 1.5513 (257.9) | baseline |
+| v1 cached acc32 + memsetAsync | 1.5536 (257.5) | flat |
+| v2 cap 512 | 1.5845 (252.4) | loses |
+| v3 cap 4096 | 1.5066 (265.5) | +3% (noise-level) |
+
+**Verdict: no perf win at the perf shape — documented no-go with one
+hygiene fix shipped.** Unlike the small-shape cases (softmax 9.5x, rms
+16x, prefix-sum 9.6x — all at N <= 50M-but-small-footprint or
+launch-bound), here the per-call malloc/memcpy (~0.2 ms class) is small
+next to the 1.55 ms DRAM-bound read, and the kernel already sits at 94%
+of the wall. Shipped anyway: the accumulator is now a cached static
+buffer zeroed with cudaMemsetAsync (removes the per-call cudaMalloc +
+synchronous H2D memcpy — the 4th instance of the pathology class,
+hygiene-clean with zero risk; re-measured 1.5593 ms, within noise).
+Proposal (c): the 1-thread finalize stays — folding the fp32->fp16
+convert into the last block needs grid-wide ordering the atomic tail
+cannot provide cheaply. Spec note honored: fp32 accumulation kept (no
+HFMA2 fp16 accumulation).

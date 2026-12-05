@@ -36,10 +36,13 @@ __global__ void finalize_half_kernel(const float* acc32, half* result) {
 
 // A, B, result are device pointers (fp16). Platform zeroes result.
 extern "C" void solve(const half* A, const half* B, half* result, int N) {
-    float* acc32;
-    cudaMalloc(&acc32, 4);
-    float zero = 0.0f;
-    cudaMemcpy(acc32, &zero, 4, cudaMemcpyHostToDevice);
+    // fp32 accumulator cached across calls (round-1/2 workspace-caching
+    // pattern; measured ~flat at N=100M — the 200 MB 2-stream read is the
+    // wall — but removes the per-call malloc + sync H2D memcpy, which the
+    // small-shape rounds measured as a 9.5-16x pathology)
+    static float* acc32 = nullptr;
+    if (!acc32) cudaMalloc(&acc32, 4);
+    cudaMemsetAsync(acc32, 0, 4);
 
     int N2 = N / 2;
     int threads = 256;
@@ -51,5 +54,4 @@ extern "C" void solve(const half* A, const half* B, half* result, int N) {
     }
     finalize_half_kernel<<<1, 1>>>(acc32, result);
     cudaDeviceSynchronize();
-    cudaFree(acc32);
 }
