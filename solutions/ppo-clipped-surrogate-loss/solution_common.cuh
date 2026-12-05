@@ -56,11 +56,17 @@ extern "C" void solve(const float* advantages, const float* log_pi,
                       int B, int S) {
     long long n = (long long)B * S;
     int blocks = (int)((n + 255) / 256);
-    double* partials;
-    cudaMalloc(&partials, (size_t)blocks * 8);
+    // partials cached across calls (workspace-caching pattern)
+    static double* partials = nullptr;
+    static size_t cap = 0;
+    size_t need = (size_t)blocks * 8;
+    if (cap < need) {
+        if (partials) cudaFree(partials);
+        cudaMalloc(&partials, need);
+        cap = need;
+    }
     ppo_partial_kernel<<<blocks, 256>>>(advantages, log_pi, log_pi_old, partials,
                                         clip_eps, n);
     ppo_final_kernel<<<1, 256>>>(partials, output, blocks, 1.0 / (double)n);
     cudaDeviceSynchronize();
-    cudaFree(partials);
 }

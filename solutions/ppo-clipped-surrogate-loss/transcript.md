@@ -84,3 +84,10 @@ is the fastest large-input reduction in the repo; nothing to optimize.
   per-thread fp64 partial → warp butterfly → block smem → global partials →
   single-block final. Every scalar-reduction problem in this repo
   (LCE loss, KL divergence, this) uses the same skeleton.
+
+## Efficiency sweep round 9 (2026-12-05)
+
+Baseline re-measure: **0.1949 ms** (bench.cu at B=256, S=16384; 258 GB/s).
+Pathology: per-call `cudaMalloc`/`cudaFree` of the double partials buffer.
+Fixed with the cached-workspace pattern. Re-bench: **0.1916 ms (-1.7%,
+263 GB/s)**. CUDA harness bar PASS.
