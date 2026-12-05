@@ -92,15 +92,22 @@ extern "C" void solve(const float* rewards, const float* values, float* advantag
                       float lam, int B, int S) {
     int nchunks = (S + CS - 1) / CS;
     float decay = gamma * lam;
-    float *dA, *dB, *dX;
-    cudaMalloc(&dA, (size_t)B * nchunks * sizeof(float));
-    cudaMalloc(&dB, (size_t)B * nchunks * sizeof(float));
-    cudaMalloc(&dX, (size_t)B * nchunks * sizeof(float));
+    // chunk scratch cached across calls (workspace-caching pattern; at
+    // 0.072 ms total the three per-call cudaMalloc/Free pairs are a
+    // measurable fraction)
+    static float* scratch = nullptr;   // [dA | dB | dX] packed
+    static size_t cap = 0;
+    size_t need = 3 * (size_t)B * nchunks * sizeof(float);
+    if (cap < need) {
+        if (scratch) cudaFree(scratch);
+        cudaMalloc(&scratch, need);
+        cap = need;
+    }
+    float* dA = scratch;
+    float* dB = scratch + (size_t)B * nchunks;
+    float* dX = dB + (size_t)B * nchunks;
     gae_fold_kernel<<<B, nchunks>>>(rewards, values, dA, dB, gamma, decay, S);
     gae_carry_kernel<<<B, 1>>>(dA, dB, dX, S);
     gae_apply_kernel<<<B, nchunks>>>(rewards, values, dX, advantages, gamma, decay, S);
     cudaDeviceSynchronize();
-    cudaFree(dA);
-    cudaFree(dB);
-    cudaFree(dX);
 }

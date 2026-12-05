@@ -96,3 +96,12 @@ shape (64, 4096).
   (each step needs the previous X). int4 would only help the elementwise (A,B) pre-reads —
   measured bandwidth at these sizes is already DRAM-class.
 - **Checklist**: vectorized I/O — rejected (recurrence dependency) ✓; chunk-parallel scan ✓.
+
+## Efficiency sweep round 6/7 (2026-12-05)
+
+Baseline (bench variant copy v4): **0.0717 ms** (bench.cu at B=64, S=4096;
+the bench carries its own kernel copies so the shipped solve() was probed
+directly). Pathology: THREE per-call `cudaMalloc`/`cudaFree` pairs for the
+chunk scratch. Fixed with one packed cached workspace. Shipped solve():
+**0.0432 ms (-40%)** — the malloc/free pairs were a huge fraction of this
+tiny kernel's wall. CUDA harness bar PASS.
