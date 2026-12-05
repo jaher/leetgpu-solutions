@@ -66,3 +66,11 @@ naive 3-kernel cut.
   `cudaFuncSetAttribute` failure is silent, surfacing later as a sticky illegal access;
   (2) `__shfl_*_sync` has no double overload — the implicit float conversion eats
   precision exactly where you put doubles to protect it.
+
+## Efficiency sweep round 9 (2026-12-05)
+
+Baseline re-measure: **4.733 ms** (bench.cu at N=16384, C=4096; 142 GB/s).
+Pathology: per-call `cudaMalloc`/`cudaFree` of the 16 MB dw_partial
+buffer (large-buffer alloc/free synchronizes). Fixed with the cached-
+workspace pattern. Re-bench: **3.923 ms (-17%, 171 GB/s)**. CUDA harness
+bar PASS.

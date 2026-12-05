@@ -99,7 +99,16 @@ rms_dw_reduce_kernel(const float* __restrict__ dw_partial, float* __restrict__ d
 extern "C" void solve(const float* x, const float* weight, const float* dy, float* dx,
                       float* dweight, int N, int C, float eps) {
     int num_blocks = (N + RB - 1) / RB;
-    float* dw_partial; cudaMalloc(&dw_partial, (size_t)num_blocks * C * 4);
+    // dw partials cached across calls (workspace-caching pattern; the
+    // per-call cudaMalloc/Free of the 16 MB buffer synchronizes)
+    static float* dw_partial = nullptr;
+    static size_t cap = 0;
+    size_t need = (size_t)num_blocks * C * 4;
+    if (cap < need) {
+        if (dw_partial) cudaFree(dw_partial);
+        cudaMalloc(&dw_partial, need);
+        cap = need;
+    }
     int threads = 256;
     size_t smem = (size_t)C * 4;
     // opt-in for the C floats of partial + what the driver needs (GB10 caps ~99KB)
@@ -114,5 +123,4 @@ extern "C" void solve(const float* x, const float* weight, const float* dy, floa
     rms_bwd_fused_kernel<<<num_blocks, threads, smem>>>(x, weight, dy, dx, dw_partial, N, C, eps);
     rms_dw_reduce_kernel<<<(C + threads - 1) / threads, threads>>>(dw_partial, dweight, num_blocks, C);
     cudaDeviceSynchronize();
-    cudaFree(dw_partial);
 }
