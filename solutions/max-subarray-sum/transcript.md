@@ -133,3 +133,10 @@ all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
 M27 evidence gap — this problem previously had no recorded number).
 
 **0.0380 ms**
+
+## Efficiency sweep round 8 (2026-12-05)
+
+Baseline re-measure: **0.0374 ms** (bench.cu at N=50000, window=1000).
+Pathology: per-call `cudaMalloc`/`cudaFree` pairs for the prefix array,
+scan partials, and the ordered-min scratch. Fixed with cached static
+buffers. Re-bench: **0.0320 ms (-14%)**. CUDA harness bar PASS.

@@ -153,9 +153,24 @@ extern "C" void solve(const int* input, int* output, int N, int window_size) {
     // Window i (0-based) sum = prefix[1+i+W] - prefix[1+i], and i+W can be N,
     // which reads prefix[N+1] = total. Slots needed: N+2.
     int np = N + 2;
-    int *prefix, *partials;
-    cudaMalloc(&prefix, (size_t)np * sizeof(int));
-    cudaMalloc(&partials, ((np + 511) / 512) * sizeof(int));
+    // prefix + scan partials cached across calls (workspace-caching
+    // pattern; at 0.037 ms total the per-call malloc/free pairs are a
+    // large fraction)
+    static int* prefix = nullptr;
+    static int* partials = nullptr;
+    static size_t pcap = 0, partcap = 0;
+    size_t pneed = (size_t)np * sizeof(int);
+    size_t partneed = (size_t)((np + 511) / 512) * sizeof(int);
+    if (pcap < pneed) {
+        if (prefix) cudaFree(prefix);
+        cudaMalloc(&prefix, pneed);
+        pcap = pneed;
+    }
+    if (partcap < partneed) {
+        if (partials) cudaFree(partials);
+        cudaMalloc(&partials, partneed);
+        partcap = partneed;
+    }
     cudaMemset(prefix, 0, sizeof(int));  // prefix[0] = 0
     // scan input into prefix[1..N]: scan the array, then shift by one slot.
     // Simplest: scan input in place into prefix+1 as EXCLUSIVE scan of input.
@@ -169,8 +184,9 @@ extern "C" void solve(const int* input, int* output, int N, int window_size) {
     cudaMemcpy(prefix + 1 + N, &total_sum, sizeof(int), cudaMemcpyHostToDevice);
 
     // max over window sums
-    unsigned* d_out_ordered;
-    cudaMalloc(&d_out_ordered, 4);
+    // ordered-min scratch also cached (re-inited each call)
+    static unsigned* d_out_ordered = nullptr;
+    if (!d_out_ordered) cudaMalloc(&d_out_ordered, 4);
     unsigned most_neg = int_to_ordered(-2147483647 - 1);
     cudaMemcpy(d_out_ordered, &most_neg, 4, cudaMemcpyHostToDevice);
     int threads = 256;
@@ -183,9 +199,5 @@ extern "C" void solve(const int* input, int* output, int N, int window_size) {
     cudaMemcpy(&h_ord, d_out_ordered, 4, cudaMemcpyDeviceToHost);
     int result = (int)(h_ord ^ 0x80000000u);
     cudaMemcpy(output, &result, 4, cudaMemcpyHostToDevice);
-
-    cudaFree(prefix);
-    cudaFree(partials);
-    cudaFree(d_out_ordered);
     cudaDeviceSynchronize();
 }
