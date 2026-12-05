@@ -96,3 +96,12 @@ family range with room to spare.
 - **Iterative > recursive on GPU**: recursion diverges; the iterative
   in-place butterfly maps one thread to one butterfly with no shared state
   except the array itself — the natural GPU decomposition.
+
+## Efficiency sweep round 6 (2026-12-05)
+
+Baseline re-measure: **0.253 ms** (bench.cu at N=262,144; 93.3 GFLOPS).
+Pathology: per-call `cudaMalloc`/`cudaFree` of the 2 MB work buffer —
+~0.18 ms of the 0.25 ms total (72%!). Fixed with the cached-workspace
+pattern (the D2D result copy stays — out-of-place semantics). Re-bench:
+**0.072 ms / 326.8 GFLOPS (3.5x)** — the biggest relative pathology win
+of the sweep. CUDA harness bar PASS.

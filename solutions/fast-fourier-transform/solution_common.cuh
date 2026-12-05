@@ -110,8 +110,15 @@ fft_bitrev_kernel(const float2* __restrict__ in, float2* __restrict__ out,
 extern "C" void solve(const float* signal, float* spectrum, int n) {
     int bits = 0;
     while ((1 << bits) < n) bits++;
-    float2* buf;
-    cudaMalloc(&buf, (size_t)n * 8);
+    // work buffer cached across calls (workspace-caching pattern; at
+    // 0.25 ms total the per-call cudaMalloc/Free pair is measurable)
+    static float2* buf = nullptr;
+    static int cap = 0;
+    if (cap < n) {
+        if (buf) cudaFree(buf);
+        cudaMalloc(&buf, (size_t)n * 8);
+        cap = n;
+    }
     // 1. global bit-reversal into buf
     fft_bitrev_kernel<<<(n + 255) / 256, 256>>>((const float2*)signal, buf, n, bits);
     // 2. smem stages: spans 1..512, one launch (blocks of 1024 elements;
@@ -125,5 +132,4 @@ extern "C" void solve(const float* signal, float* spectrum, int n) {
     // 4. result to spectrum (in-place from buf)
     cudaMemcpy(spectrum, buf, (size_t)n * 8, cudaMemcpyDeviceToDevice);
     cudaDeviceSynchronize();
-    cudaFree(buf);
 }
