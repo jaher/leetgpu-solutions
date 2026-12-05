@@ -56,12 +56,19 @@ extern "C" void solve(const float* chosen_logps, const float* rejected_logps,
                       const float* chosen_ref_logps, const float* rejected_ref_logps,
                       float* output, float beta, int B) {
     int blocks = (B + 255) / 256;
-    double* partials;
-    cudaMalloc(&partials, (size_t)blocks * 8);
+    // partials workspace cached across calls (workspace-caching pattern;
+    // at 0.06 ms total the per-call cudaMalloc/Free pair is a measurable
+    // fraction)
+    static double* partials = nullptr;
+    static int cap = 0;
+    if (cap < blocks) {
+        if (partials) cudaFree(partials);
+        cudaMalloc(&partials, (size_t)blocks * 8);
+        cap = blocks;
+    }
     dpo_partial_kernel<<<blocks, 256>>>(chosen_logps, rejected_logps,
                                         chosen_ref_logps, rejected_ref_logps,
                                         partials, beta, B);
     dpo_final_kernel<<<1, 256>>>(partials, output, blocks, 1.0 / (double)B);
     cudaDeviceSynchronize();
-    cudaFree(partials);
 }

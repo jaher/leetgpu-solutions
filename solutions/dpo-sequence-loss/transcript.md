@@ -75,3 +75,11 @@ whole problem is 1 MB — launch overhead IS the performance envelope.
   two-kernel fp64 structure, different elementwise core, zero new bugs.
   Building the pattern once (LCE loss, then KL, then PPO, now DPO) makes
   each subsequent scalar-loss problem a 20-minute solve.
+
+## Efficiency sweep round 6 (2026-12-05)
+
+Baseline re-measure: **0.0587 ms** (bench.cu at B=65,536). Pathology:
+per-call `cudaMalloc`/`cudaFree` of the double partials buffer. Fixed
+with the cached-workspace pattern. Re-bench: **0.0564 ms (-4%)** — small
+in absolute terms but the kernel is only 0.056 ms total, so the malloc
+pair was ~4% of the wall. CUDA harness bar PASS.
