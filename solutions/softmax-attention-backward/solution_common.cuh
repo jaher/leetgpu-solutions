@@ -194,10 +194,23 @@ extern "C" void solve(const float* Q, const float* K, const float* V, const floa
                       float* dK, float* dVout, int M, int N, int d) {
     float inv_scale = 1.0f / sqrtf((float)d);
     size_t nMN = (size_t)M * N;
-    float *dP_buf, *dDP, *dDS;
-    cudaMalloc(&dP_buf, nMN * sizeof(float));
-    cudaMalloc(&dDP, nMN * sizeof(float));
-    cudaMalloc(&dDS, nMN * sizeof(float));
+    // M x N score buffers cached across calls (workspace-caching pattern;
+    // three per-call cudaMalloc/Free pairs of 134 MB each synchronize and
+    // were a large fraction of total)
+    static float* dP_buf = nullptr;
+    static float* dDP = nullptr;
+    static float* dDS = nullptr;
+    static size_t cap = 0;
+    size_t need = nMN * sizeof(float);
+    if (cap < need) {
+        if (dP_buf) cudaFree(dP_buf);
+        if (dDP) cudaFree(dDP);
+        if (dDS) cudaFree(dDS);
+        cudaMalloc(&dP_buf, need);
+        cudaMalloc(&dDP, need);
+        cudaMalloc(&dDS, need);
+        cap = need;
+    }
 
     // P = softmax(Q·K^T/sqrt(d)): GEMM into the buffer, then in-place
     // rowwise softmax
@@ -220,7 +233,4 @@ extern "C" void solve(const float* Q, const float* K, const float* V, const floa
     // dK = dS^T · Q   → (N,M)·(M,d)
     launch_gemm(dDS, Q, dK, N, d, M, 1, 0);
     cudaDeviceSynchronize();
-    cudaFree(dP_buf);
-    cudaFree(dDP);
-    cudaFree(dDS);
 }

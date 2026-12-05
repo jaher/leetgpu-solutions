@@ -105,3 +105,13 @@ measured win. Two edge/probe-caught fixes on the way: the B tile spans all
 TILE k-rows (first loop only staged RB of them) and its column base must be
 the block-level TILE base (per-thread col0 double-offset the columns —
 the grouped-gemm lesson repeating).
+
+## Efficiency sweep round 9 (2026-12-05)
+
+Shipped solve() probed directly: baseline **27.3668 ms** (bench.cu
+carries its own variant copies; the shipped kernel's round-4 vec work
+measured 31.2 there). Pathology: THREE per-call `cudaMalloc`/`cudaFree`
+pairs of 134 MB M x N score buffers — large-buffer alloc/free
+synchronizes and dominated. Fixed with the cached-workspace pattern
+(static triple grown on demand). Re-probe: **9.4158 ms (2.9x)** — the
+largest single pathology win of the sweep rounds. CUDA harness bar PASS.
