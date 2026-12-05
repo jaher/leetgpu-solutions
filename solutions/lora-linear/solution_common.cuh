@@ -130,5 +130,4 @@ extern "C" void solve(const float* x, const float* W, const float* A, const floa
         gemm_bt_kernel<<<grid, block>>>(hidden, B, output, batch, d_out, rank, lora_scale, 1.0f);
         cudaDeviceSynchronize();
     }
-    cudaFree(hidden);
 }

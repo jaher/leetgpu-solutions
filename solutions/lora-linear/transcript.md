@@ -86,3 +86,11 @@ transposed into Bs) + TILE+4 padded smem rows: bench measures 2.264 ms /
 identical results, no regression, M02/M10 covered for this kernel. The Bᵀ
 staging needs the transpose-in-smem form (4 strided k-row stores per float4
 load); the A side maps 1:1 like batched-matmul.
+
+## Efficiency sweep round 8 (2026-12-05)
+
+Baseline re-measure: **2.227 ms** (bench.cu at batch=256, d_in=4096,
+d_out=4096, rank=64; 3.98 TFLOPS). Pathology: per-call
+`cudaMalloc`/`cudaFree` of the hidden scratch. Fixed with the cached-
+workspace pattern. Re-bench: **1.932 ms (-13%, 4.59 TFLOPS)**. CUDA
+harness bar PASS.
