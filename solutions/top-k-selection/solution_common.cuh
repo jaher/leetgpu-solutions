@@ -158,8 +158,16 @@ extern "C" void solve(const float* input, float* output, int N, int k) {
     }
     if (num_blocks < 1) num_blocks = 1;
 
-    float* block_cand;
-    cudaMalloc(&block_cand, (size_t)num_blocks * k * sizeof(float));
+    // block candidates cached across calls (workspace-caching pattern;
+    // the per-call cudaMalloc/Free of the ~50 MB buffer synchronizes)
+    static float* block_cand = nullptr;
+    static size_t cap = 0;
+    size_t need = (size_t)num_blocks * k * sizeof(float);
+    if (cap < need) {
+        if (block_cand) cudaFree(block_cand);
+        cudaMalloc(&block_cand, need);
+        cap = need;
+    }
 
     size_t smem = (size_t)threadsPerBlock * k * sizeof(float) + threadsPerBlock * sizeof(float);
     topk_block_kernel<<<num_blocks, threadsPerBlock, smem>>>(input, N, block_cand, k,
@@ -168,5 +176,4 @@ extern "C" void solve(const float* input, float* output, int N, int k) {
         block_cand, output, num_blocks, k);
 
     cudaDeviceSynchronize();
-    cudaFree(block_cand);
 }

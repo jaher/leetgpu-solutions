@@ -203,3 +203,11 @@ all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
 M27 evidence gap — this problem previously had no recorded number).
 
 **33.7240 ms**
+
+## Efficiency sweep round 10 (2026-12-05)
+
+Baseline re-measure: **33.7139 ms** (bench.cu at N=50M, k=100). One
+per-call `cudaMalloc`/`cudaFree` of the ~50 MB block-candidate buffer.
+Cached-workspace fix applied: re-bench **33.7195 ms — flat (NEGLIGIBLE)**;
+the 33.7 ms is the selection compute, not allocation. Kept as hygiene
+(zero risk, no regression). CUDA harness bar PASS.
