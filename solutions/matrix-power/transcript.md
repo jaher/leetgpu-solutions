@@ -67,3 +67,11 @@ all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
 M27 evidence gap — this problem previously had no recorded number).
 
 **0.6832 ms**
+
+## Efficiency sweep round 8 (2026-12-05)
+
+Baseline re-measure: **0.6364 ms** (bench.cu at N=512, P=8). Pathology:
+three per-call `cudaMalloc`/`cudaFree` pairs plus a HOST-built identity
+matrix (262K-element C loop) pushed with a synchronous H2D copy. Fixed:
+cached 3-buffer workspace + a device-side `mp_identity_kernel`. Re-bench:
+**0.2023 ms (3.1x)**. CUDA harness bar PASS.

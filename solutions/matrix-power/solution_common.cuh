@@ -66,22 +66,29 @@ __global__ void matmul_kernel(const float* A, const float* B, float* C, int N) {
         }
 }
 
+// device-side identity init (replaces the host malloc + sync H2D copy)
+__global__ void mp_identity_kernel(float* m, int N) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < N * N) m[i] = (i / N == i % N) ? 1.0f : 0.0f;
+}
+
 // input, output are device pointers
 extern "C" void solve(const float* input, float* output, int N, int P) {
     size_t bytes = (size_t)N * N * sizeof(float);
-    float *cur, *next;
-    cudaMalloc(&cur, bytes);
-    cudaMalloc(&next, bytes);
-    // result = identity; square-and-multiply
-    // cur starts as copy of input when bit set, else identity.
-    float* identity = (float*)malloc(bytes);
-    for (int i = 0; i < N; i++)
-        for (int j = 0; j < N; j++) identity[(size_t)i * N + j] = (i == j) ? 1.0f : 0.0f;
-    cudaMemcpy(cur, identity, bytes, cudaMemcpyHostToDevice);
-    free(identity);
-
-    float* base;  // copy of input (cudaMalloc'd, const)
-    cudaMalloc(&base, bytes);
+    // cur/next/base cached across calls (workspace-caching pattern; at
+    // 0.64 ms total the three per-call cudaMalloc/Free pairs plus the
+    // host-built identity H2D copy were a large fraction)
+    static float* ws = nullptr;   // [cur | next | base]
+    static size_t cap = 0;
+    if (cap < bytes * 3) {
+        if (ws) cudaFree(ws);
+        cudaMalloc(&ws, bytes * 3);
+        cap = bytes * 3;
+    }
+    float* cur = ws;
+    float* next = ws + (size_t)N * N;
+    float* base = next + (size_t)N * N;
+    mp_identity_kernel<<<(N * N + 255) / 256, 256>>>(cur, N);
     cudaMemcpy(base, input, bytes, cudaMemcpyDeviceToDevice);
 
     int p = P;
@@ -105,8 +112,5 @@ extern "C" void solve(const float* input, float* output, int N, int P) {
     }
 
     cudaMemcpy(output, cur, bytes, cudaMemcpyDeviceToDevice);
-    cudaFree(cur);
-    cudaFree(next);
-    cudaFree(base);
     cudaDeviceSynchronize();
 }
