@@ -74,3 +74,11 @@ all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
 M27 evidence gap — this problem previously had no recorded number).
 
 **17.1367 ms**
+
+## Efficiency sweep round 9 (2026-12-05)
+
+Baseline re-measure: **15.1078 ms** (bench.cu at N=50M). Pathology:
+per-call `cudaMalloc`/`cudaFree` of the 200 MB global exclusive-scan
+scratch — large-buffer alloc/free synchronizes and dominated. Fixed with
+the cached-workspace pattern. Re-bench: **6.6266 ms (2.28x)**. CUDA
+harness bar PASS.

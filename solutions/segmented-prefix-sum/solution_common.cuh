@@ -166,10 +166,24 @@ extern "C" void solve(const float* values, const int* flags, float* output, int 
     if (blocks < 1) blocks = 1;
     int span = (N + blocks - 1) / blocks;
 
-    float* gexcl;
-    float* totals;
-    cudaMalloc(&gexcl, (size_t)N * 4);
-    cudaMalloc(&totals, (size_t)blocks * 4);
+    // global exclusive-scan scratch cached across calls (workspace-
+    // caching pattern; the per-call cudaMalloc/Free of the 200 MB buffer
+    // synchronizes and was 5-10% of total)
+    static float* gexcl = nullptr;
+    static float* totals = nullptr;
+    static size_t gcap = 0, tcap = 0;
+    size_t gneed = (size_t)N * 4;
+    if (gcap < gneed) {
+        if (gexcl) cudaFree(gexcl);
+        cudaMalloc(&gexcl, gneed);
+        gcap = gneed;
+    }
+    size_t tneed = (size_t)blocks * 4;
+    if (tcap < tneed) {
+        if (totals) cudaFree(totals);
+        cudaMalloc(&totals, tneed);
+        tcap = tneed;
+    }
 
     excl_scan_kernel<<<blocks, BLOCK>>>(values, gexcl, totals, N, span);
     scan_small_float_kernel<<<1, BLOCK>>>(totals, blocks);
@@ -181,6 +195,4 @@ extern "C" void solve(const float* values, const int* flags, float* output, int 
     }
     cudaDeviceSynchronize();
 
-    cudaFree(gexcl);
-    cudaFree(totals);
 }
