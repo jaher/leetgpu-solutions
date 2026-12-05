@@ -55,15 +55,22 @@ __global__ void bn_apply_kernel(const float* input, const float* mean, const flo
 // input, gamma, beta, output are device pointers
 extern "C" void solve(const float* input, const float* gamma, const float* beta, float* output,
                       int N, int C, float eps) {
-    float *mean, *inv_std;
-    cudaMalloc(&mean, C * sizeof(float));
-    cudaMalloc(&inv_std, C * sizeof(float));
+    // per-channel stats workspace cached across calls (round-1/2
+    // workspace-caching pattern; at the perf shape the per-call
+    // cudaMalloc/Free pair was a measurable fraction of the 77 µs total)
+    static float* stats = nullptr;   // [mean | inv_std] packed, 2*C floats
+    static int cap = 0;
+    if (cap < C) {
+        if (stats) cudaFree(stats);
+        cudaMalloc(&stats, 2 * C * sizeof(float));
+        cap = C;
+    }
+    float* mean = stats;
+    float* inv_std = stats + C;
     bn_stats_kernel<<<(C + 7) / 8, 256>>>(input, mean, inv_std, N, C, eps);
     long long total = (long long)N * C;
     int blocks = (int)((total + 255) / 256);
     if (blocks > 1024) blocks = 1024;
     bn_apply_kernel<<<blocks, 256>>>(input, mean, inv_std, gamma, beta, output, total, C);
     cudaDeviceSynchronize();
-    cudaFree(mean);
-    cudaFree(inv_std);
 }

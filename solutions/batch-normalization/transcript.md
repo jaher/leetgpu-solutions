@@ -92,3 +92,12 @@ all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
 M27 evidence gap — this problem previously had no recorded number).
 
 **0.0724 ms**
+
+## Efficiency sweep round 6 (2026-12-05)
+
+Baseline re-measure: **0.0767 ms** (bench.cu at N=5000, C=512). Pathology
+check found the confirmed class: per-call `cudaMalloc` x2 + `cudaFree` x2
+for the per-channel mean/inv_std stats buffers. Fixed with the cached-
+workspace pattern: one packed static buffer (2*C floats) grown on demand.
+Re-bench: **0.0697 ms (-9%)**. CUDA harness bar PASS (triton/mojo legs
+blocked by the missing /tmp/p2env venv, noted per round-1).
