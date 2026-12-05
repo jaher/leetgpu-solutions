@@ -92,3 +92,12 @@ as next step but unnecessary at the statement's perf shape).
 - **Early exit on a change counter is free convergence detection** — one
   atomicAdd per changed label, one 4-byte readback per iteration; the
   readback's implicit sync also bounds the pipeline per iteration.
+
+## Efficiency sweep round 8 (2026-12-05)
+
+Baseline re-measure: **1.0488 ms** (bench.cu perf shape n=10000, k=5).
+Pathology: three per-call `cudaMalloc`/`cudaFree` pairs (cx, cy, changed
+flag). Fixed with cached static buffers grown on demand; the D2D centroid
+copies stay (per-call input data). Re-bench: **1.0377 ms (-1.1%)**; the
+stress shape (n=1M) unchanged at 45.8 ms (iteration-bound, not alloc-
+bound). CUDA harness bar PASS.

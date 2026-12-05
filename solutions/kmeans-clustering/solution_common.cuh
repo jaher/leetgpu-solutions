@@ -94,11 +94,22 @@ extern "C" void solve(const float* data_x, const float* data_y,
                       const float* initial_centroid_x, const float* initial_centroid_y,
                       int* labels, float* final_centroid_x, float* final_centroid_y,
                       int sample_size, int k, int max_iterations) {
-    float *cx, *cy;
-    int* changed_d;
-    cudaMalloc(&cx, (size_t)k * 4);
-    cudaMalloc(&cy, (size_t)k * 4);
-    cudaMalloc(&changed_d, 4);
+    // centroid + flag buffers cached across calls (workspace-caching
+    // pattern; at 1.05 ms total the per-call malloc/free pairs are a
+    // measurable fraction)
+    static float* cx = nullptr;
+    static float* cy = nullptr;
+    static int* changed_d = nullptr;
+    static int cap = 0;
+    if (cap < k) {
+        if (cx) cudaFree(cx);
+        if (cy) cudaFree(cy);
+        if (changed_d) cudaFree(changed_d);
+        cudaMalloc(&cx, (size_t)k * 4);
+        cudaMalloc(&cy, (size_t)k * 4);
+        cudaMalloc(&changed_d, 4);
+        cap = k;
+    }
     cudaMemcpy(cx, initial_centroid_x, (size_t)k * 4, cudaMemcpyDeviceToDevice);
     cudaMemcpy(cy, initial_centroid_y, (size_t)k * 4, cudaMemcpyDeviceToDevice);
     // labels pre-filled with 0 (assignment pass will fix); a sentinel -1 ensures
@@ -119,5 +130,4 @@ extern "C" void solve(const float* data_x, const float* data_y,
     cudaMemcpy(final_centroid_x, cx, (size_t)k * 4, cudaMemcpyDeviceToDevice);
     cudaMemcpy(final_centroid_y, cy, (size_t)k * 4, cudaMemcpyDeviceToDevice);
     cudaDeviceSynchronize();
-    cudaFree(cx); cudaFree(cy); cudaFree(changed_d);
 }
