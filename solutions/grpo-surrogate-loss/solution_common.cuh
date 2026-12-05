@@ -98,16 +98,29 @@ extern "C" void solve(const float* rewards, const float* log_pi,
                       const float* log_pi_old, const float* log_ref,
                       float* output, float clip_eps, float beta,
                       int B, int G, int S) {
-    double* adv;
     long long n = (long long)B * G * S;
-    cudaMalloc(&adv, (size_t)B * G * 8);
-    grpo_stats_kernel<<<B, 32>>>(rewards, adv, G);
     int blocks = (int)((n + 255) / 256);
-    double* partials;
-    cudaMalloc(&partials, (size_t)blocks * 8);
+    // adv + partials cached across calls (workspace-caching pattern; at
+    // 0.26 ms total the two per-call cudaMalloc/Free pairs are a
+    // measurable fraction)
+    static double* adv = nullptr;
+    static double* partials = nullptr;
+    static size_t adv_cap = 0, part_cap = 0;
+    size_t adv_need = (size_t)B * G * 8;
+    size_t part_need = (size_t)blocks * 8;
+    if (adv_cap < adv_need) {
+        if (adv) cudaFree(adv);
+        cudaMalloc(&adv, adv_need);
+        adv_cap = adv_need;
+    }
+    if (part_cap < part_need) {
+        if (partials) cudaFree(partials);
+        cudaMalloc(&partials, part_need);
+        part_cap = part_need;
+    }
+    grpo_stats_kernel<<<B, 32>>>(rewards, adv, G);
     grpo_token_kernel<<<blocks, 256>>>(adv, log_pi, log_pi_old, log_ref,
                                        partials, clip_eps, beta, G, S, n);
     grpo_final_kernel<<<1, 256>>>(partials, output, blocks, 1.0 / (double)n);
     cudaDeviceSynchronize();
-    cudaFree(adv); cudaFree(partials);
 }

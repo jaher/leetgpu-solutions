@@ -86,3 +86,10 @@ single-warp blocks (negligible).
   token id must match the tensor's memory order; writing the index math as
   `g = (i/S) % G` (not `i % G`) is the difference between correct and
   silently-scrambled advantage assignment.
+
+## Efficiency sweep round 7 (2026-12-05)
+
+Baseline re-measure: **0.2583 ms** (bench.cu at B=64, G=16, S=4096).
+Pathology: two per-call `cudaMalloc`/`cudaFree` pairs (adv + partials).
+Fixed with cached static buffers grown on demand. Re-bench: **0.2543 ms
+(-1.5%)**. CUDA harness bar PASS.
