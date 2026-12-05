@@ -53,3 +53,11 @@ round changes nothing:
   the cheapest convergence probe — a single 4-byte D2H per round.
 - Self-loops and duplicate edges need no special handling when the hook rule is
   guarded by strict inequality: equal roots write nothing.
+
+## Efficiency sweep round 6 (2026-12-05)
+
+Baseline re-measure: **1.935 ms** (bench.cu at N=1M, M=5M). Pathology:
+per-call `cudaMalloc`/`cudaFree` of the 4-byte convergence flag. Fixed
+with the cached-workspace pattern; the per-iteration D2H flag read stays
+(it IS the loop condition — a required sync). Re-bench: **1.721 ms
+(-11%)**. CUDA harness bar PASS.

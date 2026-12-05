@@ -54,8 +54,10 @@ cc_compress_kernel(int* __restrict__ parent, int N, int* __restrict__ changed) {
 // src, dst, labels are device pointers
 extern "C" void solve(const int* src, const int* dst, int* labels, int N, int M) {
     int threads = 256;
-    int* changed;
-    cudaMalloc(&changed, 4);
+    // convergence flag cached across calls (workspace-caching pattern);
+    // the per-iteration D2H read is the loop condition — a required sync
+    static int* changed = nullptr;
+    if (!changed) cudaMalloc(&changed, 4);
     cc_init_kernel<<<(N + threads - 1) / threads, threads>>>(labels, N);
     int h_changed;
     do {
@@ -66,5 +68,4 @@ extern "C" void solve(const int* src, const int* dst, int* labels, int N, int M)
         cudaMemcpy(&h_changed, changed, 4, cudaMemcpyDeviceToHost);
     } while (h_changed);
     cudaDeviceSynchronize();
-    cudaFree(changed);
 }
