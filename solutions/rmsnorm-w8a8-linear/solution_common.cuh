@@ -144,15 +144,28 @@ w8a8_gemm_kernel(const int8_t* __restrict__ Q, const int8_t* __restrict__ W,
 // x, gamma, W, w_scale, output are device pointers
 extern "C" void solve(const float* x, const float* gamma, const int8_t* W, const float* w_scale,
                       float* output, int M, int N, int K) {
-    int8_t* q; float* row_scale;
-    cudaMalloc(&q, (size_t)M * K);
-    cudaMalloc(&row_scale, (size_t)M * 4);
+    // quantized activations + row scales cached across calls (workspace-
+    // caching pattern; the per-call cudaMalloc/Free of the 16 MB q buffer
+    // synchronizes and was 3-6% of total)
+    static int8_t* q = nullptr;
+    static float* row_scale = nullptr;
+    static size_t qcap = 0, rcap = 0;
+    size_t qneed = (size_t)M * K;
+    if (qcap < qneed) {
+        if (q) cudaFree(q);
+        cudaMalloc(&q, qneed);
+        qcap = qneed;
+    }
+    size_t rneed = (size_t)M * 4;
+    if (rcap < rneed) {
+        if (row_scale) cudaFree(row_scale);
+        cudaMalloc(&row_scale, rneed);
+        rcap = rneed;
+    }
     cudaFuncSetAttribute(w8a8_quantize_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, 96 * 1024);
     w8a8_quantize_kernel<<<M, 256, (size_t)K * 4>>>(x, gamma, q, row_scale, M, K);
     dim3 block(16, 16);
     dim3 grid((N + WN - 1) / WN, (M + WB - 1) / WB);
     w8a8_gemm_kernel<<<grid, block>>>(q, W, row_scale, w_scale, output, M, N, K);
     cudaDeviceSynchronize();
-    cudaFree(q);
-    cudaFree(row_scale);
 }

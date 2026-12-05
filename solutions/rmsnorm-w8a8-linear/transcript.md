@@ -131,3 +131,11 @@ need mma.aligned fragment plumbing for ~2× more.
   `1/s` quantization scheme divides by a data-dependent scalar; the degenerate
   data case (all-zero row) is one harness case away from a NaN sweep of the
   whole output row.
+
+## Efficiency sweep round 9 (2026-12-05)
+
+Baseline re-measure: **23.169 ms** (bench.cu at M=N=K=4096; 5.93 TFLOPS
+int8/dp4a). Pathology: per-call `cudaMalloc`/`cudaFree` of the 16 MB
+quantized-activation buffer + row scales. Fixed with the cached-workspace
+pattern. Re-bench: **22.301 ms (-3.7%, 6.16 TFLOPS)**. CUDA harness bar
+PASS.
