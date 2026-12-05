@@ -102,3 +102,13 @@ reference's 32-step bit loop); global traffic dominates, compute is free.
   attributing a reproducible failure to a hardware memory anomaly while editing a file
   the build never compiled. When an "impossible" bug survives every fix, re-verify the
   pipeline — which source file, which arch, which binary — before theorizing.
+
+## Efficiency sweep round 7 (2026-12-05)
+
+Shipped solve() probed directly: baseline **3.4650 ms** (the bench.cu's
+own variant copies measure 1.981 for a different pipeline — the shipped
+solve() includes 2 per-call `cudaMalloc`/`cudaFree` pairs of 16 MB
+per-block-histogram buffers). Fixed with the cached-workspace pattern
+(static pair grown on demand). Re-probe: **1.9816 ms (1.75x)** — the
+cudaMalloc/Free of large buffers synchronizes and dominated. CUDA
+harness bar PASS.

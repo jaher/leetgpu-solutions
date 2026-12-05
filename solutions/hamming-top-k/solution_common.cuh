@@ -116,12 +116,21 @@ place_kernel(const int* __restrict__ codes, const int* __restrict__ query,
 // codes, query, output are device pointers
 extern "C" void solve(const int* codes, const int* query, int* output, int N, int k) {
     int num_blocks = (N + CPB - 1) / CPB;
-    int* block_hist;  cudaMalloc(&block_hist,  (size_t)num_blocks * NBINS * sizeof(int));
-    int* place_start; cudaMalloc(&place_start, (size_t)num_blocks * NBINS * sizeof(int));
+    // per-block histogram + placement buffers cached across calls
+    // (workspace-caching pattern; borderline at ~1.7% of total)
+    static int* block_hist = nullptr;
+    static int* place_start = nullptr;
+    static size_t hcap = 0;
+    size_t need = (size_t)num_blocks * NBINS * sizeof(int);
+    if (hcap < need) {
+        if (block_hist) cudaFree(block_hist);
+        if (place_start) cudaFree(place_start);
+        cudaMalloc(&block_hist, need);
+        cudaMalloc(&place_start, need);
+        hcap = need;
+    }
     hist_kernel<<<num_blocks, 256>>>(codes, query, block_hist, N);
     scan_kernel<<<1, 257>>>(block_hist, place_start, num_blocks, N);
     place_kernel<<<num_blocks, CPB>>>(codes, query, place_start, output, N, k);
     cudaDeviceSynchronize();
-    cudaFree(block_hist);
-    cudaFree(place_start);
 }
