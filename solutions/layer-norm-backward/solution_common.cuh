@@ -160,17 +160,28 @@ extern "C" void solve(const float* x, const float* gamma, const float* mean, con
                       const float* dy, float* dx, float* dgamma, float* dbeta, int N, int C) {
     int num_blocks = (N + LB - 1) / LB;
     int threads = 256;
-    double *dg_partial, *db_partial = nullptr;
-    cudaMalloc(&dg_partial, (size_t)num_blocks * C * 8);
+    // partials cached across calls (workspace-caching pattern; the two
+    // per-call cudaMalloc/Free pairs of 16 MB buffers synchronize and
+    // dominated at the perf shape)
+    static double* dg_partial = nullptr;
+    static double* db_partial_s = nullptr;
+    static size_t p_cap = 0;
+    size_t p_need = (size_t)num_blocks * C * 8;
+    if (p_cap < p_need) {
+        if (dg_partial) cudaFree(dg_partial);
+        if (db_partial_s) cudaFree(db_partial_s);
+        cudaMalloc(&dg_partial, p_need);
+        cudaMalloc(&db_partial_s, p_need);
+        p_cap = p_need;
+    }
     if ((size_t)2 * C * 8 <= 96 * 1024) {
         // perf path: double smem partials for dgamma + dbeta
-        cudaMalloc(&db_partial, (size_t)num_blocks * C * 8);
+        double* db_partial = db_partial_s;
         cudaFuncSetAttribute(ln_bwd_fused_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, 96 * 1024);
         ln_bwd_fused_kernel<<<num_blocks, threads, (size_t)2 * C * 8>>>(
             x, gamma, mean, rstd, dy, dx, dg_partial, db_partial, N, C);
         ln_dw_reduce_kernel<<<(C + threads - 1) / threads, threads>>>(
             dg_partial, db_partial, dgamma, dbeta, num_blocks, C, 1);
-        cudaFree(db_partial);
     } else {
         // huge-C correctness path: no smem partials, global atomics
         cudaMemsetAsync(dgamma, 0, (size_t)C * 4);
@@ -179,5 +190,4 @@ extern "C" void solve(const float* x, const float* gamma, const float* mean, con
         ln_bwd_hugeC_kernel<<<grid, threads>>>(x, gamma, mean, rstd, dy, dx, dgamma, dbeta, N, C);
     }
     cudaDeviceSynchronize();
-    cudaFree(dg_partial);
 }

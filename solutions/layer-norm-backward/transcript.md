@@ -65,3 +65,12 @@ precision floor handled by doubles everywhere in the reduction chain.
   touching the math.
 - Register arrays sized by a template constant look free but 32 doubles/thread is a
   spill bomb on GB10 — measure before believing the "no smem needed" argument.
+
+## Efficiency sweep round 8 (2026-12-05)
+
+Baseline re-measure: **7.142 ms** (bench.cu at N=16384, C=4096; 114 GB/s
+for the ~816 MB traffic). Pathology: two per-call `cudaMalloc`/`cudaFree`
+pairs of 16 MB partial buffers (large-buffer alloc/free synchronizes).
+Fixed with cached static buffers grown on demand. Re-bench: **6.586 ms
+(-8%, 124 GB/s)**. One dangling free from the splice caught by a
+segfaulting harness run and removed before commit. CUDA harness bar PASS.
