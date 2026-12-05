@@ -1,0 +1,15 @@
+#!/bin/bash
+# Roofline staleness flagger: when a commit touches solution kernels, record
+# the affected slugs in ROOFLINE_STALE so the refresh automation recomputes
+# the roofline for them. Never blocks or fails the commit.
+msg=$(git log -1 --pretty=%s 2>/dev/null)
+case "$msg" in *"[roofline-refresh]"*) exit 0 ;; esac
+root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+stale="$root/tools/roofline/ROOFLINE_STALE"
+[ -f "$stale" ] || exit 0
+git diff-tree --no-commit-id --name-only -r HEAD 2>/dev/null \
+  | grep -E '^solutions/[^/]+/solution' \
+  | cut -d/ -f2 \
+  >> "$stale" || true
+[ -s "$stale" ] && sort -u "$stale" -o "$stale"
+exit 0

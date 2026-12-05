@@ -2,3 +2,8 @@ __pycache__/
 *.pyc
 build/
 leetgpu-effpass/
+tools/roofline/out/
+tools/roofline/ROOFLINE_STALE
+tools/roofline/refresh.log
+tools/roofline/REFRESH_STATE
+tools/roofline/refresh-request.md

@@ -1,0 +1,148 @@
+slug,category,perf_shape,flops,bytes,ai,measured_ms,achieved_gbps,achieved_gflops,pct_mem,pct_compute,verdict,note,basis_commit,refreshed_at
+1d-convolution,compute-bound,in=1.5M k=2047,6132623676,12000004,511.05,1.6174,,3792,,12.2,WIN-SHIPPED,constant taps + smem tile; 3792 GFLOPS; ms from round-1-5 report,f7607f0,f7607f0
+2d-convolution,compute-bound,3072x3072 k=15,4208113800,75155092,55.99,0.3247,,12961,,41.8,VERIFIED,constant kernel + 4x4 regblock; 12961 GFLOPS; ms from round-1-5 report,c71e948,c71e948
+2d-fft,compute-bound,2048^2 fp32 complex,461373440,67108864,6.88,1.359,,,,,VERIFIED,Cooley-Tukey 5N log2N per transform x2 (rows+cols via transpose); 4-pass rows+transpose; 1.359 ms,c3797e5,c3797e5
+2d-max-pooling,memory-bound,N=4 224^2 k=3 s=2,451584,2408448,0.19,0.3430,195.7,1.3,71.7,0.0,VERIFIED,max over 9; 195.7 GB/s effective; ms from sweep-verdict,df5629c,df5629c
+2d-subarray-sum,memory-bound,10000x10000,100000000,400000000,0.25,1.540,259.6,64.9,95.1,0.2,NO-GO,1 add/elt; 400 MB read; 259.6 GB/s; ms from sweep-verdict,60111c4,60111c4
+3d-convolution,compute-bound,256x128x128 k=5^3,968688000,32276724,30.01,0.225,,4261,,13.7,VERIFIED,constant kernel + 1x4 x-tile; 4261 GFLOPS; ms from round-1-5 report,1d8e886,1d8e886
+3d-subarray-sum,memory-bound,500^3,125000000,500000000,0.25,1.972,247,63.4,90.5,0.2,NO-GO,1 add/elt strided 3D; 247 GB/s; ms from sweep-verdict,538e309,538e309
+adder-transformer,memory-bound,B=100000 D=512,13107200000,409600000,32.00,5.537,74.0,2367.2,27.1,7.6,VERIFIED,adder (L2 distance) blocks; 5.537 ms; ms from transcript,e5d7d4e,e5d7d4e
+all-pairs-shortest-paths,compute-bound,N=2048,17179869184,33554432,512.00,69.19,,118.7,,0.4,VERIFIED,Floyd-Warshall 2048 k-steps; 118.7 Gops/s; ms from transcript,a6a55e6,a6a55e6
+attention-with-sinks,memory-bound,M=5000 d=128 sinks=4 w=1024,1310720000,7680000,170.67,3.2067,53,408.7,19.4,1.3,VERIFIED,warp-per-row windowed + sinks; 3.2067 ms; ~53 GB/s eff (windowed reads); ms from transcript,b66dcb9,b66dcb9
+attn-w-linear-bias,compute-bound,M=N=2048 d=1024 a=0.5,17179869184,41943040,409.60,16.7773,,1024,,3.3,WIN-SHIPPED,ALiBi scores + softmax + PV; 1024 GFLOPS,3182aff,3182aff
+batch-normalization,memory-bound,N=5000 C=512,7680000,30720000,0.25,0.0697,440.7,110.2,161.4,0.4,FIXED-HYGIENE,per-channel stats + apply; 0.0697 ms; ms from transcript,79a393c,79a393c
+batched-matrix-multiplication,compute-bound,B=32 256^3,1073741824,25165824,42.67,0.1171,,10905,,35.2,WIN-SHIPPED,fp32 regblock 64x64; 10.9 TFLOPS; ms from round-1-5 report,070ed42,070ed42
+beam-search-step,compute-bound,B=16 K=8 V=50000,12800000,51200000,0.25,1.8938,27.0,6.8,9.9,0.0,VERIFIED,top-K over candidates; 1.8938 ms; ms from transcript,2024c91,2024c91
+bfs-shortest-path,memory-bound,500x500 grid,1000000,3000000,0.33,15.456,0.2,0.1,0.1,0.0,NEGLIGIBLE,level-synchronized frontier; 15.456 ms; ms from transcript,a6a55e6,a6a55e6
+block-sparse-kv-selection,memory-bound,H=32 S=8192 bs=64 sel=32,16777216,8388608,2.00,0.938,215,17.9,78.8,0.1,VERIFIED,block pooling + selection; 215 GB/s effective; ms from sweep-verdict,56c6b07,56c6b07
+categorical-cross-entropy-loss,memory-bound,N=10000 V=1000,30000000,80000000,0.38,0.1977,202.4,,74.1,,VERIFIED,one-warp-per-row logsumexp + CE; 202.4 GB/s,aa86ef9,aa86ef9
+causal-attention,compute-bound,M=5000 d=128,6400000000,7680000,833.33,2.234,,2870,,9.3,VERIFIED,tf32 WMMA QK + fused LSE + PV regblock; 2.87 TFLOPS; ms from sweep-verdict,6dc36f1,6dc36f1
+causal-depthwise-conv1d,memory-bound,B=8 L=2048 D=4096 K=4,536870912,805306368,0.67,2.2398,239.7,239.7,87.8,0.8,VERIFIED,depthwise per-channel; 239.7 GB/s; ms from sweep-verdict,13e5202,13e5202
+color-inversion,memory-bound,N=16384 RGBA,65536,524288,0.12,0.6430,261,,95.6,,NO-GO,~1 op/elt in-place RMW; 261 GB/s wall,aee3157,aee3157
+connected-components,memory-bound,N=1M M=5M,75000000,80000000,0.94,1.721,46.5,43.6,17.0,0.1,FIXED-HYGIENE,hooking + pointer-jumping to convergence; 1.721 ms; ms from transcript,f9134e8,f9134e8
+count-2d-array-element,memory-bound,10000x10000,100000000,400000000,0.25,1.499,267,66.7,97.8,0.2,NO-GO,1 cmp/elt; 267 GB/s; ms from sweep-verdict,d582e70,d582e70
+count-3d-array-element,memory-bound,500^3,125000000,500000000,0.25,1.890,265,66.1,97.1,0.2,NO-GO,1 cmp/elt; 265 GB/s; ms from sweep-verdict,d582e70,d582e70
+count-array-element,memory-bound,N=100M,100000000,400000000,0.25,1.502,266,66.6,97.4,0.2,NO-GO,1 cmp/elt; 1 stream x4B; 266 GB/s; ms from sweep-verdict,aba7d78,aba7d78
+decaying-causal-attention,compute-bound,N=4096 D=64,2147483648,3145728,682.67,1.7,,4261,,13.7,VERIFIED,gamma-decay weights (no softmax); fused double-GEMM; 4.26 TFLOPS; ms from transcript,25fe165,25fe165
+differential-attention,compute-bound,S=4096 H=32 D=64,274877906944,100663296,2730.67,149.975,,460,,1.5,NO-GO,two softmax maps (differential); 0.46 TFLOPS; ms from sweep-verdict,b1e3112,b1e3112
+distillation-kl-divergence,memory-bound,N=2048 V=128256,788004864,2101346304,0.38,8.496,247,92.8,90.5,0.3,NO-GO,KL over softmax pairs; 247 GB/s; ms from sweep-verdict,b1e3112,b1e3112
+dit-block,mixed,B=4 T=1024 C=512,32212254720,117440512,274.29,22.940,,1500,,4.8,WIN-SHIPPED,adaLN + flash + MLP; 1.50 TFLOPS; ms from sweep-verdict,261c9da,261c9da
+dot-product,memory-bound,N=4.19M,8388608,33554432,0.25,0.1309,256.3,64.1,93.9,0.2,NO-GO,2 ops/elt (mul+add); 2 streams x4B; 256.3 GB/s; ms from round-1-5 report,b6cc8b0,b6cc8b0
+dpo-sequence-loss,latency-bound,B=65536,524288,2097152,0.25,0.0564,37.2,9.3,13.6,0.0,FIXED-HYGIENE,per-pair logp diff + reduce; 0.0564 ms latency-bound; ms from transcript,e6a4e27,e6a4e27
+fast-fourier-transform,compute-bound,N=262144 fp32,23592960,4194304,5.62,0.072,,326.8,,1.1,WIN-SHIPPED,Cooley-Tukey 5N log2N; 326.8 GFLOPS (3.5x post-cache),c1ed50e,c1ed50e
+flash-decoding-attention,memory-bound,T=1 S=65536 H=32 D=128,536870912,1073741824,0.50,9.356,230,57.4,84.2,0.2,NEGLIGIBLE,split-KV decode; DRAM wall 230/232 GB/s; ms from sweep-verdict,56c6b07,56c6b07
+fp16-batched-matmul,tensor-core,B=32 256^3 fp16,1073741824,12582912,85.33,0.1263,,8503,,27.4,VERIFIED,WMMA 16x16x16 + cp.async pipeline; 8.5 TFLOPS vs FP16 tensor roof 989 TFLOPS: 0.9%; ms from sweep-verdict,6dc36f1,6dc36f1
+fp16-dot-product,memory-bound,N=100M,200000000,400000000,0.50,1.5540,257.4,128.7,94.3,0.4,FIXED-HYGIENE,2 ops/elt fp16-in fp32-acc; 4B/elt; 257.4 GB/s; ms from round-1-5 report,19fb51b,19fb51b
+fp4-matmul,tensor-core,2048x18432x3072,231928233984,122683392,1890.46,26.759,,8670,,28.0,VERIFIED,fp4 LUT + fp16 out; 8.67 TFLOPS vs FP4 roof ~500 TFLOPS: 1.7%; ms from sweep-verdict,e5d7d4e,e5d7d4e
+fp8-block-scaled-gemm,tensor-core,2048x4096x4096 fp8,68719476736,41943040,1638.40,9.261,,3710,,12.0,VERIFIED,fp8 dp4a-class + block scales; 3.71 TFLOPS vs FP8 roof 1979 TFLOPS: 0.2%; ms from sweep-verdict,f37f9b3,f37f9b3
+fused-adamw,memory-bound,N=16.7M,83886080,201326592,0.42,1.935,232,43.4,85.0,0.1,NO-GO,"5 streams (param/grad/m/v read, param/m write); 232 GB/s; ms from sweep-verdict",c8a4d10,c8a4d10
+fused-gate-up-silu,compute-bound,M=4096 H=4096 I=11008,738734374912,608174080,1214.68,89.678,,8240,,26.6,VERIFIED,fused gate+up GEMM + SiLU; 8.24 TFLOPS; ms from sweep-verdict,56c6b07,56c6b07
+fused-layernorm-linear-gelu,mixed,M=N=K=4096,137438953472,201326592,682.67,26.182,,5250,,16.9,NEGLIGIBLE,LN + GEMM + GELU fused; 5.25 TFLOPS; ms from sweep-verdict,18ae4ec,18ae4ec
+fused-linear-cross-entropy,compute-bound,N=4096 D=1024 V=32768,274877906944,151011328,1820.25,101.702,,2700,,8.7,NEGLIGIBLE,fused logit dot + softmax + CE; 2.70 TFLOPS; ms from sweep-verdict,e5d7d4e,e5d7d4e
+fused-logit-penalties,memory-bound,B=256 V=128256 P=1024 G=512,131334144,394002432,0.33,2.541,103,51.7,37.7,0.2,VERIFIED,presence/frequency penalties + softmax-ish apply; 103 GB/s; ms from sweep-verdict,383beda,383beda
+fused-mamba2-ssd-scan,latency-bound,B=2 S=4096 H=32 D=64 st=128,4294967296,201326592,21.33,28.956,7.0,148.3,2.6,0.5,VERIFIED,"64 dependent (b,h) chains; 28.956 ms; ms from transcript",e5d7d4e,e5d7d4e
+fused-moe-swiglu,compute-bound,T=4096 H=1024 I=1408 E=16 K=2,70866960384,402653184,176.00,55.483,,1280,,4.1,NEGLIGIBLE,expert-grouped MoE; 1.28 TFLOPS (weights streamed); ms from sweep-verdict,fbec76c,fbec76c
+fused-qkv-rope-kv-cache-update,mixed,B=64 dm=4096 Hq=32 D=128,3221225472,104857600,30.72,0.4418,237.3,7291.1,86.9,23.5,NEGLIGIBLE,QKV GEMM + rope scatter into cache; 0.4418 ms; ms from transcript,56c6b07,56c6b07
+fused-residual-add-layernorm,memory-bound,N=16384 C=4096,201326592,805306368,0.25,4.711,228,42.7,83.5,0.1,NO-GO,residual add + LN stats + normalize; 228 GB/s; ms from sweep-verdict,b1e3112,b1e3112
+fused-residual-add-rms-norm,memory-bound,N=4096 C=4096,50331648,201326592,0.25,1.3870,142,36.3,52.0,0.1,NO-GO,float4 fused; 1.3870 ms at wall; ms from transcript,2024c91,2024c91
+fused-rope-causal-attention,mixed,Hq=16 Hkv=4 S=4096 D=64,34368126976,50331648,682.83,55.240,,310,,1.0,VERIFIED,fused rope + GQA causal flash; 0.31 TFLOPS; ms from sweep-verdict,b3d1acb,b3d1acb
+gae-reverse-scan,memory-bound,B=64 S=4096,786432,3145728,0.25,0.0432,72.8,18.2,26.7,0.1,WIN-SHIPPED,reverse cumsum 3 streams x4B; launch-bound at 0.0432 ms; ms from transcript,4f0cceb,4f0cceb
+gated-attention,mixed,M=4096 d_model=512 h=8,17716740096,16777216,1056.00,39.422,,490,,1.6,NEGLIGIBLE,causal flash + gate GEMM + sigmoid; 0.49 TFLOPS (flash dominates); ms from sweep-verdict,2024c91,2024c91
+gaussian-blur,memory-bound,512x512 k=7x7,25091528,2097348,11.96,0.0275,76.3,912.4,27.9,2.9,VERIFIED,separable-class 2D 7x7; 0.0275 ms tiny; ms from transcript,2024c91,2024c91
+geglu,memory-bound,N=1M,1000000,8000000,0.12,0.469,17.1,2.1,6.3,0.0,VERIFIED,gate*tanh*up ~4 ops/elt; launch-bound (0.0079 ms); ms from transcript,5f99c95,5f99c95
+gelu,memory-bound,N=50M,50000000,400000000,0.12,1.631,245,30.7,89.7,0.1,NO-GO,tanh-approx ~4 ops/elt but memory-bound; 245 GB/s; ms from sweep-verdict,59d07db,59d07db
+gemm,tensor-core,1024^3 fp16,2147483648,6291456,341.33,0.0982,,21900,,70.6,VERIFIED,WMMA fp16 in fp32-acc; 21.9 TFLOPS vs FP16 tensor roof 989; ms from sweep-verdict,1f1de5e,1f1de5e
+gpt2-block,mixed,T=1024 C=768 F=3072,51539607552,44040192,1170.29,9.363,,1890,,6.1,NEGLIGIBLE,LN+attn+MLP stack; 1.89 TFLOPS; 7 per-call mallocs NEGLIGIBLE; ms from sweep-verdict,56c6b07,56c6b07
+group-normalization,memory-bound,N=8 C=512 64^2 G=32,16777216,134217728,0.12,0.9783,206,17.1,75.5,0.1,VERIFIED,group stats + normalize float4; 206 GB/s; ms from sweep-verdict,ac034ab,ac034ab
+grouped-gemm,compute-bound,G=8 M=8192 K=1024 N=2048,34359738368,872415232,39.38,5.3463,,6427,,20.7,NEGLIGIBLE,fp32 regblock grouped; 6.43 TFLOPS; ms from sweep-verdict,2024c91,2024c91
+grouped-query-attention,memory-bound,Hq=32 Hkv=8 S=1024 D=128,17179869184,25165824,682.67,51.9461,,420,,1.4,NO-GO,"warp-per-(h,m) online softmax; 0.42 TFLOPS; ms from sweep-verdict",a8adb2e,a8adb2e
+grpo-surrogate-loss,memory-bound,B=64 G=16 S=4096,16777216,33554432,0.50,0.261,198,64.3,72.5,0.2,FIXED-HYGIENE,token-level surrogate + stats; 198 GB/s; ms from transcript,e6a81f6,e6a81f6
+hadamard-transform,compute-bound,B=8192 N=4096,402653184,268435456,1.50,1.1787,227,,83.2,,VERIFIED,log2N=12 butterfly passes (2 flops/butterfly op x N/2 x 12); 227 GB/s,f2ee650,f2ee650
+hamming-top-k,compute-bound,N=4M k=128,1024000000,256000000,4.00,1.9816,129.2,516.8,47.3,1.7,WIN-SHIPPED,hamming distance histogram select; 1.9816 ms post-cache; ms from transcript,07f1f0c,07f1f0c
+histogramming,memory-bound,N=50M,50000000,200000000,0.25,0.7201,277,69.4,101.5,0.2,WIN-SHIPPED,1 read/elt + bin atomic; 200 MB; 69.4 Gitems/s = 277 GB/s L2-warm; ms from round-2 report,abe84ac,abe84ac
+int4-matmul,tensor-core,4096^3 int4,137438953472,42467328,3236.35,28.9316,,8670,,28.0,VERIFIED,int4 LUT dequant + fp32 FMA; 8.67 TFLOPS vs FP4 roof ~500 TFLOPS: 1.7%; ms from transcript,2024c91,2024c91
+int8-kv-cache-attention,compute-bound,H=32 S=8192 D=128 int8,67108864,69222400,0.97,0.39,,730,,2.4,WIN-SHIPPED,int8 KV + fp32 Q; 0.73 TFLOPS; ms from transcript,543a2e1,543a2e1
+int8-quantized-matmul,compute-bound,M=8192 N=4096 K=2048 int8,137438953472,159383552,862.32,13.789,,9970,,32.2,NEGLIGIBLE,dp4a int8 + fp32 out; 9.97 TFLOPS; ms from sweep-verdict,35e7add,35e7add
+integral-image,memory-bound,8192^2,134217728,536870912,0.25,4.855,221,27.6,81.0,0.1,VERIFIED,two-pass scan 8B/elt; 221 GB/s; ms from sweep-verdict,ed16e80,ed16e80
+interleave,memory-bound,N=25M,25000000,200000000,0.12,1.657,241,15.1,88.3,0.0,NO-GO,1 op/elt strided write; 241-246 GB/s; ms from sweep-verdict,222b896,222b896
+jacobi-stencil-2d,memory-bound,8192^2,335544320,536870912,0.62,2.4701,217.3,135.8,79.6,0.4,VERIFIED,5-point stencil 2 streams; 2.4701 ms for the sweep; ms from transcript,2024c91,2024c91
+kimi-delta-attention,latency-bound,B=4 T=8192 D=128,1073741824,33554432,32.00,66.20,0.5,16.2,0.2,0.1,VERIFIED,serial state recurrence; latency-bound 66.2 ms; ms from transcript,2d48f96,2d48f96
+kmeans-clustering,memory-bound,n=10000 k=5 it=30,6000000,2400000,2.50,1.0377,2.3,5.8,0.8,0.0,FIXED-HYGIENE,assign+update x30 iters; 1.0377 ms; ms from transcript,9496f5e,9496f5e
+layer-norm-backward,mixed,N=16384 C=4096,335544320,805306368,0.42,6.586,124,50.9,45.4,0.2,WIN-SHIPPED,dx + dgamma/dbeta partials; 124 GB/s (smem-partials); ms from sweep-verdict,3762897,3762897
+layer-normalization,memory-bound,N=65536 C=512,100663296,402653184,0.25,1.1252,239,89.5,87.5,0.3,NO-GO,LN stats + normalize float4; 239 GB/s; ms from sweep-verdict,03b8fff,03b8fff
+leaky-relu,memory-bound,N=50M,50000000,400000000,0.12,1.637,244,30.5,89.4,0.1,NO-GO,1 op/elt; 2 streams x4B; ms from sweep-verdict,d3ff351,d3ff351
+linear-attention,compute-bound,B=64 S=4096 D=128,8589934592,268435456,32.00,5.196,,130,,0.4,NEGLIGIBLE,phi+KV regblock linear attention; 0.13 TFLOPS; ms from sweep-verdict,2024c91,2024c91
+linear-recurrence,latency-bound,B=64 L=16384,2097152,8388608,0.25,1.8017,4.7,1.2,1.7,0.0,VERIFIED,per-chain serial recurrence; 1.8017 ms; ms from transcript,2024c91,2024c91
+llama-transformer-block,mixed,T=2048 C=4096 F=11008,1013612281856,381681664,2655.65,12.578,,1260,,4.1,NEGLIGIBLE,RMSNorm+GQA+SwiGLU stack; 1.26 TFLOPS; ms from sweep-verdict,b1e3112,b1e3112
+logistic-regression,compute-bound,n=16 F=8,102400,2560,40.00,1.5970,0.0,0.1,0.0,0.0,NO-GO,100 Newton iters (cholesky F=8); 1.5970 ms launch-bound; ms from transcript,ff5300e,ff5300e
+lora-linear,compute-bound,batch=256 d_in=4096 d_out=4096 r=64,8858370048,12582912,704.00,1.932,,4590,,14.8,WIN-SHIPPED,base GEMM + 2 LoRA GEMMs fp32; 4.59 TFLOPS; ms from sweep-verdict,7f29899,7f29899
+matrix-addition,memory-bound,4096x4096,16777216,201326592,0.08,0.841,240,19.9,87.9,0.1,NO-GO,1 op/elt; 3 streams x4B; 240-244 GB/s; ms from round-1-5 report,d5c4e67,d5c4e67
+matrix-copy,memory-bound,4096x4096,16777216,134217728,0.12,0.551,243,30.4,89.0,0.1,NO-GO,1 op/elt; 243-259 GB/s; ms from sweep-verdict,444cbc6,444cbc6
+matrix-multiplication,tensor-core,8192x6144x4096,412316860416,436207616,945.23,31.831,,12950,,41.8,VERIFIED,tf32 WMMA; split-K; A+B read + C write fp32; 12.95 TF vs cuBLAS 14.96 (1.15x); ms from round-14 sweep bench,e496956,e496956
+matrix-power,compute-bound,N=512 P=8,402653184,3145728,128.00,0.2023,15.5,1990.4,5.7,6.4,WIN-SHIPPED,square-and-multiply (3 GEMMs); 0.2023 ms; ms from transcript,05ecc6d,05ecc6d
+matrix-transpose,memory-bound,7000x6000,42000000,336000000,0.12,1.5295,219.7,27.5,80.5,0.1,NO-GO,1 op/elt transposed; 219.7 GB/s; ms from round-1 report (baseline=shipped),c4f03a6,c4f03a6
+max-subarray-sum,memory-bound,N=50000 W=1000,100000,400000,0.25,0.0320,12.5,3.1,4.6,0.0,WIN-SHIPPED,"prefix-scan + window max; tiny footprint, launch+scan bound; 0.0320 ms; ms from transcript",48f0aae,48f0aae
+mean-squared-error,memory-bound,N=50M,150000000,400000000,0.38,1.4845,269.4,101.0,98.7,0.3,NO-GO,sub+sq+acc ~3 ops/elt; 2 streams x4B; 269.4 GB/s; ms from round-1-5 report,f3f0e67,f3f0e67
+min-p-sampling,memory-bound,B=64 V=128000,16384000,65536000,0.25,0.675,243,24.3,89.0,0.1,VERIFIED,max+softmax passes ~2 ops/elt; 1 stream x4B; 243 GB/s; ms from sweep-verdict,d25674e,d25674e
+moe-expert-weight-gradient,compute-bound,G=64 M=32768 K=1024 N=2048,137438953472,671088640,204.80,3.949,,8700,,28.1,VERIFIED,grouped regblock fp32; 8.70 TFLOPS; ms from sweep-verdict,8a4149c,8a4149c
+moe-token-dispatch,memory-bound,T=16384 D=512 E=8,33554432,100663296,0.33,0.7212,139.6,46.5,51.1,0.1,NO-GO,per-expert scan + scatter x8; 0.7212 ms; ms from transcript,2024c91,2024c91
+moe-topk-gating,compute-bound,M=1024 E=256 k=2,524288,2097152,0.25,0.3734,5.6,1.4,2.1,0.0,VERIFIED,top-2 softmax gating; 0.3734 ms launch-bound; ms from transcript,2024c91,2024c91
+monte-carlo-integration,memory-bound,N=10M,10000000,400000000,0.03,0.1441,277.5,69.4,101.6,0.2,NO-GO,1 add/elt mean; 1 stream x4B; 277.5 GB/s L2-warm; ms from round-1-5 report,2cb1df8,2cb1df8
+multi-agent-sim,compute-bound,N=10000,500000000,240000,2083.33,1.156,,86000,,277.4,VERIFIED,pairwise distance sim; 86 Gevals/s; ms from transcript,a6a55e6,a6a55e6
+multi-head-attention,memory-bound,H=32 S=1024 D=128,17179869184,50331648,341.33,10.267,,420,,1.4,VERIFIED,flash warp-per-row; 0.42 TFLOPS; K/V restreamed per row; ms from sweep-verdict,7cab39e,7cab39e
+multi-head-cross-attention,memory-bound,M=1024 N=2048 H=16 D=128,34359738368,33554432,1024.00,40.671,,420,,1.4,WIN-SHIPPED,fused grid.y=H flash; 0.42 TFLOPS; ms from transcript,777a290,777a290
+multi-head-latent-attention,latency-bound,H=128 S=4096 r=512 D=128 rope=64,1099511627776,2684354560,409.60,4.860,,240,,0.8,NEGLIGIBLE,MLA absorbed; latency-bound phases; 0.24 TFLOPS; ms from sweep-verdict,e5d7d4e,e5d7d4e
+multi-lora-batched-linear,compute-bound,T=1024 K=4096 N=4096 R=16 L=8,34359738368,50331648,682.67,4.289,,7700,,24.8,NEGLIGIBLE,base GEMM + LoRA; 7.7 TFLOPS; ms from sweep-verdict,8a4149c,8a4149c
+multi-scale-deformable-attention,memory-bound,Q=21760 H=8 D=32 L=4 P=4,356515840,44564480,8.00,2.059,693,,253.8,,VERIFIED,bilinear corner-gather 4 streams; 693 GB/s effective,56c6b07,56c6b07
+muon-optimizer,compute-bound,M=1024 N=1024,4294967296,16777216,256.00,8.053,,2670,,8.6,NEGLIGIBLE,Newton-Schulz GEMM chain; 2.67 TFLOPS; ms from sweep-verdict,e5d7d4e,e5d7d4e
+n-body-force,compute-bound,N=8192,671088640,196608,3413.33,0.1864,1.1,3600.3,0.4,11.6,VERIFIED,pairwise smem tiles; 0.1864 ms; ms from transcript,508f699,508f699
+nearest-neighbor,compute-bound,N=10000 3D,600000000,240000,2500.00,0.3835,0.6,1564.5,0.2,5.0,VERIFIED,O(N^2) scan; 0.3835 ms; ms from transcript,2024c91,2024c91
+non-max-suppression,compute-bound,N=16384,805306368,262144,3072.00,54.134,0.0,14.9,0.0,0.0,NEGLIGIBLE,IoU pairwise suppression; 54.1 ms (kept 7131); ms from transcript,dbb68db,dbb68db
+ordinary-least-squares,compute-bound,n=32 F=32,65536,16384,4.00,0.1172,0.1,0.6,0.0,0.0,WIN-SHIPPED,gram + cholesky fp64; 0.1172 ms; ms from transcript,630e79c,630e79c
+paged-attention,memory-bound,B=8 H=32 S=2048 D=128 bs=16,134217728,536870912,0.25,48.19,,50,,0.2,NEGLIGIBLE,paged KV decode flash; 0.05 TFLOPS; ms from transcript,b9a73a9,b9a73a9
+paged-chunked-prefill-attention,mixed,32 seqs mixed S<=4096 Hq=32 D=128,17222860800,33638400,512.00,167.228,,390,,1.3,VERIFIED,chunked prefill + decode mix; 0.39 TFLOPS; ms from sweep-verdict,56c6b07,56c6b07
+parallel-merge,memory-bound,M=N=25M,50000000,600000000,0.08,4.9876,107,10.0,39.2,0.0,WIN-SHIPPED,binary co_rank partition + merge; 4.9876 ms post-fix; ms from transcript,ee69b4a,ee69b4a
+ppo-clipped-surrogate-loss,memory-bound,B=256 S=16384,16777216,33554432,0.50,0.1916,263,87.6,96.3,0.3,FIXED-HYGIENE,clipped ratio objective; 263 GB/s; ms from sweep-verdict,b694836,b694836
+prefix-sum,memory-bound,N=250000,500000,2000000,0.25,0.0186,107.4,26.9,39.3,0.1,WIN-SHIPPED,scan in+out 8B/elt; 107.4 GB/s (2-level scan latency-bound); ms from round-1-5 report,ed339c0,ed339c0
+radix-sort,compute-bound,N=50M,1600000000,1200000000,1.33,41.630,28.8,38.4,10.5,0.1,NEGLIGIBLE,8-pass LSD radix (separate problem); 41.63 ms; ms from sweep-verdict,a6a55e6,a6a55e6
+rainbow-table,compute-bound,N=5M R=10,,160000000,,0.133,301,,110.3,,NO-GO,hash chain + reduce — no FLOPs derivable (hash ops); 301 GB/s L2-warm; ms from sweep-verdict,7e813fc,7e813fc
+reduction,memory-bound,N=4.19M,8388608,33554432,0.25,0.0155,1081,541.2,396.0,1.7,WIN-SHIPPED,2 ops/elt (add into acc); 2 streams x4B; 1081 GB/s is L2-warm; ms from round-1 report,de1c3bf,de1c3bf
+relu,memory-bound,N=25M,25000000,200000000,0.12,0.823,243,30.4,89.0,0.1,NO-GO,1 op/elt; 2 streams x4B (in+out); 243-256 GB/s recorded; ms from sweep-verdict,5774605,5774605
+reverse-array,memory-bound,N=25M,25000000,200000000,0.12,0.723,268,34.6,98.2,0.1,NO-GO,1 op/elt reversed read; 268-277 GB/s; ms from sweep-verdict,57110e7,57110e7
+rgb-to-grayscale,memory-bound,2048x2048,12582912,67108864,0.19,0.2676,250.7,47.0,91.8,0.2,NO-GO,3 mul+2 add/px = 5 ops/px; 12B in + 4B out; 250.7 GB/s; ms from round-1-5 report,61dc2d5,61dc2d5
+rms-norm-backward,mixed,N=16384 C=4096,268435456,805306368,0.33,3.923,171,68.4,62.6,0.2,WIN-SHIPPED,dx + dw partials float4; 171 GB/s; ms from sweep-verdict,f947ede,f947ede
+rms-normalization,memory-bound,N=16.7M C=512,50331648,201326592,0.75,0.8929,225.5,26.0,82.6,0.1,WIN-SHIPPED,"sumsq + rsqrtf apply; 0.8929 ms at N=16.7M (225.5 GB/s, 83% of wall); 16x win was at N=5000 (launch-bound); ms from round-1 report",5f0fd11,5f0fd11
+rmsnorm-w8a8-linear,compute-bound,4096^3 int8,137438953472,100663296,1365.33,22.301,,6160,,19.9,WIN-SHIPPED,fused RMSNorm quant + dp4a GEMM; 6.16 TFLOPS; ms from sweep-verdict,4bc2918,4bc2918
+rope-embedding,memory-bound,M=1M D=128,536870912,16777216,32.00,8.8544,242.5,60.6,88.8,0.2,WIN-SHIPPED,rotate_half; 3 tables in + 1 out; 242.5 GB/s; ms from round-1-5 report,3600fab,3600fab
+row-argmax,memory-bound,B=256 V=128000,65536000,131072000,0.50,0.559,234,,85.7,,NO-GO,1 cmp + idx op/elt warp-per-row; 234 GB/s,4a064fd,4a064fd
+scatter-add,memory-bound,N=1M D=128 M=50k,256000000,512000000,0.50,5.798,88.3,44.2,32.3,0.1,VERIFIED,atomicAdd roofline (128M atomics); 5.798 ms; ms from transcript,a391997,a391997
+segmented-prefix-sum,memory-bound,N=50M,100000000,600000000,0.17,6.6266,90.6,15.1,33.2,0.0,WIN-SHIPPED,scan read + flag read + write ~12B/elt; 6.6266 ms post-cache; ms from transcript,5439a5c,5439a5c
+shared-prefix-attention,compute-bound,B=16 H=32 shared+S D=128,536870912,2147483648,0.25,144.0,,350,,1.1,VERIFIED,regblock 64x32 shared-prefix; 162.5 ms/call; ms from transcript,d4c0d14,d4c0d14
+sigmoid,memory-bound,N=50M,50000000,400000000,0.12,1.612,248,31.0,90.8,0.1,NO-GO,1 op/elt (exp); 248 GB/s; ms from sweep-verdict,7ab503a,7ab503a
+silu,memory-bound,N=50K,50000,400000,0.12,1.184,0.3,0.0,0.1,0.0,VERIFIED,1 op/elt; launch-bound at this size (0.0079 ms); ms from transcript,05cd167,05cd167
+simple-inference,compute-bound,batch=1000 in=512 out=256,262144000,3596288,72.89,0.0984,,2600,,8.4,WIN-SHIPPED,single linear layer regblock; 2.60 TFLOPS; ms from round-1-5 report,a9da0c4,a9da0c4
+sliding-window-attn,memory-bound,M=5000 w=65 d=128,83200000,7680000,10.83,1.242,,70,,0.2,VERIFIED,block-per-row window-staged; 0.07 TFLOPS; traffic-bound 330 MB; ms from transcript,56c6b07,56c6b07
+softcapped-sliding-window-attention,compute-bound,Hq=16 Hkv=4 S=4096 w=1024 D=64,8589934592,25165824,341.33,16.873,,510,,1.6,VERIFIED,tanh-softcap window flash; 0.51 TFLOPS; ms from sweep-verdict,5b4ffc3,5b4ffc3
+softmax,memory-bound,N=500K,1500000,6000000,0.25,0.0206,290.7,72.8,106.5,0.2,WIN-SHIPPED,online max+sum pass1 reads N; pass2 reads+writes N = 12B/elt; 290.7 GB/s eff; ms from round-1 report,81ace54,81ace54
+softmax-attention,memory-bound,M=512 N=256 D=128,67108864,1048576,64.00,0.2140,,313.6,,1.0,VERIFIED,flash lane-per-key; 313.6 GFLOPS,7efbac5,7efbac5
+softmax-attention-backward,compute-bound,M=8192 N=4096 D=128,21474836480,423624704,50.69,9.4158,416,,152.4,,WIN-SHIPPED,"5 GEMMs (dP,dV,dS,dQ,dK); 9.4158 ms post-cache",6e1d6c9,6e1d6c9
+sorting,compute-bound,N=50M,1300000000,1200000000,1.08,0.451,2660.8,2882.5,974.7,9.3,WIN-SHIPPED,8-pass LSD radix; 0.451 ms post-cache (2218 Mkeys/s); ms from transcript,53fd382,53fd382
+sparse-matrix-dense-matmul,memory-bound,M=4096 N=2048 K=512 35% dense,3371549327.36,97307852.8,34.65,0.9552,,3147,,10.2,NO-GO,dense regblock (A 33% nonzero stored dense); 3.15 TFLOPS eff vs raw 12.9,15ef79f,15ef79f
+sparse-matrix-vector-multiplication,memory-bound,M=1000 N=10000 dense-view,20000000,40044000,0.50,0.1383,289.5,,106.0,,WIN-SHIPPED,dense-view warp-per-row; 289.5 GB/s,02ff2b0,02ff2b0
+speculative-decoding-verification,latency-bound,B=64 T=8 V=32768,33554432,16777216,2.00,0.1064,157.7,315.4,57.8,1.0,VERIFIED,parallel CDF crossing search; 0.1064 ms latency-bound; ms from transcript,5bb0e50,5bb0e50
+speculative-tree-attention,compute-bound,tree-masked T=256 H=32,268435456,4194304,64.00,18.329,,240,,0.8,NEGLIGIBLE,tree-masked attention; 0.24 TFLOPS; ms from sweep-verdict,56c6b07,56c6b07
+split-kv-attention-reduction,memory-bound,splits=128 H=64 D=128,2097152,8388608,0.25,0.0140,148,149.8,54.2,0.5,VERIFIED,cross-split merge; 148 GB/s effective; ms from transcript,e5d7d4e,e5d7d4e
+ssm-selective-scan,latency-bound,B=4 S=4096 dm=512 dst=16,268435456,67108864,4.00,2.4267,27.7,110.6,10.1,0.4,VERIFIED,"warp-per-(b,d) serial scan; 2.4267 ms; ms from transcript",e5d7d4e,e5d7d4e
+stream-compaction,memory-bound,N=50M,100000000,600000000,0.17,4.0902,146.7,24.4,53.7,0.1,WIN-SHIPPED,flag read + scan + compact write ~12B/elt; 4.0902 ms post-cache; ms from transcript,44598a6,44598a6
+subarray-sum,memory-bound,N=100M,100000000,400000000,0.25,1.511,246,66.2,90.1,0.2,NO-GO,1 add/elt prefix form; 1 stream x4B; 246-265 GB/s; ms from sweep-verdict,6acc478,6acc478
+swiglu,memory-bound,N=100K,100000,1200000,0.08,0.474,2.5,0.2,0.9,0.0,VERIFIED,"3 streams (gate,up read; out write) x4B; launch-bound; ms from transcript",5f99c95,5f99c95
+swiglu-mlp-block,compute-bound,M=8192 d_model=4096 d_ffn=11008,1477468749824,1350565888,1093.96,28.152,,6410,,20.7,WIN-SHIPPED,gate/up GEMMs + SwiGLU + down GEMM; 6.41 TFLOPS; ms from sweep-verdict,177335f,177335f
+token-embedding-layer,memory-bound,B=32 T=512 V=30000 D=768,12582912,100663296,0.12,0.4234,227,29.7,83.2,0.1,VERIFIED,gather + pos add; 227 GB/s; ms from transcript,92ffffb,92ffffb
+top-k-selection,compute-bound,N=50M k=100,50000000,400000000,0.12,33.7195,11.9,1.5,4.4,0.0,NEGLIGIBLE,histogram + place selection; 33.72 ms; ms from transcript,ae37133,ae37133
+top-p-sampling,latency-bound,V=50000,327680,786432,0.42,3.6896,0.2,0.1,0.1,0.0,WIN-SHIPPED,softmax+sort+cumsum+race; 3.6896 ms (1.28x shipped); ms from round-1-5 report,27a8cfa,27a8cfa
+turboquant-attention,compute-bound,B=8 S=512 D=128 C=256,1048576,786432,1.33,0.28,,980,,3.2,FIXED-HYGIENE,codebook-quantized Q attention; 0.98 TFLOPS; ms from transcript,1af75e5,1af75e5
+value-clipping,memory-bound,N=100K,100000,800000,0.12,1.187,0.7,0.1,0.3,0.0,VERIFIED,2 comparisons+select ~3 ops/elt; launch-bound (0.0056 ms); ms from transcript,605eb3c,605eb3c
+varlen-causal-attention,memory-bound,varlen T=8192 d=64,2147483648,4194304,512.00,0.6060,,530,,1.7,VERIFIED,warp-per-row varlen causal; ~0.53 TFLOPS effective; ms from transcript,064e37f,064e37f
+vector-addition,memory-bound,N=25M,25000000,300000000,0.08,1.2570,239,19.9,87.5,0.1,NO-GO,1 op/elt; 3 streams x4B; 239-243 GB/s; ms from sweep-verdict,7983b41,7983b41
+vit-patch-embedding,compute-bound,B=8 224^2 P=16 D=384,924844032,8417280,109.87,0.1919,,,,,WIN-SHIPPED,patch embed GEMM; 3.8x post-cache 0.1919 ms,49857f2,49857f2
+weight-dequantization,memory-bound,8192x8192 T=128,67108864,335544320,0.20,2.341,229,28.7,83.9,0.1,NO-GO,1 op/elt; int8 in + fp32 out + scales = 5B/elt; 229 GB/s; ms from sweep-verdict,8f71fe3,8f71fe3
