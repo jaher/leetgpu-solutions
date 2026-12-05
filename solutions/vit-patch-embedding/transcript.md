@@ -79,3 +79,11 @@ v1 vs v2 max diff: 0
   D=192 perf shape (launch-bound).
 - **Checklist**: vectorized I/O — evaluated (weights only; patch-gather strided) ✓;
   regblock ✓; separate-tokens buffer ✓ (in-place race fix from the original session).
+
+## Efficiency sweep round 10 (2026-12-05)
+
+Shipped solve() probed directly: baseline **0.7339 ms** (bench.cu
+carries its own variant copies measuring 2.82/3.41 for different
+pipelines). Pathology: two per-call `cudaMalloc`/`cudaFree` pairs
+(patches + tokens). Fixed with the cached-workspace pattern. Re-probe:
+**0.1919 ms (3.8x)**. CUDA harness bar PASS.
