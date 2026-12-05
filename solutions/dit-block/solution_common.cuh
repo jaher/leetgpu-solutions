@@ -394,6 +394,92 @@ dit_scaleadd_kernel(const float* __restrict__ x, const float* __restrict__ y,
     out[i] = x[i] + g[(size_t)b * 3072 + (i % 512)] * y[i];
 }
 
+// fused grid.z = (B*H) variant: one launch for all batch/head pairs
+// (round-6 sweep winner over 32 serialized launches)
+__global__ void __launch_bounds__(128)
+dit_attn_kernel_bh(const float* __restrict__ QKV, float* __restrict__ O,
+                   int T, int B, float scale) {
+    const int warp = threadIdx.x >> 5;
+    const int lane = threadIdx.x & 31;
+    const int m = blockIdx.x * AT_ROWS + warp;
+    const bool row_ok = (m < T);
+    const int d4 = 16;
+    extern __shared__ float dyn[];
+    float* sK = dyn;
+    float* sV = dyn + AT_KV * 64;
+    const int b = blockIdx.z / 8;
+    const int head = blockIdx.z % 8;
+    const int qbase = (size_t)b * T * 1536 + head * 64;
+    float m_run = -INFINITY, L_run = 0.0f;
+    float acc[64];
+    #pragma unroll
+    for (int i = 0; i < 64; i++) acc[i] = 0.0f;
+    for (int n0 = 0; row_ok && n0 < T; n0 += AT_KV) {
+        const int kn = min(AT_KV, T - n0);
+        for (int idx = threadIdx.x; idx < kn * d4; idx += blockDim.x) {
+            int r = idx / d4, c4 = idx % d4;
+            ((float4*)sK)[r * d4 + c4] =
+                ((const float4*)(QKV + (size_t)(b * T + n0 + r) * 1536 + 512 + head * 64))[c4];
+            ((float4*)sV)[r * d4 + c4] =
+                ((const float4*)(QKV + (size_t)(b * T + n0 + r) * 1536 + 1024 + head * 64))[c4];
+        }
+        __syncthreads();
+        int k_idx = n0 + lane;
+        if (k_idx < T) {
+            const float4* k4 = (const float4*)(sK + lane * 64);
+            const float4* v4 = (const float4*)(sV + lane * 64);
+            const float4* q4 = (const float4*)(QKV + (size_t)(b * T + m) * 1536 + head * 64);
+            float part = 0.0f;
+            for (int c = 0; c < d4; c++) {
+                float4 qv = q4[c];
+                float4 kv = k4[c];
+                part += qv.x * kv.x + qv.y * kv.y + qv.z * kv.z + qv.w * kv.w;
+            }
+            float score = part * scale;
+            float mn = fmaxf(m_run, score);
+            float e = __expf(score - mn);
+            float rs = (m_run == -INFINITY) ? 0.0f : __expf(m_run - mn);
+            L_run = L_run * rs + e;
+            for (int c = 0; c < d4; c++) {
+                float4 vv = v4[c];
+                acc[4*c+0] = acc[4*c+0] * rs + e * vv.x;
+                acc[4*c+1] = acc[4*c+1] * rs + e * vv.y;
+                acc[4*c+2] = acc[4*c+2] * rs + e * vv.z;
+                acc[4*c+3] = acc[4*c+3] * rs + e * vv.w;
+            }
+            m_run = mn;
+        }
+        __syncthreads();
+    }
+    for (int off = 16; off > 0; off >>= 1) {
+        float mo = __shfl_down_sync(0xffffffffu, m_run, off);
+        float Lo = __shfl_down_sync(0xffffffffu, L_run, off);
+        float mn = fmaxf(m_run, mo);
+        float rs = (mn == -INFINITY) ? 0.0f : __expf(m_run - mn);
+        float rso = (mn == -INFINITY) ? 0.0f : __expf(mo - mn);
+        L_run = L_run * rs + Lo * rso;
+        for (int c = 0; c < d4; c++) {
+            float a0 = acc[4*c+0], a1 = acc[4*c+1], a2 = acc[4*c+2], a3 = acc[4*c+3];
+            float b0 = __shfl_down_sync(0xffffffffu, a0, off);
+            float b1 = __shfl_down_sync(0xffffffffu, a1, off);
+            float b2 = __shfl_down_sync(0xffffffffu, a2, off);
+            float b3 = __shfl_down_sync(0xffffffffu, a3, off);
+            acc[4*c+0] = a0 * rs + b0 * rso;
+            acc[4*c+1] = a1 * rs + b1 * rso;
+            acc[4*c+2] = a2 * rs + b2 * rso;
+            acc[4*c+3] = a3 * rs + b3 * rso;
+        }
+        m_run = mn;
+    }
+    if (lane == 0 && row_ok) {
+        float invL = 1.0f / L_run;
+        float* o = O + (size_t)(b * T + m) * 512 + head * 64;
+        for (int c = 0; c < d4; c++)
+            ((float4*)o)[c] = make_float4(acc[4*c+0] * invL, acc[4*c+1] * invL,
+                                          acc[4*c+2] * invL, acc[4*c+3] * invL);
+    }
+}
+
 // x, c, weights, output are device pointers
 extern "C" void solve(const float* x, const float* c, const float* weights,
                       float* output, int batch_size, int seq_len) {
@@ -417,14 +503,12 @@ extern "C" void solve(const float* x, const float* c, const float* weights,
     // 3. QKV GEMM (B*T, 512)·(512, 1536)
     dit_gemm_tb_kernel<<<dim3(1536 / GN, (B * T + GB - 1) / GB), tblk>>>(
         h, weights + D_WQKV, weights + D_BQKV, qkv, B * T, C, 1536);
-    // 4. attention per (b, head)
+    // 4. attention — one fused launch over all (batch, head) pairs
     {
         float scale = 0.125f;
         int smem = 2 * AT_KV * 64 * 4;
-        for (int b = 0; b < B; b++)
-            for (int head = 0; head < 8; head++)
-                dit_attn_kernel<<<(T + AT_ROWS - 1) / AT_ROWS, 128, smem>>>(
-                    qkv, attn, T, b, head, scale);
+        dim3 agrid((T + AT_ROWS - 1) / AT_ROWS, 1, B * 8);
+        dit_attn_kernel_bh<<<agrid, 128, smem>>>(qkv, attn, T, B, scale);
     }
     // 5. output projection
     dit_gemm_tb_kernel<<<dim3(C / GN, (B * T + GB - 1) / GB), tblk>>>(

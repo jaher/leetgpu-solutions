@@ -91,3 +91,13 @@ ms at half the tokens; this has 2048-wide MLP + adaLN).
 - **32 sequential flash launches at B·H = 32 cost ~8 ms of the 25** — the
   per-(batch,head) loop is the same pattern as #74's 12 launches; batching
   heads into grid.z is mechanical and documented.
+
+## Efficiency sweep round 6 (2026-12-05)
+
+Baseline re-measure: **24.516 ms** (bench.cu at B=4, T=1024). The
+transcript's documented next step — fusing the 32 serialized per-(batch,
+head) flash launches into one grid.z = (B*H) launch — implemented:
+`dit_attn_kernel_bh` derives (b, head) from blockIdx.z. Re-bench:
+**22.940 ms (-6.4%, 1.50 TFLOPS)**. The 8 per-call workspace cudaMallocs
+measure <1% of total (NEGLIGIBLE at 24.5 ms per the round-6 protocol);
+left as-is. CUDA harness bar PASS.
