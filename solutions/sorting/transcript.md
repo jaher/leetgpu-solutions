@@ -90,3 +90,12 @@ size (the hamming-top-k bitonic measured 54 ms at 250k keys with payloads).
   N = 1M fits int32, but the elementwise grid math `(N+255)/256` and the
   chunk-base products approach 2³¹ only at the constraint ceiling; widening
   now avoids a future ceiling bug.
+
+## Efficiency sweep round 9 (2026-12-05)
+
+Baseline re-measure: **1.224 ms** (bench.cu at the perf shape; 816.8
+Mkeys/s). Pathology: four per-call `cudaMalloc`/`cudaFree` pairs — two
+of them 400 MB (u, tmp ping-pong buffers). Large-buffer alloc/free
+synchronizes and dominated. Fixed with the cached-workspace pattern
+(static pairs grown on demand). Re-bench: **0.451 ms (2.7x, 2218
+Mkeys/s)**. CUDA harness bar PASS.

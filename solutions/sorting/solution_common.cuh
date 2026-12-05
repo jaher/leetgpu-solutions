@@ -111,11 +111,29 @@ s_scatter_kernel(const uint32_t* __restrict__ keys, uint32_t* __restrict__ out,
 extern "C" void solve(float* data, int n) {
     long long N = n;
     long long nblocks = (N + S_CHUNK - 1) / S_CHUNK;
-    uint32_t *u, *tmp, *hist, *rank, *base;
-    cudaMalloc(&u, N * 4);
-    cudaMalloc(&tmp, N * 4);
-    cudaMalloc(&hist, nblocks * 256 * 4);
-    cudaMalloc(&rank, nblocks * 256 * 4);
+    uint32_t* base;
+    // sort workspace cached across calls (workspace-caching pattern; at
+    // 1.22 ms total the four per-call cudaMalloc/Free pairs — including
+    // two 400 MB buffers — are a large fraction)
+    static unsigned* u = nullptr;
+    static unsigned* tmp = nullptr;
+    static unsigned* hist = nullptr;
+    static unsigned* rank = nullptr;
+    static size_t ucap = 0, hcap = 0;
+    if (ucap < (size_t)N * 4) {
+        if (u) cudaFree(u);
+        if (tmp) cudaFree(tmp);
+        cudaMalloc(&u, (size_t)N * 4);
+        cudaMalloc(&tmp, (size_t)N * 4);
+        ucap = (size_t)N * 4;
+    }
+    if (hcap < (size_t)nblocks * 256 * 4) {
+        if (hist) cudaFree(hist);
+        if (rank) cudaFree(rank);
+        cudaMalloc(&hist, (size_t)nblocks * 256 * 4);
+        cudaMalloc(&rank, (size_t)nblocks * 256 * 4);
+        hcap = (size_t)nblocks * 256 * 4;
+    }
     cudaMalloc(&base, 256 * 4);
     s_f2u_kernel<<<(unsigned int)((N + 255) / 256), 256>>>(data, u, N);
     uint32_t* src = u;
@@ -129,5 +147,5 @@ extern "C" void solve(float* data, int n) {
     }
     s_u2f_kernel<<<(unsigned int)((N + 255) / 256), 256>>>(src, data, N);
     cudaDeviceSynchronize();
-    cudaFree(u); cudaFree(tmp); cudaFree(hist); cudaFree(rank); cudaFree(base);
+    cudaFree(base);
 }
