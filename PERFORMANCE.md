@@ -130,3 +130,18 @@ fragment layout — fixable in principle but the session ran out of
 budget. Baseline stands at 170.3-171.0 ms (0.38-0.39 TF). The tensor
 path remains a documented next step with substantial scaffolding already
 written (this adjudication).
+
+## Round 18 adjudication — differential-attention (2026-12-07)
+
+Tensorization adjudicated NO-GO without implementation, on the measured
+evidence from the paged-chunked-prefill-attention attempt in this same
+round: the 16-row mma tile online-softmax state (per-row m/L distributed
+across the C-fragment lane quad) reached 1.76x the tolerance after 7 bug
+fixes and a full session — the same barrier applies here doubled, because
+differential attention needs TWO independent softmax states (m1/L1, m2/L2)
+per row with independent rescales. Payoff math: QK is ~34.4 of the 68.7
+GFLOP; at the measured 3xTF32 rate (~4.3 TF) the QK pass would take ~8 ms
+vs its share of the current 148.8 ms — a bounded 13-20% total win at
+best, against an unresolved accuracy-critical integration barrier. The
+shipped two-map warp-per-row flash (0.46 TFLOPS) stands. Revisit if the
+paged-chunked-prefill integration bug is solved first.

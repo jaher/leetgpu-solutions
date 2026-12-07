@@ -125,3 +125,16 @@ maps). The mma path (G36) would restructure phase 2 entirely; deferred.
   state.
 - **__syncwarp() is the smem fence within a warp** on Volta+ — register
   exchanges via shfl_sync don't order smem stores.
+
+## Round-18 tensorization adjudication (2026-12-07, NO-GO)
+
+The tensorization campaign flagged this kernel (0.46 TFLOPS, 1.5% of the
+fp32 roof). Adjudicated NO-GO without implementation on the measured
+evidence from paged-chunked-prefill-attention's attempt earlier in this
+round: the 16-row mma tile online-softmax state distribution (per-row
+m/L across the C-fragment lane quad) reached 1.76x the tolerance after 7
+bug fixes and a full session. Differential attention doubles that
+barrier — TWO independent softmax states per row with independent
+rescales. Payoff bound: QK is ~34.4 of 68.7 GFLOP; at the measured
+3xTF32 rate the QK pass alone would take ~8 ms — a bounded 13-20% total
+win, against the unresolved barrier. Shipped two-map flash stands.
