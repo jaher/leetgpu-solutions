@@ -145,3 +145,32 @@ vs its share of the current 148.8 ms — a bounded 13-20% total win at
 best, against an unresolved accuracy-critical integration barrier. The
 shipped two-map warp-per-row flash (0.46 TFLOPS) stands. Revisit if the
 paged-chunked-prefill integration bug is solved first.
+
+## Round 18 adjudication — shared-prefix-attention (2026-12-07)
+
+Tensorization attempted and measured to NO-GO (baseline 161.3–162.2 ms,
+v17 CUDA-core regblock 64x32). Tolerance gate first: plain tf32 excluded
+(1e-3-class vs the 1e-4 abs+rel bar); 3xTF32 (mma.sync m16n8k8 tf32,
+available on sm_121) PASSES precision — 4.0e-06 worst score error vs fp64,
+1.2e-07 end-to-end spot. Three tensor designs measured at the perf shape
+(B=16 H=32 P=4096 L=256 D=128, best-of-5 under flock):
+
+1. Materialized-scores pipeline (3xTF32 QK GEMMs → Sp/Ss → fp32
+   softmax+PV): the softmax+PV walk ALONE measured 236.9 ms — the
+   2.1 GB Sp round trip plus the Vp re-read — before adding the 48.2 ms
+   measured 3xTF32 prefix-QK (2.85 TF effective small-tile rate). ≥285 ms
+   total, −76%.
+2. Fused mma 32x32, 128 threads, 1 block/SM (57.7 KB smem): 332.9 ms
+   (−105%), correctness exact (1.2e-07).
+3. Fused mma 32x16, 2 blocks/SM (37.2 KB smem): 184.7 ms (−13.9%) — the
+   best tensor point and still a clear loss.
+
+Root cause: the shipped score phase is register-blocked FMA with 3
+blocks/SM and no fragment round trip; every mma variant pays 3× issue
+rate (the split), a tf32 trunc per operand load, an 8-float fragment→smem
+store before the row-major fp32 softmax, and 1–2 blocks/SM occupancy.
+En-route fix (probe tree only, reverted): the suffix score plane's row+8
+store guard was missing, clobbering the next bh plane's row 0 (harness
+case (4,2,16,1,8) failed at err/tol 7874). Named next step: none
+viable — 3 blocks/SM requires sQ out of smem, and global A-fragments
+measured 2.3× slower GEMM rate. Shipped kernel stands.

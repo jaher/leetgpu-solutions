@@ -175,3 +175,45 @@ rationale in source: rows have stride head_dim and head bases are
 b*H*D + h*D, so head_dim % 4 != 0 misaligns every float4 tile stage and O
 store. The warp-scalar kernel covers head_dim % 4 != 0; the perf shape
 D=128 always takes the float4 path. Harness PASS.
+
+## Round-18 tensorization adjudication (2026-12-07, NO-GO with numbers)
+
+The round-18 campaign (roofline: this problem at 1.1% of FP32 tensor roof,
+162 ms CUDA-core) prompted a full tensorization attempt. Tolerance gate
+first: the 1e-4 abs+rel bar excludes plain tf32 (1e-3-class measured) and
+fp16; **3xTF32 split-precision passes** — mma.sync m16n8k8 tf32 (available
+on sm_121, unlike sm_90 where ptxas rejects it) with the
+matrix-multiplication 3-pass scheme measured 4.0e-06 worst score error vs
+fp64 on tile-0 and 1.2e-07/6.3e-08 end-to-end spot checks (bar 1e-4).
+Precision was never the blocker. Three designs, all measured at the perf
+shape (B=16 H=32 P=4096 L=256 D=128, GB10, flock-serialized, best-of-5):
+
+| design | ms/call | vs shipped 162.2 | notes |
+|---|---|---|---|
+| v17 CUDA-core regblock 64x32 (shipped) | **161.3–162.2** | — | 3 blocks/SM, no fragment round trip |
+| materialized-scores pipeline (3xTF32 GEMMs → Sp/Ss buffers → fp32 softmax+PV kernel) | ≥ 236.9 + 48–51 | −46% or worse | softmax+PV walk alone measured 236.9 ms (Sp 2.1 GB round trip + Vp re-read); the 3xTF32 prefix-QK probe adds 48.2 ms at its 2.85 TF effective small-tile rate |
+| fused mma 32x32, 128 thr, 1 block/SM (57.7 KB smem) | 332.9 | −105% | correctness perfect (1.2e-07); occupancy collapse + fragment→smem score write |
+| fused mma 32x16, 128 thr, 2 blocks/SM (37.2 KB smem) | 184.7 | −13.9% | the best tensor point; still loses to pure CUDA-core FMA |
+
+Why the tensor path cannot win here: the shipped kernel's score phase is
+pure register-blocked FMA with scores never leaving registers/smem in
+fragment layout — no tf32 truncation, no 3-pass repetition, no 8-float
+fragment stores, and 3 blocks/SM. Every mma variant pays 3× the issue
+rate for the split, a trunc per operand load, and a fragment→smem handoff
+before the (fp32, row-major) softmax can consume scores; the smem budget
+for the 3xTF32 fragments + Q band forces 1–2 blocks/SM vs the shipped 3.
+The gap between 184.7 and 162.2 is exactly that overhead.
+
+Also fixed en route (never shipped): the uncommitted round-18 probe tree
+had a suffix-plane overrun (row+8 store guard missing → tail-band key
+columns clobbered the next bh plane; harness case (4,2,16,1,8) failed at
+err/tol = 7874) — root-caused and fixed in the probe tree, then the whole
+tensor path was reverted per this adjudication. sm_90a/sm_100a
+compile-checks pass on the shipped form; the raw-mma variant would have
+needed a WMMA fallback for sm_90 (matrix-multiplication precedent).
+
+Verdict: **NO-GO** — shipped CUDA-core v17 stands as the measured winner.
+Named next step (documented, not built): a 3 blocks/SM mma design would
+need the Q band out of smem (global A-fragment loads, measured 2.3× slower
+GEMM rate) — no configuration both keeps occupancy and avoids the
+fragment overhead.
