@@ -101,3 +101,73 @@ the only M×I tensor written.
   not a kernel variant** — `W + I` for the up half with the same 2I row
   stride. The #93 (out,in)-vs-(in,out) trap doesn't apply here; the
   statement's layout table is explicit.
+
+## Round 18 — 3xTF32 tensorization (2026-12-07, WIN-SHIPPED)
+
+Tensorized the gate-up GEMM with the matrix-multiplication mma.sync 3xTF32
+scheme. Baseline (CUDA-core two-B-tile regblock + Hilbert): **83.8-83.9 ms /
+8.8 TFLOPS** under flock, best of 5, nvcc -O2 -arch=sm_121. Shipped:
+**54.7 ms / 13.50 TFLOPS (1.53x, -34.8%)**.
+
+**Tolerance gate first (rule 1).** The statement bans plain TF32/FP16
+products; the probes made it precise:
+- Scalar tf32 emulation (cvt.rna.tf32 both operands) vs the fp64 reference:
+  the perf-shape data (nds(0,0.03) — gates only ±0.2) passes with err/tol
+  0.000 at 3 seeds, BUT the harness's small-H cases FAIL: neg-gate (H=8)
+  err/tol 1.39-1.71, big-gates (H=16) 1.14-2.37. The failing cells are
+  near-cancellation UP-dot values (|u| ≈ 0.008) amplified by silu(gate):
+  tf32's sqrt(H)·|xw|·2^-11 truncation noise lands directly on the 2e-3
+  absolute floor. This is the statement's "exceed the tolerance" made
+  concrete — and it is NOT about the ±20 gates, it is about cancellation
+  cells at small H.
+- 3xTF32 (Ah·Bh + Ah·Bl + Al·Bh, ~2^-21 per product): err/tol 0.000 on ALL
+  six spec-case shapes (full-cell sweeps, emulated) and the perf shape at 3
+  seeds vs the fp32-sequential reference (the harness's perf-shape class).
+  No shape dispatch — 3xTF32 everywhere.
+- A 2-pass variant (Ah·(Bh+Bl), B-exact) was analyzed and rejected without
+  code: the residual Al·B error keeps the same 2^-11 order on the A side —
+  a 2x error cut where ~100x is needed.
+
+**Design** (solution_sm121.cu; sm_90/sm_100 keep the CUDA-core regblock in
+solution_common.cuh — mma.sync tf32 PTX is ptxas-rejected on sm_90 per the
+matrix-multiplication probes, and no H100/B200 is available to tune a WMMA
+variant): 128x64 output tile, 256 threads (8 warps, one 16-row band each,
+8 m16n8 fragments), TWO accumulator sets (gate, up) sharing the same A
+fragments — the #84 two-B-tile trick at fragment level; 6 mma per fragment
+per k8-chunk (3 passes x 2 sets). BK=32 k-block, 2-stage cp.async pipeline
+(3 stages need 104 KB > the GB10's 99 KB optin cap at this tile), A
+XOR-swizzled in-row, B tiles +8 padded (72*4 = 288 = 18*16, 16B-aligned),
+Hilbert tile rasterization (host-precomputed, same d2xy as the regblock).
+Correction accumulators merge ONCE per k-block (the T52 trap); the A hi/lo
+split is NOT hoisted across fragments (measured 55.0 no-hoist vs 55.5 hoist
+— the compiler schedules the cvts, the hoist's 32 registers cost more).
+The 3xTF32 correction term Al·Bgl/Al·Bul is dropped (2^-22, standard).
+
+**Measured variants (all under flock, best of 5, spec-verified before bench):**
+
+| variant | ms | TFLOPS |
+|---|---|---|
+| baseline regblock + Hilbert (shipped pre-round-18) | 83.8-83.9 | 8.81 |
+| tf32 WMMA m16n16k8, 64x64 (plain tf32, fails neg-gate/big-gates) | — | (correct on perf shape only) |
+| 3xTF32 mma.sync 64x64, 128 threads, 3-stage, no Hilbert | 91.8 | 8.05 |
+| — same, plain-tf32 single-pass probe (isolates the 3-pass tax) | 91.1 | 8.11 |
+| 3xTF32 64x64, 256 threads (warp-pair row bands), 3-stage, no Hilbert | 91.9 | 8.04 |
+| 3xTF32 64x64, 128 threads, 3-stage, + Hilbert | 65.9 | 11.20 |
+| 3xTF32 64x64, 256 threads, 3-stage, + Hilbert | 56.9 | 12.99 |
+| **3xTF32 128x64, 256 threads, 2-stage, + Hilbert (SHIPPED)** | **54.7-55.5** | **13.3-13.5** |
+| — same, A-split hoisted across fragments | 55.5 | 13.32 |
+
+Reading: the single-pass tf32 probe at 91.1 ms proved the 3-pass mma tax is
+NOT the bottleneck at 64x64 — staging/sync overhead per k-block is, and the
+tile-size bump (4x FLOPs per block at 128x64, half the A re-reads, 2 stages)
+plus Hilbert recovered the full matrix-multiplication-class 13.3 TF rate.
+Without Hilbert the tensor kernel sits at 8.05 TF — the curve matters MORE
+here than on the regblock (8.8 TF there), because the 128-row tile halves
+the wave count over W.
+
+Verification: harness/test.sh all 7 cases PASS (example, 1x1x1, neg-gate,
+big-gates, odd, moderate, perf-shape sampled cells); multiarch sm_90a/
+sm_100a/sm_121 compile OK; tests/run_exercise.sh cuda:PASS triton:PASS
+pytorch:PASS (mojo leg platform-blocked — no mojo binary in this container,
+the pre-existing /tmp/p2env gap noted in EFFICIENCY_PASS.md; no mojo file
+touched). Bench 54.717 ms best of 5 (13.50 TFLOPS), -34.8% vs baseline.
