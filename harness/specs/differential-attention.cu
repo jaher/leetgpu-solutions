@@ -154,11 +154,6 @@ extern "C" int run_spec() {
         int S = 6, H = 2, d = 4;
         std::vector<float> Q((size_t)S*H*2*d), K((size_t)S*H*2*d), V((size_t)S*H*2*d);
         fill(Q, 1.0f); fill(K, 1.0f); fill(V, 1e-3f);
-        FILE* f = fopen("/tmp/dadebug/tinyv.bin", "wb");
-        fwrite(Q.data(), 4, Q.size(), f);
-        fwrite(K.data(), 4, K.size(), f);
-        fwrite(V.data(), 4, V.size(), f);
-        fclose(f);
         std::vector<float> lam = {0.3f, 0.6f};
         if (!run_case(Q, K, V, lam, S, H, d, 0.5f, "tiny-v")) return 1;
     }
