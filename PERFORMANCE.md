@@ -174,3 +174,42 @@ store guard was missing, clobbering the next bh plane's row 0 (harness
 case (4,2,16,1,8) failed at err/tol 7874). Named next step: none
 viable — 3 blocks/SM requires sQ out of smem, and global A-fragments
 measured 2.3× slower GEMM rate. Shipped kernel stands.
+
+## Round 18 adjudication — fused-moe-swiglu (2026-12-07)
+
+Tensorization attempted at the tolerance gate and adjudicated NO-GO before
+any kernel was written (baseline re-measured 53.982 ms best-of-5 under
+flock; runs 53.98–55.59). The harness compares the candidate against an
+fp32 SEQUENTIAL reference (k ascending per element) at 5e-3 abs +
+5e-4·|ref| — and at the perf shape (T=4096 H=1024 I=1408 E=16 K=2) the
+3-GEMM chain amplifies ANY arithmetic-path divergence ~500x into the
+near-zero-output tail:
+
+- plain tf32: FAILS outright — the small exact cases land 2.8x
+  (k2-small), 20.6x (empty-expert), 5.8x (odd-dims) over tol (emulated
+  full sweeps at harness rng order, /tmp/moe_probe.cu).
+- 3xTF32 (Ah·Bh + Ah·Bl + Al·Bh, T52 scheme): passes every small case
+  (err/tol ≤ 0.002) but FAILS the perf shape: 45,028 of 4,194,304
+  elements (1.07%) outside tol, worst 5106x. Mechanism: the tf32-trunc
+  delta (~2^-21/product) on the gate/up dots perturbs silu(g)·u by ~1e-3
+  abs on hid (~1e3-magnitude); the down dot sums 1408 of those into
+  ~2e-2–3e-1 abs output error — over the 5e-3 floor exactly where |ref|
+  is near zero. The mma.sync 8-lane partial-sum ORDER alone (measured on
+  a 1024-dot: rms 2.0e-5, max 1.9e-4 vs sequential) projects through the
+  same chain to ~0.03 rms / 0.27 max abs — the same failure class even
+  with exact products.
+- Partial-stage tensor paths project the same: stage-3-only (tensor
+  down) truncation ~1.9e-2 abs and stage-2-only (tensor gate/up, silu
+  amplified) ~2.2e-2 abs output error vs the 5e-3 floor at near-zero
+  refs — order-1e3–1e4 elements at risk, same 1%-class tail (extrap-
+  olated, not measured; the measured full-chain points above bound it).
+- The fp32 harness reference itself is 6.2x tol / 0.17 abs away from a
+  double-exact chain (207 bad of 1M at T=1024): the bar is PATH-MATCH,
+  not accuracy. The shipped CUDA-core regblock passes because its
+  per-element k order (kk ascending within MBK chunks, chunks ascending)
+  is bitwise the reference's order — err/tol 0.000.
+
+Any tensor path (different k-grouping, tf32-truncated operands) diverges
+from that path and fails the tail. Named next step: none viable under
+this harness comparison; revisit only if the spec's reference/tolerance
+changes. Shipped grouped 3-stage CUDA-core design stands at 1.28 TFLOPS.
