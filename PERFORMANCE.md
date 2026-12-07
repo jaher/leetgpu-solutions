@@ -110,3 +110,23 @@ held, flock WAITS — never work around it, one benchmark at a time, always.
   bulk and the remainder is handled by the smallest possible unit (GPU tail
   kernel for 1-D device data, in-kernel edge strips for 2-D+, overlapped CPU
   tail only for 1-D host-staged data).
+
+## Round 18 adjudication — paged-chunked-prefill-attention (2026-12-07)
+
+Tensorization attempt (3xTF32 WMMA QK for prefill chunks): ~6 variants
+debugged across one session; the closest reached 1.76x the tolerance
+(worst err/tol 1.76 vs the 1e-3+1e-3 bar) — the residual error sits in the
+cross-lane online-softmax state (per-lane m/L vs the C-fragment row
+distribution). Bugs found and fixed along the way: C-fragment layout
+(keys in the (lane&3)*2 slot, not lane>>2), A/B k-stride (t and t+4, not
+t and t+1), sL rescale race (32-lane RMW), sAcc init stride
+(PP_TF_THREADS_MAX vs the actual launch), missing >48KB smem opt-in
+(silent launch failure), PV key/column pairing (outer product, not
+element-wise). The validated pieces: the 16x16 3xTF32 score tile is
+EXACT (worst 0.000000 vs fp64 in isolation — /tmp/mmwork/score_tile.cu);
+the fp32 softmax/PV pass is the proven shipped machinery. The remaining
+integration bug (1.76x) is the warp-quad m/L distribution vs the
+fragment layout — fixable in principle but the session ran out of
+budget. Baseline stands at 170.3-171.0 ms (0.38-0.39 TF). The tensor
+path remains a documented next step with substantial scaffolding already
+written (this adjudication).

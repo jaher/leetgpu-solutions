@@ -99,3 +99,21 @@ so the merge needs per-token (m, L, acc) states; deferred.
   never cross block boundaries. A tile-crossing bug would read the
   WRONG physical block's data — plausible values, silent corruption;
   the zero-Q-with-9s case makes any such read scream.
+
+## Round-18 tensorization attempt (2026-12-07, adjudicated NO-GO-for-now)
+
+Attempted a 3xTF32 WMMA tensor path for the prefill chunks (PROBLEM.md
+forbids plain TF32/FP16 Q*K; 3xTF32 is the sanctioned fallback). The
+16x16 score tile was validated EXACT in isolation (worst 0.000000 vs a
+double-precision reference — the split-precision A/B layouts from
+matrix-multiplication transfer cleanly). The full kernel (paged staging +
+online softmax in fragment layout + fp32 PV) reached 1.76x the tolerance
+after fixing: the C-fragment key/row mapping (keys live in the (lane&3)*2
+slots), the A/B k-stride (t and t+4), an sL rescale race (32-lane RMW),
+an sAcc init stride bug, a missing >48 KB smem opt-in (silent launch
+failure — the kernel was never running), and the PV key/column pairing.
+The residual 1.76x error is in the cross-lane online-softmax state
+distribution. Reverted to the shipped kernel (harness PASS, 170.3-171.0
+ms re-confirmed). The tensor path stays a documented next step; the
+debugging scaffolding (mma layout probes in /tmp/mmwork/) is the
+starting point.
