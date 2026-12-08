@@ -70,3 +70,93 @@ block:
 - The two session-recurring launch bugs (1D launch on 2D-indexed kernels; un-
   initialized accumulate targets) now have standing checks: every `threadIdx.y` use
   gets a `dim3` launch audit, and every atomicAdd target gets a zeroing audit.
+
+## Round 18 — 3xTF32 tensorization (2026-12-08, WIN-SHIPPED)
+
+Tensorized the logits GEMM with the matrix-multiplication/gate-up 3xTF32
+mma.sync scheme, restructured into a **partial + merge split** so the mma
+loop carries no softmax state: the tensor kernel emits per-(row, v-chunk)
+PARTIALS (chunk max m_c, chunk exp-sum L_c at the chunk max) plus the
+target logit; a merge kernel runs the exact fp32 online LSE over the VC
+chunk partials per row; the shipped double-precision reduce finishes the
+mean. The softmax/CE math itself stays exact fp32 end to end (the round's
+"keep the epilogue exact" rule).
+
+**Tolerance gate first (rule 1).** The harness checks the final scalar at
+1e-3 + 1e-3·|want| against a double reference. Measured probes
+(/tmp/probe_tf32_acc.cu, /tmp/probe_tf32_only.cu, /tmp/probe_final.cu,
+D=1024 dots, 2026-12-08):
+- plain tf32 (both operands truncated): max abs error **4.9e-3** — over the
+  bar before the LSE even sees it. Excluded.
+- 3xTF32 (hi = tf32(x), lo = x - hi; Ah·Bh + Ah·Bl + Al·Bh): **1.7e-5**.
+- the SHIPPED fp32-sequential kernel's own accumulation noise: **2.5e-5** —
+  the same class. The mean-over-rows LSE contraction is benign (per-row
+  error ~3e-5 first-order, no amplification chain like fused-moe-swiglu's
+  500x tail). Gate: PASS by probe; end-to-end diffs measured below.
+
+**Design** (solution_sm121.cu; sm_90/sm_100 keep the CUDA-core regblock in
+solution_common.cuh — mma.sync tf32 PTX is ptxas-rejected on sm_90): one
+128×128 z-tile per block, 256 threads (8 warps, one 16-row band each, 16
+m16n8 column fragments), BK=32, **2-stage cp.async pipeline** (72 KB — the
+n-major B tile costs the third stage), A (X rows) XOR-swizzled, B staged
+**n-major** (one W row per smem row, stride 40 floats = 160 B: the 16B
+cp.async vector spans 4 consecutive k of ONE W row — the only contiguous
+direction in the V×D W matrix; consume banks (8g+ks+t)%32 — all 32
+distinct), **Hilbert rasterization** over the (N/128 × V/128) grid
+(host-precomputed d2xy, cached per shape — the gate-up lesson: W is 128 MB
+vs the 24 MB L2). Correction accumulators merge ONCE per k-block (T52
+trap). Epilogue: D-fragments staged to smem rows (out-of-range v-columns
+as −inf), folded by each row's 4-lane quad — 32-column slabs, quad merge
+over XOR {1,2} (the t bits only), target captured by the one owning lane.
+
+**Bugs found and fixed (both crash-class, both caught by the small-shape
+probe before any bench):**
+1. First cut staged B as [k][n] with the 16B vector split copied from A —
+   the vector direction landed along n (a 512 B-strided gather in W) and
+   the smem destinations were 4 B-mod-16: **misaligned-address fault** on
+   every shape. Fix: B_s[n][k] n-major (see design above).
+2. The fold's srow stride was BN+1 (the scalar-read bank pad) while the
+   fold reads ld.shared.v4 — 129-float rows are 4 B-mod-16: **misaligned
+   ld.shared.v4**. Fix: stride BN+4 (528 B = 33·16).
+   (The pre-existing in-flight draft of this kernel, found uncommitted in
+   the tree, also had two silent-logic fold bugs — 8-column slabs left
+   columns 32-63 unread, and an off<8 XOR merge that mixed ADJACENT ROWS'
+   maxima — both fixed by the 32-column-slab + XOR{1,2} rewrite before
+   anything ran.)
+
+**Measured (GB10, N=4096 D=1024 V=32768, best of 5 under flock,
+nvcc -O2 -arch=sm_121):**
+
+| variant | ms | TFLOPS |
+|---|---|---|
+| shipped fused regblock + online LSE (baseline) | 102.8 | 2.67 |
+| 3xTF32 128×128, 2-stage, Hilbert (SHIPPED) | **20.0-20.3** | **13.5-13.8** |
+
+5.1x. For scale: the pure-GEMM 3xTF32 rate at this tile class is
+13.3-13.5 TF (gate-up) — the partial+merge split holds the full GEMM rate
+(the fold is once per block; the merge kernel is 4096 threads over 8 MB).
+
+**Verification:** harness/test.sh all 7 cases PASS (example 0.810309
+hand-checked, large-logits, small, odd-tiles, n70, moderate, perf shape —
+worst end-to-end diff 3.3e-6 vs the double reference on the direct probes,
+~3000x under the effective bar); multiarch sm_90a/sm_100a/sm_121 compile
+OK; tests/run_exercise.sh cuda:PASS triton:PASS pytorch:PASS (mojo leg
+platform-blocked — no /tmp/p2env/bin/mojo binary in this container, the
+pre-existing gap noted in EFFICIENCY_PASS.md; no mojo file touched).
+
+**Teaching pass:**
+- The online-softmax state was what halved the regblock's rate (4-row
+  register state + per-tile fold). Splitting the reduction into per-chunk
+  partials moves that cost into a tiny second kernel — the tensor loop
+  then runs at the pure-GEMM rate and the merge is microseconds of work.
+  The same split would have applied to the CUDA-core kernel's v-chunk
+  variant (which lost on X re-reads, not on the merge).
+- Wᵀ-shaped B operands (row = output column) force an n-major smem layout:
+  the 16B cp.async vector must follow the GLOBAL contiguity (along D), and
+  the fragment gather follows the mma's (k, n) semantics — the two
+  directions differ here, unlike the plain GEMM where they coincide. The
+  bank analysis has to be redone per layout (it still comes out
+  conflict-free with the +8 row pad).
+- Reusing pipeline smem as epilogue staging requires draining the pipeline
+  first (cp.async.wait_group 0 + syncthreads) — the k-loop's steady-state
+  waits only cover consumed stages.
