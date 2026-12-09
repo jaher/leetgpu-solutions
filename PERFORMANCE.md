@@ -823,3 +823,45 @@ win). D≠128 / T<32 / T>128 keep the shipped CUDA-core kernels;
 sm_90/sm_100 stay CUDA-core (tf32 mma.sync is sm_121-only). harness
 10/10 PASS × 3 identical runs; multiarch OK; triton/pytorch PASS
 (mojo: pre-existing platform gap).
+
+## Round 21 — linear-attention: tensor NO-GO at the tolerance gate, GEMM restructure SHIPPED (2026-12-09)
+
+Baseline 5.372 ms e2e (round-18 state). The round-21 mandate: tensorize the
+phi-KV and KV-phi GEMMs. **Tolerance gate FIRST, and it is a hard veto:**
+bar 2e-3 + 2e-3·|ref| vs a CPU double reference, with the num/den ratio
+~1 in magnitude — an effectively ABSOLUTE ~2e-3 bar on outputs of magnitude
+up to 1e2. Probes (both GEMMs in candidate precision, den/ksum fp64):
+plain tf32 100% of cells bad, worst 321-440x over bar; 3xTF32 (the T52
+split scheme) 100% bad, worst 321-473x. tf32's 2^-11 operand rounding is
+~30x the bar before any accumulation, and the all-positive denominator has
+zero cancellation to hide residual error. Control: the fp64 pipeline
+measures 0/1408 bad (worst 7.6e-6) — the framework is sound. **No tensor
+path can meet this bar.**
+
+Stage timing then redirected the effort: phi 0.031 / KV 0.747 / ksum
+0.040 / **output 3.187 ms** — the output kernel was thread-per-element,
+recomputing the num dot AND the den dot for every (m,c) element (2·1.28e8
+scalar FMAs). Plus ~1.05 ms of per-call malloc/free (the round-8
+"NEGLIGIBLE" verdict was scale-dependent, as the round-18 memory warns).
+
+Shipped restructure: (1) num = phiQ·KV via the file's own dead
+la_num_kernel (64x64/4x4 regblock, fp32 reg accumulators — the k-dim is
+d<=128, the sum is exact to <2^-20 relative, KV rounds to fp32 once by the
+same single rounding the old (double)num->float store performed; measured
+0 bad cells at every harness shape); (2) den = phiQ·ksum ONCE PER ROW
+(32-lane split-dot + shuffle reduce, 0.004 ms); (3) pure divide+scatter
+epilogue (0.012 ms); (4) workspace caching (muon-optimizer pattern,
+static grown-on-demand buffers).
+
+Probe-caught failure: the first den grid covered only 8 warps/block = 8
+rows/block — M=32 (neg-K) left rows 8-31 reading uninitialized slack →
+inf. Fix: rows-per-block = warps-per-block explicitly, grid = ceil(M/8).
+This is the "M not divisible by the block" class — the harness's small-M
+cases exist to catch exactly this.
+
+**Result: 5.372 -> 1.141 ms (−79.2%, 4.7x).** Remaining floor: the
+phiKᵀ·V fp64-out regblock (~0.75 ms, traffic-bound at 64x64 tiles) and
+the num regblock (~0.19 ms) — next levers are wider tiles / cp.async
+staging / fp32-accum+fp64-fixup for KV, not taken this round. harness
+9/9 PASS; multiarch OK; triton/pytorch PASS (mojo: pre-existing platform
+gap).
