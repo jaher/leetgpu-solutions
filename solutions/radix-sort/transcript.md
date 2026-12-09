@@ -112,3 +112,77 @@ reordering inside smem, a documented next step). 41.8 ms for 50M keys is
   atomicAdd on uninitialized smem is the distributed analogue of reading an
   uninitialized accumulator; it passes small tests (garbage happens to be
   small) and explodes at scale.
+
+## Round 20 — grouped LSD radix (2026-12-09)
+
+The v1 scatter wrote each key to a fully random global position: measured
+in isolation, random 4B writes run at ~20 GB/s on the GB10 while the
+coalesced copy runs at 245 GB/s — the write pattern, not the ranking
+math, owned the 41.6 ms. The run-length sweep pinned the design space:
+write-only throughput at 32/64/128-element contiguous runs (random
+starts) = 144/259/253 GB/s; both-sides-coalesced tile permutation =
+223 GB/s. The win is in assembling long contiguous digit runs, i.e. the
+cub digit-major smem reorder the v1 transcript flagged as the next step.
+
+**Design (shipped):** window granularity 16384 keys (8× v1's blocks).
+Per-warp runs of 512 keys load warp-contiguously (coalesced). Stability
+ranks come from packed u16-pair per-(warp, digit) counters — one u32
+atomicAdd per element, half selected by digit parity (naive u16 rows
+misalign u32 atomics); the counter is cumulative across load
+iterations, so the returned value IS the index-order rank within the
+warp's whole run. A segment-layout prefix (s_seg[w][d], warp-major
+d-minor, built by warp shuffle-scans of row totals) places
+same-(warp,digit) keys CONTIGUOUSLY in smem. Phase 6 then assembles
+each digit's ~64-element window run from the 32 per-warp segments in
+warp order (lane = segment owner, shuffle-scan = segment start within
+the run) and writes it as ONE contiguous global run at
+base[d] + rankw[window][d]. rankw is read cooperatively (32-lane
+coalesced load + shuffle-broadcast) instead of 8 scattered reads.
+The global scan over the (window, digit) matrix is hierarchical (4
+segment slots × 32 rounds, running smem fold) — 0.137 ms at the perf
+shape vs 3.2–4.2 ms for v1's single-thread column scan.
+
+**Ablation ladder (per-pass scatter, 50M keys, GB10):** streaming
+floor through smem 1.62 ms; + ranking/hist machinery 1.68; v1-style
+per-element global scatter 4.5; WIN=8192 grouped 3.99 → 3.35 (drop a
+broken base-staging variant; XOR-swizzle no change — smem conflicts
+were NOT the cost); WIN=16384 with packed counters **2.17 ms**.
+The residual 0.5 ms over floor is the 64-long-run write pattern
+itself (~148 GB/s write-side measured in isolation).
+
+**Correctness hardening (before any timing):** the grouped ranking has
+a subtle order-perversion trap — with the natural slot-major load
+layout, per-(warp,digit) counters rank by SLOT-warp first, which is
+NOT index order once elements wrap across load iterations (element
+1024+ lands in warp 0's row again). Caught by a controlled identity
+probe (keys 0..4095): expected lp(i) = 16·(i&255) + (i>>8), got
+lp[256] = 4 ≠ 1. The fix is the warp-CONTIGUOUS load layout: warp w
+owns keys [w·512, (w+1)·512) so (warp, iteration, lane) lexicographic
+= index order and the cumulative counter rank is exactly index rank.
+Second trap: staging base[] into smem produced garbage (s_base[0] read
+13824 where 0 was written) and silently redirected every global write
+— diagnosed by a write-counter probe (1024 of 4096 writes, output all
+zeros) — keep base[] reads direct/global. Third: dynamic-smem size must
+be passed at the LAUNCH (third config parameter), not just via
+cudaFuncSetAttribute — SetAttribute alone "succeeds" while the launch
+runs with 0 dynamic smem and the kernel writes out of bounds.
+
+**Verification:** harness 9/9 PASS (statement examples, extremes,
+single, chunk boundary, random 100k, duplicate-heavy, perf shape 50M
+vs std::sort); multiarch sm_90a/sm_100a/sm_121 compile OK; triton and
+pytorch legs PASS (mojo: pre-existing platform gap, /tmp/p2env/bin/mojo
+absent).
+
+**Benchmarks (GB10, sm_121, best of 5):**
+
+| variant | time | throughput |
+|---|---|---|
+| v1: 4 passes × (hist + column scan + per-element scatter) | 41.63 ms | ~77 GB/s effective |
+| grouped: hist + hier scan + WIN=16384 grouped scatter | **12.83 ms** | ~249 GB/s effective (3.2 GB moved) |
+
+**41.63 → 12.83 ms (−69.2%, 3.25×)**, ~3.9 Gkeys/s. The effective
+bandwidth now sits at the tile-permutation floor (~223 GB/s) — further
+gains need either fewer passes (structurally opposed to run length:
+11-bit digits shrink per-window digit runs to ~8 elements) or a
+fundamentally different sort (sample sort / merge path), both out of
+scope for this round.
