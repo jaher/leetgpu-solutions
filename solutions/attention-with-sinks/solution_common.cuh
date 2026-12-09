@@ -1,8 +1,7 @@
-// Arch-independent implementation: this problem has no arch-specific
-// code path (no tensor cores, no async pipelines, no clusters) — the same
-// CUDA-core kernel is optimal on sm_90, sm_100 and sm_121. Each per-arch
-// file includes this header and is compiled only for its own target.
-// (Any future arch-specific optimization goes in the per-arch file, not here.)
+// Arch-independent CUDA-core implementation. The per-arch files include this
+// header and add their own dispatch: sm_121 gates d==128 to a 3xTF32 tensor
+// flash (solution_sm121.cu, round 21) and falls back to the warp-per-row
+// kernel here for every other shape; sm_90/sm_100 use only this path.
 #include <cuda_runtime.h>
 #include <math.h>
 
@@ -83,9 +82,11 @@ __global__ void sinks_attn_kernel(const float* __restrict__ Q, const float* __re
     }
 }
 
-// Q, K, V, output are device pointers
-extern "C" void solve(const float* Q, const float* K, const float* V, float* output, int M, int d,
-                      int num_sinks, int window_size) {
+// Arch-neutral CUDA-core fallback, factored out of solve() by round 21 so the
+// sm_121 file can gate d==128 to its 3xTF32 tensor flash. Each
+// solution_sm*.cu defines solve() itself and dispatches.
+void aws_cuda_core_solve(const float* Q, const float* K, const float* V, float* output, int M,
+                         int d, int num_sinks, int window_size) {
     int rpb = 8;
     sinks_attn_kernel<<<(M + rpb - 1) / rpb, rpb * WARP>>>(Q, K, V, output, M, d, num_sinks,
                                                            window_size);
