@@ -87,3 +87,69 @@ rationale in source: head bases are head*dk into rows of d_model, so
 dk % 4 != 0 misaligns every head's q/K/V loads and O stores (float4 would
 fault). The scalar flash kernel covers dk % 4 != 0; the perf shape
 dk=64 (d_model=1024, h=16) always takes the float4 path. Harness PASS.
+
+## Round-21 tensor path (3xTF32 mma flash, 2026-12-09)
+
+The round-18/21 technique family applied to the perf shape's actual head
+width: dk=64 (N=1024, d_model=1024, h=16). The shipped kernel ran the
+per-head flash warp-per-row at 0.42 TF; the two GEMMs of the flash loop
+(QK^T and W·V) are tensor-core work, and the per-head host loop restreamed
+K/V per row-block with no cross-head reuse.
+
+**Tolerance gate FIRST** (bar 1e-3 + 1e-3·|ref| vs double reference).
+Host probe `/tmp/mha21/probe_tol_dk64.cpp` at the harness input
+distribution (uniform [-1,1], dk=64, N=1024 keys): plain tf32 QK leaves
+worst raw score error 3.1e-2; the end-to-end softmax+PV simulation puts
+worst |dout|/bar at 0.33x — margin exists but is seed-dependent and thin
+(one adverse seed over). 3xTF32 split-precision (hi = tf32(x),
+lo = x − hi; C = Ah·Bh + Ah·Bl + Al·Bh) measures 7.3e-6 raw and 0.000x
+end-to-end — orders under the bar. Plain tf32 rejected; 3xTF32 shipped,
+same split on (weights, V) for PV.
+
+**Fused restructure**: ONE launch, grid (ceil(N/128), h) — the per-head
+host loop disappears; 128 query rows per block, 16 warps, KTILE=64 keys
+per inner tile. Warp decode: trow = warp>>2 owns rows [trow*32, +32) (two
+16-row m-fragments); role = warp&3 owns keys [role*16, +16) in QK and
+dims [role*16, +16) in PV (two 8-dim n-windows each). The 4x4 warp grid
+tiles the 128x64 score tile exactly once — no duplicated work, PV
+accumulators whole in one warp's registers (the multi-head-cross-attention
+KTILE=64 lesson).
+
+Measured ladder on this hardware (/tmp/mha21/dbg*.cu, best-of-5, all
+correctness-gated against the exact double reference):
+- 32 rows / KTILE 32 (mhca D=128 geometry, PV remapped): 2.542 ms
+- KTILE 64 (2 n-fragments per QK warp): 2.013 ms
+- 64 rows (sta geometry): 1.104 ms
+- + 8-lane softmax row-split (xor tree combine): 0.984 ms
+- + 128 rows (2 m-fragments per warp, K/V staged once for 128 rows):
+  **0.761 ms (5.65 TFLOPS)** — 13.5x over the 10.277 ms baseline.
+- Phase split at the final geometry: QK-only 0.790 / PV-only 0.821 —
+  phases overlap substantially; the remaining ~0.2 ms is staging/softmax.
+
+**Probe-caught crash classes** (both reproduced and fixed before ship):
+1. PV dim decode: porting the mhca D=128 decode (drole*16 + df*4 + g)
+   covers only dims 0..19 of each 32-block — 4092/65536 cells bad with a
+   clean per-colblock signature. Fixed: df spans 2 chunks of 8
+   (drole*16 + df*8 + g) — exact single coverage of all 64 dims.
+2. Softmax shuffle deadlock at small N: gating the whole 4-lane group body
+   on gi < N makes the full-mask __shfl_xor_sync warp-divergent — the
+   kernel hangs at N=1 (harness has an N=1 case). Fixed: the xor tree is
+   UNIFORM across the warp; only loads/stores are gated. Out-of-range rows
+   compute garbage that is never stored.
+
+Full-kernel edge probes vs the exact double reference: 0 bad cells at
+N=1/33/64/65/96/127/128/129/255/256, the perf shape (worst |err|/bar
+1.5e-4), and dk=64 generality shapes (N=32 dm=128 h=2, N=96 dm=640 h=10).
+
+**Gate**: dk == 64 only; every other shape (odd dk, dk<64, dk>128
+wide-head two-pass) delegates to the CUDA-core kernels
+(mha_cuda_core_solve, renamed from solve by this round). sm_90/sm_100 keep
+the CUDA-core kernels entirely.
+
+Verification: harness 7/7 PASS (statement example, N=1, dk=2 scalar,
+dk=64, dk=32, dk=512 wide, perf shape); multiarch OK; triton/pytorch PASS
+(mojo: pre-existing platform gap — /tmp/p2env/bin/mojo absent, same
+failure on the already-shipped speculative-tree-attention).
+
+Bench (GB10, flock, best of 5, 3 repeats): **10.277 -> 0.761 ms
+(-92.6%, 0.42 -> 5.65 TFLOPS)**.

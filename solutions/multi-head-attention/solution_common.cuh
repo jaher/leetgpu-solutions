@@ -241,8 +241,10 @@ mha_chunk_kernel(const float* __restrict__ Q, const float* __restrict__ K,
 }
 
 // Q, K, V, output are device pointers
-extern "C" void solve(const float* Q, const float* K, const float* V, float* output, int N,
-                      int d_model, int h) {
+// CUDA-core fallback entry point (renamed from solve by round 21 so the GB10
+// solution_sm121.cu can layer the tensor path on top and delegate the rest).
+static void mha_cuda_core_solve(const float* Q, const float* K, const float* V, float* output, int N,
+                                int d_model, int h) {
     int dk = d_model / h;
     float scale = 1.0f / sqrtf((float)dk);
     size_t smem = (size_t)2 * MHA_KV * dk * 4;
