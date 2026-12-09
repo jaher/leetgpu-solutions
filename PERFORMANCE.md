@@ -694,3 +694,52 @@ harness 9/9 PASS; multiarch sm_90a/sm_100a/sm_121 compile OK; triton/pytorch
 legs PASS (mojo: pre-existing platform gap, /tmp/p2env/bin/mojo absent).
 Remaining floor: 16384 barrier-separated serial iterations (~465 window slot
 visits per keeper) — the greedy chain the spec mandates.
+
+## Round 20 — radix-sort: grouped LSD radix SHIPPED (2026-12-09)
+
+Baseline re-measured under flock: 41.28-41.62 ms (recorded 41.630;
+reproduces). v1's scatter writes each key to a fully random global
+position; the isolated probes say random 4B writes run at ~20 GB/s on
+the GB10 while the coalesced copy runs at 245 GB/s — the write pattern
+owned the whole runtime. Run-length sweep (write-only, random starts):
+32-runs 144 GB/s, 64-runs 259, 128-runs 253; both-sides-coalesced
+tile permutation 223 GB/s. The design target: assemble long contiguous
+digit runs (the cub digit-major smem reorder).
+
+Shipped design (window granularity 16384 keys = 8x v1 blocks):
+per-warp 512-key runs load warp-contiguously (coalesced); stable ranks
+come from packed u16-pair per-(warp,digit) counters (one u32 atomicAdd
+per element, half selected by digit parity — naive u16 rows misalign
+u32 atomics); a segment-layout prefix (warp-major, d-minor, built from
+warp shuffle-scans of row totals) places same-(warp,digit) keys
+contiguously in smem; phase 6 assembles each digit's ~64-element
+window run from the 32 per-warp segments in warp order and writes it
+as ONE contiguous global run; rankw reads are cooperative (32-lane
+coalesced + shuffle-broadcast). The global (window, digit) scan is
+hierarchical (4 slots x 32 rounds, smem fold): 0.137 ms vs v1's
+3.2-4.2 ms single-thread column scan.
+
+Ablation ladder (per-pass scatter, 50M): streaming floor through smem
+1.62 ms; + ranking 1.68; v1 per-element global scatter 4.5; WIN=8192
+grouped 3.99 -> 3.35; XOR-swizzle no change (smem conflicts were NOT
+the cost); WIN=16384 packed **2.17 ms**. NO-GOs measured: s_base smem
+staging (silent garbage -> redirected writes; keep base[] global);
+fewer/ wider passes (11-bit digits shrink per-window digit runs to ~8
+elements — pass-count reduction is structurally opposed to run length).
+
+Correctness hardening before timing: (1) slot-major load layout
+perverts order once elements wrap across load iterations (element
+1024+ re-enters warp 0's row) — caught by the identity probe
+(lp[256]=4, want 1); the warp-CONTIGUOUS load layout makes the
+cumulative counter rank exactly index rank. (2) dynamic smem must be
+passed at the LAUNCH (third config parameter); SetAttribute alone
+"succeeds" while the launch runs with 0 dynamic smem. (3) staging
+base[] into smem produced garbage and silently redirected every global
+write — diagnosed by a write-counter probe (1024/4096 writes, output
+zeros).
+
+FINAL official runs: 12.838 / 13.292 / 12.828 / 12.935 / 12.856 ms —
+**41.63 -> 12.83 ms (-69.2%, 3.25x)**, ~3.9 Gkeys/s, ~249 GB/s
+effective. Now at the tile-permutation floor (~223 GB/s); further gains
+need sample sort / merge paths, out of scope. harness 9/9 PASS;
+multiarch OK; triton/pytorch PASS (mojo: pre-existing platform gap).
