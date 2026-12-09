@@ -319,3 +319,46 @@ tiles exact by zero-staging + -inf masking); all other shapes keep the
 shipped CUDA-core kernels (renamed ga_cuda_core_solve); sm_90/sm_100
 keep those entirely. Harness 9/9 PASS; multiarch OK; triton/pytorch
 legs PASS (mojo leg: pre-existing platform gap).
+
+## Round 18 — swiglu-mlp-block: tensorization NO-GO at the tolerance gate (2026-12-09)
+
+Queue item 12 (fresh baseline re-measure under flock: 28.241 ms best-of-5,
+matching the recorded 28.152). Adjudicated NO-GO at the tolerance gate
+before any kernel was written — the fused-moe-swiglu failure class again,
+this time on the platform's own reference:
+
+- The harness bar is a PATH-MATCH, not an accuracy bar. The small cases
+  (odd 5x7x13, neg-gate 8x16x24, moderate 64x256x512) check against a
+  double reference at 2e-3 + 2e-3·|ref|; the perf shape (M=512,
+  D=4096, F=14336) checks 16 sampled rows against an FP32 SEQUENTIAL
+  chain at 1e-3 + 1e-3·|ref| — the spec itself documents that the
+  double reference diverges from ANY fp32 accumulator at cancellation
+  cells ("the kernel IS fp32-exact vs the sequential fp32 chain").
+- Control probe (pure fp32 chain, emulated): passes everything — small
+  cases 0 bad (worst err/tol 0.0000) AND perf shape 0/16384 vs the
+  fp32-seq reference. That control IS the bar's definition of correct.
+- plain tf32: FAILS catastrophically — 1335 of 8192 perf-shape cells
+  bad vs the double reference (worst ~499x tol) before even reaching
+  the fp32-seq comparison.
+- 3xTF32 (Ah·Bh + Ah·Bl + Al·Bh, T52): passes all small cases
+  cleanly (0 bad, worst 0.0000) but FAILS the perf shape vs the
+  fp32-seq reference: 7 of 16384 cells bad, worst 4.34x the bar
+  (gate/up split alone: 6 bad / 3.22x; down split alone: 1 bad /
+  1.26x). Mechanism (measured, /tmp/sw18/probe_hdiff2): the tf32-trunc
+  delta perturbs the h row by mean 4.0e-5 / max 7.6e-4 abs on ~81-
+  magnitude values; the K=14336 down dot then sums those deltas
+  coherently (they are systematic per weight row, not random) into
+  output errors at the bar's scale — the same chain amplification that
+  killed fused-moe-swiglu (~500x there, order-1x-to-4x here because
+  the 3x split already absorbs most of the truncation).
+- No four-product or partial-tensor variant can fix this: the failure
+  is the REFERENCE-ORDER divergence (any k-grouping other than the
+  sequential fp32 order lands in the same tail), not the product
+  accuracy. The 4-term Al·Bl addition measures |3x-double| ==
+  |4-term-double| == |seq-double| == 0 on the gate row — the h-row
+  perturbation comes from the 3-product reassociation itself.
+
+The shipped three-kernel CUDA-core design (fused two-B-tile gate/up
+regblock, elementwise swiglu, plain regblock down) stands at 28.241 ms
+/ 6.39 TFLOPS. Named next step: none viable under this harness
+comparison; revisit only if the spec's reference or tolerance changes.
