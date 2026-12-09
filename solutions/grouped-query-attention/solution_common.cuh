@@ -71,9 +71,11 @@ __global__ void gqa_kernel(const float* Q, const float* K, const float* V, float
     }
 }
 
-// Q, K, V, output are device pointers
-extern "C" void solve(const float* Q, const float* K, const float* V, float* output,
-                      int num_q_heads, int num_kv_heads, int seq_len, int head_dim) {
+// Q, K, V, output are device pointers.
+// CUDA-core fallback entry point (renamed from solve by round 18 so the GB10
+// solution_sm121.cu can layer the tensor path on top and delegate the rest).
+static void gqa_cuda_core_solve(const float* Q, const float* K, const float* V, float* output,
+                                int num_q_heads, int num_kv_heads, int seq_len, int head_dim) {
     float scale = 1.0f / sqrtf((float)head_dim);
     long long total = (long long)num_q_heads * seq_len;
     int warps_per_block = 4;

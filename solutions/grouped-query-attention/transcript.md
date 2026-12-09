@@ -96,3 +96,105 @@ all runs (bench.cu, generated 2026-12-02 to close the techniques-coverage
 M27 evidence gap — this problem previously had no recorded number).
 
 **51.6629 ms**
+
+## Round 18 — 3xTF32 mma.sync tensor path (2026-12-09)
+
+**50.3558 → 3.8003 ms (−92.5%), 0.42 → 4.52 TFLOPS.** The perf shape
+(group 4, D=128, S ≥ 16) now runs as a fused flash kernel on the tensor
+cores; every other shape keeps the shipped CUDA-core kernel (renamed
+`gqa_cuda_core_solve`, same warp-per-(h,m) design).
+
+### Tolerance gate (measured before any integration)
+
+Delta probes on isolated D=128 dots under harness-like uniform [-2,2]
+inputs (/tmp/gqat18/probe9_d128.cu, the score_tile9-corrected QK^T
+fragment mapping):
+
+| variant | worst | mean | |score| context |
+|---|---|---|---|
+| plain tf32 QK | 1.6e-2 | 3.3e-2/cell mean 3.3e-3 | FAIL (softmax does not divide it out) |
+| 3xTF32 QK | 1.3e-5 | 3.6e-6 | fp32-sequential class |
+
+End-to-end probe (the full fused kernel vs a double reference at the
+harness bar 1e-3 + 1e-3·|ref|): **0/5120 sampled cells outside the bar,
+worst err/bar 0.000** at S=1024, and the same 0/5120 at S=512 (the
+harness's reduced perf case), S=127, S=33, S=16 (/tmp/gqat18/probe_full.cu).
+The corrections merge ONCE per k-tile (the T52 trap) and the softmax
+normalization divides out first-order score error; PV uses the same split
+on (weights, V).
+
+### Kernel structure
+
+Direct transplant of the fused-rope-causal-attention round-18 kernel with
+RoPE removed, D=128, KTILE=32 (the smem budget that fits the 99 KB
+opt-in: sQ 4·16·128 + sK/sVt 32·128 each + sSc/sW 4·16·32 each + state
+= 20672 floats = 82,688 B — the same proven budget):
+
+- Block = 512 threads, grid = (S/16, Hkv): one block covers 16 query
+  rows × the 4 query heads of ONE kv head — the GQA tile-sharing trick
+  (K/V tiles staged once for all 4 heads; at this shape the 4 heads are
+  exactly `kvh·4 + 0..3`, matching the shipped kernel's
+  `kv = h / groups` mapping).
+- **QK phase**: warp (head = w&3, role = w>>2) covers krows
+  [role·8, +8) of the 32-row K tile; the m16n8k8 chain runs the 3xTF32
+  split; scores land in a smem tile with −inf masking for out-of-range
+  (no causal mask — this problem is full attention).
+- **Softmax update**: one thread per (head, row) over the full 32-col
+  row — running (m, L) in smem, per-tile rescale factor stored for PV.
+- **PV phase**: A = exp weights, B = V staged transposed ([dim][krow] —
+  the dbg13-validated orientation); warp covers dims [role·32, +32);
+  3xTF32 split again; accumulators rescaled by the smem rescale factor
+  before each tile.
+- Fragment layouts are the maptest/dbg13-validated ones (A reg r holds
+  row = g + 8·(r&1), k = t + 4·(r>>1) — nibble-swapped vs the naive
+  guess). No new layout guessing was needed — the rope kernel's mappings
+  carry over verbatim, which is what made this a one-probe integration.
+
+### Why it wins where the round-12 flash form lost
+
+The round-12 NO-GO compared two CUDA-core designs (warp-per-(h,m) vs
+lane-per-key row-serial) — both compute every score dot on CUDA cores at
+~0.42 TFLOPS. This round replaces the arithmetic itself: the same
+online-softmax structure, but the two O(S·D) GEMMs per row run on the
+tensor pipe. GQA tile-sharing × tensor tiles compose: staging K/V once
+for 4 query heads turns 4 tensor blocks into 1 AND each mma covers a
+16×8 tile of (rows × keys). Measured: 50.36 → 3.80 ms.
+
+### Verification
+
+- harness/test.sh: all 10 spec cases PASS (the only case that reaches the
+  tensor path is the perf-shape-class (32, 8, 512, 128); everything else
+  — MQA, groups 2/3/8, D=8..64, zero inputs — takes the shipped
+  CUDA-core kernel unchanged).
+- harness/multiarch.sh: sm_90a / sm_100a / sm_121 all OK (the tensor
+  path lives only in solution_sm121.cu; sm_90/sm_100 keep the
+  CUDA-core kernel — mma.sync tf32 PTX is ptxas-rejected on sm_90).
+- tests/run_exercise.sh: cuda:PASS triton:PASS pytorch:PASS (mojo leg
+  platform-blocked — no /tmp/p2env/bin/mojo binary in this container,
+  the pre-existing gap noted in EFFICIENCY_PASS.md; no mojo file touched).
+
+### Benchmarks (GB10, sm_121, best of 5 under flock)
+
+| variant | time | throughput |
+|---|---|---|
+| shipped CUDA-core warp-per-(h,m) | 50.3558 ms | 0.34 TFLOPS |
+| 3xTF32 fused flash (shipped) | **3.8003 ms** | 4.52 TFLOPS |
+
+### Teaching pass
+
+- **A proven tensor kernel is a template**: the rope kernel's fragment
+  mappings, smem-state design, and phase structure carried over with only
+  parameter changes (D, KTILE, mask). When the arithmetic is gated by
+  probes anyway, reusing a shipped, harness-verified kernel beats
+  re-deriving layouts from PTX docs.
+- **KTILE shrinks to fit D**: at D=128 the rope kernel's 64-row K tile
+  would need 128 KB of smem; halving KTILE to 32 restores the proven
+  82,688 B budget at the cost of 2x more tile iterations — and the
+  softmax/staging overhead per tile halves too, so the loss is small.
+- **The GQA 4-head tile sharing is the decisive DRAM lever here too**:
+  without it the same kernel would stage each head's K/V separately
+  (4x the staging traffic); with it the tensor path's win over the
+  CUDA-core baseline is 13.3x, not ~3x.
+- **Full (non-causal) attention is the EASY case for the mask**: only
+  out-of-range −inf, no per-cell (i≤j) test in the score scatter — one
+  fewer correctness trap than the causal variant.
