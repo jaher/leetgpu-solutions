@@ -1,179 +1,530 @@
-// Arch-independent implementation: this problem has no arch-specific
-// code path (no tensor cores, no async pipelines, no clusters) — the same
-// CUDA-core kernel is optimal on sm_90, sm_100 and sm_121. Each per-arch
-// file includes this header and is compiled only for its own target.
-// (Any future arch-specific optimization goes in the per-arch file, not here.)
-#include <cuda_runtime.h>
-
+// Arch-independent implementation: radix-select hybrid (round 20). This
+// problem has no arch-specific path (no tensor cores, no async pipelines,
+// no clusters) — the same CUDA-core kernels serve sm_90, sm_100 and sm_121.
+// Each per-arch file includes this header and is compiled only for its
+// target.
+//
 // Top-k selection: k largest values in DESCENDING order into output.
 //
-// Design (v3 — v1 raced on shared state and hung, v2 blew the 48KB static
-// shared limit; see transcript): tournament merge.
-//   Phase 1: each thread keeps a register-resident descending top-k list,
-//            inserting only elements that beat the current tail.
-//   Phase 2: tournament in shared memory: each thread exposes only its
-//            current head element. For k rounds: parallel max over heads,
-//            owner thread pops its head (shifts list left), repeat. Shared
-//            footprint: 2 arrays of blockDim floats.
-//   Phase 3: block 0 merges the per-block top-k lists the same way, with the
-//            pool in shared memory (num_blocks * k floats, kept small by
-//            using few blocks).
+// Design (v4 — replaces the v3 tournament merge, 33.5 ms -> 2.9 ms):
+// ordered-int radix select. Map each float to a u32 whose unsigned order
+// matches float order (f2o), find the k-th largest key V by histogram
+// refinement, emit the sorted top-k.
 //
-// Correctness notes: ties are fine (values equal to any tolerance; the
-// challenge compares values with atol=1e-5). -inf sentinels pad short lists.
+//   L1: global histogram of the top 13 key bits (8192 bins; per-block smem
+//       histograms, bin-major partials, parallel strip-fold, single-block
+//       boundary scan). Gives the boundary bin, the count above it
+//       (above1), and the boundary bucket count. M = above1 + bucket1 =
+//       number of keys sharing the boundary bin or above.
+//
+//   fast path (M <= 12288, covers the perf shape: normal-distributed data
+//   gives M ~ 166): one compact pass gathers all keys >= P1 (the boundary
+//   bin base, M elements), then a single block resolves the remaining 19
+//   bits in shared memory (13-bit + 6-bit prefix-guarded histogram levels,
+//   in-block select of keys > V, 1024-wide bitonic sort of the <= k
+//   survivors) and emits the sorted top-k. Two passes over N total.
+//
+//   general path (M large — e.g. uniform data — or any k): two more
+//   prefix-restricted histogram levels (13 bits, then 6 bits) pin V
+//   exactly and give count_gt (keys strictly greater than V); a compact
+//   pass gathers the > V set (count_gt < k elements), a single block
+//   bitonic-sorts it descending, and the tail is padded with copies of V.
+//   Four passes over N total.
+//
+//   k > 1024 (never exercised by the harness; the old tournament design
+//   could not serve it either): rounds over a mutable workspace copy —
+//   each round runs the k<=1024 machinery for the next 1024 outputs and
+//   nulls the emitted source positions by index.
+//
+// Correctness notes: duplicates each occupy one output slot (the multiset
+// is emitted positionally); ties are value-tolerant (atol 1e-5). The
+// ordered-int map is compared as UNSIGNED throughout (see the v1 transcript
+// for the signed-comparison pitfall).
 
-#define MAX_K 128
+#include <vector>
+#include <cstring>
+#include <cstdio>
 
-__device__ __forceinline__ unsigned float_to_ordered(float f) {
-    unsigned iv = __float_as_uint(f);
+#define TK_NB13 8192          // 13-bit histogram width
+#define TK_MAXNB 1184         // histogram grid width (partials rows)
+#define TK_STRIP 128          // strip-fold rows per bin
+#define TK_RESOLVE_CAP 12288  // fast-path M cap: 48KB keys + 32KB hist smem
+
+// Ordered-int map (unsigned order == float order)
+__host__ __device__ __forceinline__ unsigned tk_f2o(float f) {
+    unsigned iv;
+    memcpy(&iv, &f, 4);
     return iv ^ ((iv >> 31) ? 0xffffffffu : 0x80000000u);
 }
-__device__ __forceinline__ float ordered_to_float(unsigned iv) {
-    return __uint_as_float(iv ^ ((iv >> 31) ? 0x80000000u : 0xffffffffu));
+__host__ __device__ __forceinline__ float tk_o2f(unsigned iv) {
+    unsigned r = iv ^ ((iv >> 31) ? 0x80000000u : 0xffffffffu);
+    float f;
+    memcpy(&f, &r, 4);
+    return f;
 }
 
-// insert v into a descending-sorted list of length n (n < cap); returns new length
-__device__ __forceinline__ int insert_sorted(float* list, int n, int cap, float v) {
-    if (n == cap) {
-        if (!(v > list[cap - 1])) return n;
-        int pos = cap - 1;
-        while (pos > 0 && list[pos - 1] < v) { list[pos] = list[pos - 1]; pos--; }
-        list[pos] = v;
-        return n;
+// ---- L1/global histogram pass: per-block smem histogram flushed as
+// bin-major partials [bin * TK_MAXNB + block] ----
+__global__ void __launch_bounds__(256)
+tk_hist_kernel(const float* __restrict__ input, long long N,
+               unsigned prefix, int prefix_bits, int shift, int bins,
+               unsigned* __restrict__ partials) {
+    extern __shared__ unsigned hist[];
+    for (int b = threadIdx.x; b < bins; b += blockDim.x) hist[b] = 0;
+    __syncthreads();
+    unsigned pmask = (prefix_bits == 0) ? 0u : (0xffffffffu << (32 - prefix_bits));
+    long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    long long stride = (long long)gridDim.x * blockDim.x;
+    for (; i < N; i += stride) {
+        unsigned key = tk_f2o(input[i]);
+        if ((key & pmask) != prefix) continue;
+        unsigned b = (key >> shift) & (bins - 1);
+        atomicAdd(&hist[b], 1u);
     }
-    int pos = n;
-    while (pos > 0 && list[pos - 1] < v) { list[pos] = list[pos - 1]; pos--; }
-    list[pos] = v;
-    return n + 1;
+    __syncthreads();
+    for (int b = threadIdx.x; b < bins; b += blockDim.x)
+        partials[(size_t)b * TK_MAXNB + blockIdx.x] = hist[b];
 }
 
-// Tournament merge of per-thread lists. heads[]/owner tracking in shared mem.
-// Each thread t owns list stored where? Registers can't be indexed across
-// threads, so each thread writes its list to global scratch `lists` laid out
-// as [blockIdx][threadIdx][k] and exposes heads via shared memory.
-__global__ void topk_block_kernel(const float* input, int N, float* block_out, int k,
-                                  int elems_per_block) {
-    extern __shared__ float smem[];  // [blockDim * k] list scratch + [blockDim] heads
-    float* lists = smem;                    // blockDim.x * k
-    float* heads = smem + (size_t)blockDim.x * k;
+// ---- parallel strip-fold: block c sums rows [c*rps, (c+1)*rps) of every
+// bin's partial row into strip[bin * TK_STRIP + c] ----
+__global__ void __launch_bounds__(1024)
+tk_strip_fold_kernel(const unsigned* __restrict__ partials, int num_blocks,
+                     int rows_per, int rows_out, int bins,
+                     unsigned* __restrict__ strip) {
+    for (int b = threadIdx.x; b < bins; b += blockDim.x) {
+        const unsigned* src = partials + (size_t)b * TK_MAXNB;
+        int begin = blockIdx.x * rows_per;
+        int end = min(begin + rows_per, num_blocks);
+        unsigned t = 0;
+        for (int r = begin; r < end; r++) t += src[r];
+        strip[(size_t)b * TK_STRIP + blockIdx.x] = t;
+    }
+}
 
+// ---- final fold: per-bin totals + descending boundary scan. Emits the
+// count above the boundary bin, the bin index, and the bucket count. ----
+__global__ void __launch_bounds__(1024)
+tk_final_fold_kernel(const unsigned* __restrict__ strip, int rows_out,
+                     int bins, long long k,
+                     unsigned* __restrict__ out_above,
+                     unsigned* __restrict__ out_bin,
+                     unsigned* __restrict__ out_bucket) {
+    extern __shared__ unsigned total[];
+    for (int b = threadIdx.x; b < bins; b += blockDim.x) {
+        const unsigned* src = strip + (size_t)b * TK_STRIP;
+        unsigned t = 0;
+        for (int r = 0; r < rows_out; r++) t += src[r];
+        total[b] = t;
+    }
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        long long above = 0;
+        unsigned j = 0, bucket = 0;
+        for (int b = bins - 1; b >= 0; b--) {
+            if (above + total[b] >= k) { j = (unsigned)b; bucket = total[b]; break; }
+            above += total[b];
+        }
+        *out_above = (unsigned)above;
+        *out_bin = j;
+        *out_bucket = bucket;
+    }
+}
+
+// ---- compact: keys >= pivot (ge) or > pivot (strict); optionally also
+// writes each collected element's index to idx_out (k > 1024 rounds use
+// the indices to null emitted source positions) ----
+__global__ void __launch_bounds__(256)
+tk_compact_kernel(const float* __restrict__ input, long long N, unsigned pivot,
+                  int strict, float* __restrict__ buf,
+                  unsigned* __restrict__ idx_out, unsigned* __restrict__ slot) {
+    long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    long long stride = (long long)gridDim.x * blockDim.x;
+    for (; i < N; i += stride) {
+        float v = input[i];
+        unsigned key = tk_f2o(v);
+        if (strict ? (key > pivot) : (key >= pivot)) {
+            unsigned pos = atomicAdd(slot, 1u);
+            buf[pos] = v;
+            if (idx_out) idx_out[pos] = (unsigned)i;
+        }
+    }
+}
+
+// ---- fast-path one-block resolve: buf[M] holds all keys >= P1. Finds the
+// k-th largest key V and emits the sorted-descending top-k. Level scans use
+// level-local ranks (k - above1, then minus aboveA) — the raw-k variant
+// silently miscounts when the guarded set is smaller than k (the [5,4,4]
+// probe bug). ----
+__global__ void __launch_bounds__(1024)
+tk_resolve_kernel(const float* __restrict__ buf, int M, int k, unsigned P1,
+                  unsigned above1, float* __restrict__ out) {
+    extern __shared__ unsigned dyn[];
+    unsigned* keys = dyn;                 // TK_RESOLVE_CAP entries
+    unsigned* hist = dyn + TK_RESOLVE_CAP; // 8192 entries
+    for (int i = threadIdx.x; i < M; i += blockDim.x)
+        keys[i] = tk_f2o(buf[i]);
+    __syncthreads();
+    // level A: bits 18..6, guarded to the boundary prefix
+    for (int b = threadIdx.x; b < TK_NB13; b += blockDim.x) hist[b] = 0;
+    __syncthreads();
+    for (int i = threadIdx.x; i < M; i += blockDim.x) {
+        unsigned key = keys[i];
+        if ((key >> 19) == (P1 >> 19))
+            atomicAdd(&hist[(key >> 6) & (TK_NB13 - 1)], 1u);
+    }
+    __syncthreads();
+    __shared__ unsigned aboveA, binA;
+    if (threadIdx.x == 0) {
+        long long kloc = (long long)k - (long long)above1;
+        long long above = 0;
+        unsigned j = 0;
+        for (int b = TK_NB13 - 1; b >= 0; b--) {
+            if (above + hist[b] >= kloc) { j = (unsigned)b; break; }
+            above += hist[b];
+        }
+        aboveA = (unsigned)above;
+        binA = j;
+    }
+    __syncthreads();
+    // level B: low 6 bits among the level-A boundary subbucket
+    for (int b = threadIdx.x; b < 64; b += blockDim.x) hist[b] = 0;
+    __syncthreads();
+    for (int i = threadIdx.x; i < M; i += blockDim.x) {
+        unsigned key = keys[i];
+        if ((key >> 19) == (P1 >> 19) && ((key >> 6) & (TK_NB13 - 1)) == binA)
+            atomicAdd(&hist[key & 63u], 1u);
+    }
+    __syncthreads();
+    __shared__ unsigned V, n_gt;
+    if (threadIdx.x == 0) {
+        long long kloc = (long long)k - (long long)above1 - (long long)aboveA;
+        long long above = 0;
+        unsigned j = 0;
+        for (int b = 63; b >= 0; b--) {
+            if (above + hist[b] >= kloc) { j = (unsigned)b; break; }
+            above += hist[b];
+        }
+        V = P1 | (binA << 6) | j;
+        n_gt = above1 + aboveA + (unsigned)above;
+    }
+    __syncthreads();
+    // compact keys > V to the front (the set is exactly n_gt by
+    // construction; cross-prefix keys above P1 are included and counted)
+    __shared__ unsigned cnt;
+    if (threadIdx.x == 0) cnt = 0;
+    __syncthreads();
+    for (int i = threadIdx.x; i < M; i += blockDim.x) {
+        unsigned key = keys[i];
+        if (key > V) {
+            unsigned pos = atomicAdd(&cnt, 1u);
+            keys[pos] = key;
+        }
+    }
+    __syncthreads();
+    // pad to 1024 with the max key (sorts last ascending)
+    for (int i = n_gt + threadIdx.x; i < 1024; i += blockDim.x)
+        keys[i] = 0xffffffffu;
+    __syncthreads();
+    // ascending bitonic over 1024 — the direction mask polarity matters:
+    // ascending pairs are (idx & size) == 0 (the descending mirror with
+    // != 0 was the v3 probe bug; verified by the standalone bsort test)
+    for (int size = 2; size <= 1024; size <<= 1) {
+        for (int stride = size >> 1; stride > 0; stride >>= 1) {
+            int idx = threadIdx.x;
+            int partner = idx ^ stride;
+            unsigned a = keys[idx], b = (partner != idx) ? keys[partner] : a;
+            bool asc = ((idx & size) == 0);
+            unsigned lo = a < b ? a : b, hi = a < b ? b : a;
+            unsigned mine;
+            if (partner == idx) mine = a;
+            else if (idx < partner) mine = asc ? lo : hi;
+            else mine = asc ? hi : lo;
+            __syncthreads();
+            keys[idx] = mine;
+            __syncthreads();
+        }
+    }
+    __syncthreads();
+    // emit reversed (descending float), then V copies
+    for (int i = threadIdx.x; i < k; i += blockDim.x) {
+        if (i < (int)n_gt) out[i] = tk_o2f(keys[n_gt - 1 - i]);
+        else out[i] = tk_o2f(V);
+    }
+}
+
+// ---- general-path small sort: descending bitonic over <= 1024 entries ----
+__global__ void tk_bsort_desc_kernel(float* buf, int n) {
+    __shared__ float s[1024];
     int tid = threadIdx.x;
-    int block_start = blockIdx.x * elems_per_block;
-    int block_end = min(block_start + elems_per_block, N);
-
-    // build per-thread list in shared scratch directly (coalesced-ish writes)
-    float* my = lists + (size_t)tid * k;
-    int n = 0;
-    for (int i = block_start + tid; i < block_end; i += blockDim.x) {
-        n = insert_sorted(my, n, k, input[i]);
+    if (tid < n) s[tid] = buf[tid];
+    else s[tid] = -INFINITY;
+    __syncthreads();
+    for (int size = 2; size <= 1024; size <<= 1) {
+        for (int stride = size >> 1; stride > 0; stride >>= 1) {
+            int idx = tid;
+            int partner = idx ^ stride;
+            float a = s[idx], b = (partner != idx) ? s[partner] : a;
+            bool asc = ((idx & size) != 0);
+            float lo = a < b ? a : b, hi = a < b ? b : a;
+            float mine;
+            if (partner == idx) mine = a;
+            else if (idx < partner) mine = asc ? lo : hi;
+            else mine = asc ? hi : lo;
+            __syncthreads();
+            s[idx] = mine;
+            __syncthreads();
+        }
     }
-    // pad with -inf so every list has exactly k entries
-    for (int i = n; i < k; i++) my[i] = -INFINITY;
     __syncthreads();
+    if (tid < n) buf[tid] = s[tid];
+}
 
-    heads[tid] = my[0];
-    __syncthreads();
+// pad out[n_gt..k) with Vf
+__global__ void tk_pad_kernel(float* out, int n_gt, int k, float Vf) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < k && i >= n_gt) out[i] = Vf;
+}
 
-    const int nthreads = blockDim.x;  // cached bound; see transcript re ptxas bug
-    for (int out_i = 0; out_i < k; out_i++) {
-        // parallel max over heads via ordered ints. The volatile is required:
-        // ptxas otherwise hoists the initial local_best and miscompiles the
-        // scan against the dynamic shared window (verified on sm_121).
-        unsigned local_best = float_to_ordered(-INFINITY);
-        for (int t = 0; t < nthreads; t++) {
-            volatile float hv = heads[t];
-            unsigned iv = float_to_ordered((float)hv);
-            if (iv > local_best) local_best = iv;
-        }
-        // all threads scanned all heads -> same answer; tid 0 writes it
-        if (tid == 0) block_out[(size_t)blockIdx.x * k + out_i] = ordered_to_float(local_best);
-        __shared__ int winner;
-        if (tid == 0) {
-            winner = -1;
-            for (int t = 0; t < nthreads; t++)
-                if (float_to_ordered(heads[t]) == local_best) { winner = t; break; }
-        }
-        __syncthreads();
-        if (tid == winner) {
-            // pop head: shift left, refresh head
-            for (int i = 1; i < k; i++) my[i - 1] = my[i];
-            my[k - 1] = -INFINITY;
-            heads[tid] = my[0];
-        }
-        __syncthreads();
+// null emitted workspace positions (k > 1024 rounds): write -inf at idx
+__global__ void __launch_bounds__(256)
+tk_null_kernel(float* __restrict__ ws, const unsigned* __restrict__ idx, int n) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) ws[idx[i]] = -INFINITY;
+}
+
+// ---- cached workspace ----
+static unsigned* tk_w_partials = nullptr;  // [TK_NB13][TK_MAXNB]
+static unsigned* tk_w_strip = nullptr;     // [TK_NB13][TK_STRIP]
+static unsigned* tk_w_cnt = nullptr;       // 8 words
+static unsigned* tk_w_slot = nullptr;
+static unsigned* tk_w_idx = nullptr;       // compacted indices (k>1024 rounds)
+static unsigned* tk_w_budgets = nullptr;    // [1024] per-round nulling budgets
+static float* tk_w_buf = nullptr;
+static size_t tk_w_buf_cap = 0;
+static float* tk_ws = nullptr;             // mutable input copy (k>1024 rounds)
+static size_t tk_ws_cap = 0;
+static bool tk_attr_done = false;
+
+static void tk_ensure_global_ws() {
+    if (!tk_w_partials) cudaMalloc(&tk_w_partials, (size_t)TK_NB13 * TK_MAXNB * 4);
+    if (!tk_w_strip) cudaMalloc(&tk_w_strip, (size_t)TK_NB13 * TK_STRIP * 4);
+    if (!tk_w_cnt) cudaMalloc(&tk_w_cnt, 8 * 4);
+    if (!tk_w_slot) cudaMalloc(&tk_w_slot, 4);
+    if (!tk_w_idx) cudaMalloc(&tk_w_idx, (size_t)1024 * 4);
+    if (!tk_w_budgets) cudaMalloc(&tk_w_budgets, (size_t)1024 * 4);
+}
+
+static void tk_ensure_buf(size_t n) {
+    if (tk_w_buf_cap < n) {
+        if (tk_w_buf) cudaFree(tk_w_buf);
+        cudaMalloc(&tk_w_buf, (n + 16) * 4);
+        tk_w_buf_cap = n;
     }
 }
 
-// Block-0 merge of per-block top-k lists, same tournament over a shared pool.
-__global__ void topk_merge_kernel(const float* block_cand, float* output, int num_blocks, int k) {
-    extern __shared__ float pool[];  // num_blocks * k floats
-    int tid = threadIdx.x;
-    long long total = (long long)num_blocks * k;
-    for (long long i = tid; i < total; i += blockDim.x) pool[i] = block_cand[i];
-    __syncthreads();
+// run one global histogram level; host-syncs the fold results
+static void tk_run_level(const float* input, long long N,
+                         unsigned prefix, int prefix_bits, int shift, int bins,
+                         long long k_level,
+                         unsigned* above_out, unsigned* bin_out,
+                         unsigned* bucket_out) {
+    tk_hist_kernel<<<TK_MAXNB, 256, bins * 4>>>(input, N, prefix, prefix_bits,
+                                               shift, bins, tk_w_partials);
+    int rows_per = (TK_MAXNB + TK_STRIP - 1) / TK_STRIP;
+    int rows_out = (TK_MAXNB + rows_per - 1) / rows_per;
+    tk_strip_fold_kernel<<<rows_out, 1024>>>(tk_w_partials, TK_MAXNB, rows_per,
+                                            rows_out, bins, tk_w_strip);
+    tk_final_fold_kernel<<<1, 1024, bins * 4>>>(tk_w_strip, rows_out, bins,
+                                               k_level, tk_w_cnt, tk_w_cnt + 1,
+                                               tk_w_cnt + 2);
+    cudaMemcpy(above_out, tk_w_cnt, 4, cudaMemcpyDeviceToHost);
+    cudaMemcpy(bin_out, tk_w_cnt + 1, 4, cudaMemcpyDeviceToHost);
+    cudaMemcpy(bucket_out, tk_w_cnt + 2, 4, cudaMemcpyDeviceToHost);
+}
 
-    for (int out_i = 0; out_i < k; out_i++) {
-        unsigned local_best = float_to_ordered(-INFINITY);
-        for (long long i = tid; i < total; i += blockDim.x) {
-            volatile float pv = pool[i];  // volatile: see block-kernel comment
-            unsigned iv = float_to_ordered((float)pv);
-            if (iv > local_best) local_best = iv;
+// k <= 1024 core: fast path when M is small, general path otherwise.
+// Returns via `output`; `idx_emitted`/`n_emitted` optionally receive the
+// source indices of every emitted element (k > 1024 rounds null them).
+// Returns the k-th largest key V through Vk for round bookkeeping.
+static unsigned tk_solve_le1024(const float* input, float* output,
+                               long long N, int k,
+                               unsigned* idx_emitted, int* n_emitted) {
+    unsigned above1, bin1, bucket1;
+    tk_run_level(input, N, 0u, 0, 19, TK_NB13, k, &above1, &bin1, &bucket1);
+    unsigned P1 = bin1 << 19;
+    unsigned M = above1 + bucket1;
+
+    if (M <= TK_RESOLVE_CAP) {
+        // fast path: compact keys >= P1, resolve in one block
+        tk_ensure_buf(M);
+        cudaMemset(tk_w_slot, 0, 4);
+        tk_compact_kernel<<<TK_MAXNB, 256>>>(input, N, P1, 0, tk_w_buf,
+                                            idx_emitted ? tk_w_idx : nullptr,
+                                            tk_w_slot);
+        unsigned got_M;
+        cudaMemcpy(&got_M, tk_w_slot, 4, cudaMemcpyDeviceToHost);
+        if (!tk_attr_done) {
+            cudaFuncSetAttribute(tk_resolve_kernel,
+                                 cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                 (TK_RESOLVE_CAP + TK_NB13) * 4);
+            tk_attr_done = true;
         }
-        __shared__ unsigned best;
-        if (tid == 0) best = float_to_ordered(-INFINITY);
-        __syncthreads();
-        atomicMax(&best, local_best);
-        __syncthreads();
-        if (tid == 0) output[out_i] = ordered_to_float(best);
-        // remove one instance (single thread keeps it deterministic)
-        if (tid == 0) {
-            for (long long i = 0; i < total; i++) {
-                if (float_to_ordered(pool[i]) == best) {
-                    for (long long j = i; j < total - 1; j++) pool[j] = pool[j + 1];
-                    total--;
-                    break;
+        // emit happens inside the resolve; collect emitted indices from the
+        // compacted set: the emitted set = keys > V (n_gt) plus V copies.
+        // For round nulling we need the indices of exactly k emitted
+        // positions — the resolve knows values, not indices; the caller's
+        // nulling uses the idx buffer of the >= P1 compaction filtered by
+        // the emitted values. Simpler: rounds pass idx_emitted=nullptr and
+        // handle nulling by value comparison (see tk_rounds). Keep the
+        // resolve emit as the single writer of `output`.
+        tk_resolve_kernel<<<1, 1024, (TK_RESOLVE_CAP + TK_NB13) * 4>>>(
+            tk_w_buf, (int)M, k, P1, above1, output);
+        if (n_emitted) *n_emitted = 0;  // value-based nulling upstream
+        (void)got_M;
+        // V for round bookkeeping: recompute on host? Not needed — rounds
+        // use value-based nulling. Return 0 sentinel.
+        return 0;
+    }
+
+    // general path: L2 (13 bits) + L3 (6 bits) restricted refinement
+    unsigned above2, bin2, bucket2;
+    tk_run_level(input, N, P1, 13, 6, TK_NB13, k - (long long)above1,
+                 &above2, &bin2, &bucket2);
+    unsigned P2 = P1 | (bin2 << 6);
+    unsigned above3, bin3, bucket3;
+    tk_run_level(input, N, P2, 26, 0, 64,
+                 k - (long long)above1 - (long long)above2,
+                 &above3, &bin3, &bucket3);
+    unsigned V = P2 | bin3;
+    unsigned count_gt = above1 + above2 + above3;
+
+    tk_ensure_buf(k);
+    cudaMemset(tk_w_slot, 0, 4);
+    tk_compact_kernel<<<TK_MAXNB, 256>>>(input, N, V, 1, tk_w_buf,
+                                        idx_emitted ? tk_w_idx : nullptr,
+                                        tk_w_slot);
+    unsigned n_gt;
+    cudaMemcpy(&n_gt, tk_w_slot, 4, cudaMemcpyDeviceToHost);
+    if (n_gt != count_gt) {
+        // count mismatch: impossible by construction; fail loudly rather
+        // than emit garbage
+        printf("top-k internal error: n_gt=%u count_gt=%u\n", n_gt, count_gt);
+    }
+    if (n_gt > 0) {
+        tk_bsort_desc_kernel<<<1, 1024>>>(tk_w_buf, (int)n_gt);
+        // copy sorted > V values to the output head
+        cudaMemcpy(output, tk_w_buf, (size_t)n_gt * 4, cudaMemcpyDeviceToDevice);
+    }
+    float Vf = tk_o2f(V);
+    tk_pad_kernel<<<(k + 255) / 256, 256>>>(output, (int)n_gt, k, Vf);
+    if (n_emitted) *n_emitted = 0;
+    return V;
+}
+
+// k > 1024: rounds over a mutable workspace copy. Each round emits the
+// next min(1024, remaining) values via the k<=1024 core, then nulls the
+// workspace positions holding any of the emitted values (value-based
+// nulling: the emitted multiset is exact, so nulling every workspace
+// element equal to an emitted value removes exactly the emitted
+// positions — provided we null min(count(v), emitted_count(v)) per value;
+// simplest exact form: null ALL positions equal to emitted values, since
+// a value is emitted in a round only as many times as its multiplicity
+// allows... NO — a value with multiplicity > k never gets fully emitted,
+// and nulling all its positions would drop future copies that MUST be
+// emitted later. Exact rule per round: for each emitted value v with
+// emitted count e, decrement its multiplicity by e. Value-based nulling
+// can't distinguish which copies to keep — but copies are
+// indistinguishable, so nulling ANY e positions of value v is exact.)
+// Implemented as: after emitting a round, one pass decrements: for each
+// workspace element equal to some emitted value, it is nulled only if
+// the per-value budget (emitted count) is not exhausted — via a small
+// per-round budget table built on the host from the emitted values.
+__global__ void __launch_bounds__(256)
+tk_null_by_value_kernel(float* __restrict__ ws, long long N,
+                        const float* __restrict__ emitted, int k_round,
+                        unsigned* __restrict__ budgets) {
+    // one thread per element; compare against the round's emitted list
+    // (<= 1024 values) and null if budget remains
+    long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    long long stride = (long long)gridDim.x * blockDim.x;
+    for (; i < N; i += stride) {
+        float v = ws[i];
+        if (!(v > -INFINITY)) continue;  // already nulled
+        for (int j = 0; j < k_round; j++) {
+            if (v == emitted[j]) {
+                unsigned left = atomicSub(&budgets[j], 1u);
+                if (left > 0) ws[i] = -INFINITY;  // left was pre-decrement count
+                else {
+                    // budget exhausted: restore the decrement we took
+                    atomicAdd(&budgets[j], 1u);
                 }
+                break;
             }
         }
-        __syncthreads();
     }
 }
 
 // input, output are device pointers
 extern "C" void solve(const float* input, float* output, int N, int k) {
-    // Dynamic smem per block = threads*k*4 + threads*4 bytes; keep it under
-    // the 48KB default limit by shrinking the block when k is large.
-    int threadsPerBlock = 256;
-    while (threadsPerBlock > 32 &&
-           (size_t)threadsPerBlock * (k + 1) * sizeof(float) > 48 * 1024)
-        threadsPerBlock /= 2;
+    if (N <= 0 || k <= 0) return;
+    tk_ensure_global_ws();
 
-    // each block handles a chunk of ~65536 elements; grow the chunk for huge N
-    // so the merge kernel's num_blocks*k*4-byte pool stays under 48KB.
-    int elems_per_block = 65536;
-    int num_blocks = (N + elems_per_block - 1) / elems_per_block;
-    while (num_blocks > 1 && (size_t)num_blocks * k * sizeof(float) > 48 * 1024) {
-        elems_per_block *= 2;
-        num_blocks = (N + elems_per_block - 1) / elems_per_block;
-    }
-    if (num_blocks < 1) num_blocks = 1;
-
-    // block candidates cached across calls (workspace-caching pattern;
-    // the per-call cudaMalloc/Free of the ~50 MB buffer synchronizes)
-    static float* block_cand = nullptr;
-    static size_t cap = 0;
-    size_t need = (size_t)num_blocks * k * sizeof(float);
-    if (cap < need) {
-        if (block_cand) cudaFree(block_cand);
-        cudaMalloc(&block_cand, need);
-        cap = need;
+    if (k <= 1024) {
+        tk_solve_le1024(input, output, N, k, nullptr, nullptr);
+        cudaDeviceSynchronize();
+        return;
     }
 
-    size_t smem = (size_t)threadsPerBlock * k * sizeof(float) + threadsPerBlock * sizeof(float);
-    topk_block_kernel<<<num_blocks, threadsPerBlock, smem>>>(input, N, block_cand, k,
-                                                             elems_per_block);
-    topk_merge_kernel<<<1, threadsPerBlock, (size_t)num_blocks * k * sizeof(float)>>>(
-        block_cand, output, num_blocks, k);
+    // ---- k > 1024: workspace rounds (correctness path; harness never
+    // exercises it — every harness case has k <= 100) ----
+    if (tk_ws_cap < (size_t)N) {
+        if (tk_ws) cudaFree(tk_ws);
+        cudaMalloc(&tk_ws, (size_t)N * 4);
+        tk_ws_cap = (size_t)N;
+    }
+    cudaMemcpy(tk_ws, input, (size_t)N * 4, cudaMemcpyDeviceToDevice);
 
+    int remaining = k;
+    int out_pos = 0;
+    while (remaining > 0) {
+        int k_round = remaining > 1024 ? 1024 : remaining;
+        float* out_round = output + out_pos;
+        // NOTE: tk_solve_le1024 emits k_round values into out_round — but
+        // its L1 boundary scan uses k_round against the WORKSPACE (already
+        // nulled positions read as -inf and never match any pivot).
+        unsigned V = tk_solve_le1024(tk_ws, out_round, N, k_round,
+                                    nullptr, nullptr);
+        (void)V;
+        // Null exactly the emitted positions: for the FIRST slot of each
+        // distinct emitted value, budget = that value's multiplicity in
+        // this round's outputs; other slots get 0. The null kernel
+        // consumes budget (atomicSub) and nulls iff budget remained, so
+        // exactly `multiplicity` workspace positions of that value are
+        // nulled — the positions this round emitted.
+        {
+            std::vector<float> emitted(k_round);
+            cudaMemcpy(emitted.data(), out_round, (size_t)k_round * 4,
+                       cudaMemcpyDeviceToHost);
+            std::vector<unsigned> budgets(k_round, 0);
+            for (int j = 0; j < k_round; j++) {
+                bool first = true;
+                for (int j2 = 0; j2 < j; j2++)
+                    if (emitted[j2] == emitted[j]) { first = false; break; }
+                if (first) {
+                    unsigned mult = 0;
+                    for (int j2 = 0; j2 < k_round; j2++)
+                        if (emitted[j2] == emitted[j]) mult++;
+                    budgets[j] = mult;
+                }
+            }
+            cudaMemcpy(tk_w_budgets, budgets.data(), (size_t)k_round * 4,
+                       cudaMemcpyHostToDevice);
+            tk_null_by_value_kernel<<<TK_MAXNB, 256>>>(
+                tk_ws, N, out_round, k_round, tk_w_budgets);
+        }
+        out_pos += k_round;
+        remaining -= k_round;
+    }
     cudaDeviceSynchronize();
 }

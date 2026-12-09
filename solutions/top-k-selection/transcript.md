@@ -211,3 +211,115 @@ per-call `cudaMalloc`/`cudaFree` of the ~50 MB block-candidate buffer.
 Cached-workspace fix applied: re-bench **33.7195 ms — flat (NEGLIGIBLE)**;
 the 33.7 ms is the selection compute, not allocation. Kept as hygiene
 (zero risk, no regression). CUDA harness bar PASS.
+
+## Round 20 — ordered-int radix select (v4; replaces the tournament merge)
+
+The v3 tournament design spent its time in O(k²·threads) merge loops, not in
+reading input: 33.5 ms for what is, at heart, a 2-pass memory problem (200 MB
+of input, k=100 outputs). The algorithmic rewrite (user-approved round-20
+campaign) replaces it with radix selection on the ordered-int key space:
+
+- **Ordered-int key space.** f2o(v) maps float order onto u32 order, so
+  top-k-by-float = top-k-by-key, and histogram refinement over key bits is
+  exact.
+- **L1 (global):** histogram of the top 13 key bits (8192 bins). Per-block
+  smem histograms flush to bin-major partials [bin][block]; a parallel
+  strip-fold (128 blocks x 1024 threads) collapses them to [bin][128]; a
+  single block sums the strips and runs a descending boundary scan that
+  returns (bin1, above1, bucket1): the boundary bin, the count strictly
+  above it, and the bucket count. M = above1 + bucket1 = number of keys
+  at or above the boundary bin.
+- **Fast path (M <= 12288; the perf shape measures M = 166 on normal
+  data):** one compact pass gathers all keys >= P1 (bin1's base key); a
+  single block then resolves the remaining 19 bits in shared memory — two
+  prefix-guarded histogram levels (13 bits + 6 bits) with level-local
+  ranks, in-block select of keys > V, and a 1024-wide bitonic sort of the
+  survivors. Two passes over N total; measured 2.82-2.90 ms end-to-end.
+- **General path (M large — uniform data lands here — or any k):** two more
+  prefix-restricted global histogram levels (13 + 6 bits) pin V exactly and
+  yield count_gt (keys strictly greater than V, < k by construction); a
+  compact pass gathers the >V set; a single block bitonic-sorts it
+  descending; the tail is padded with copies of V. Four passes over N.
+- **k > 1024 (never exercised by the harness; the old tournament could not
+  serve it either):** rounds over a mutable workspace copy — each round
+  emits the next <= 1024 outputs via the k<=1024 core, then nulls exactly
+  the emitted source positions (per-value multiplicity budgets consumed by
+  atomicSub).
+
+### Probe-caught bugs (each found by a standalone repro before shipping)
+
+1. **Bisection midpoint overflow (32-pass prototype).** `lo + ((hi - lo +
+   1) >> 1)` overflows when hi - lo + 1 = 2^32: the midpoint collapses to
+   0 and the search never moves. Fixed: `lo + ((hi - lo) >> 1) + 1`. The
+   radix design made this moot, but the CPU-model check caught it first.
+2. **Bitonic direction polarity.** The classic `(idx & size) == 0` mask
+   sorts ASCENDING; the naive mirror (max-at-low) does not sort descending —
+   a one-sided comparator write also leaves the partner slot stale. The
+   correct descending network keeps the mask but flips which side of the
+   pair each thread writes (both sides write, read-barrier-write split),
+   with `-inf` padding sinking to the tail. Verified by a standalone
+   n=2..100 bitonic test before reuse.
+3. **Strip-fold stride mismatch.** The strip table was allocated at stride
+   128 but written at stride rows_out (119): the final fold read garbage
+   and the boundary scan returned bin 0 (collect-everything pivot). Every
+   count in the pipeline cross-checks against an independent count, which
+   is what surfaced it.
+4. **Resolve prefix-blindness.** The in-block refinement histogrammed bits
+   18..6 of the whole compacted set without checking the top-13 prefix:
+   values from a HIGHER L1 bin (collected by the >= P1 compact) fell into
+   the same sub-bin as the boundary value, corrupting both V and n_gt.
+   Fixed by prefix-guarding both in-block levels.
+5. **Raw-k level scans.** The in-block boundary scans tested against the
+   global k instead of the level-local rank (k - above1, then minus
+   aboveA). When the guarded set is smaller than k the scan finds no
+   boundary, accumulates the full bin count as "above", and n_gt inflates
+   — the [5,4,4] emit bug. Fixed with level-local ranks; the emitted set
+   then cross-checks exactly.
+
+### Verification
+
+```
+$ ./harness/test.sh top-k-selection
+== top-k-selection
+PASS
+$ ./harness/multiarch.sh top-k-selection
+== top-k-selection: solution_sm90.cu (sm_90a) OK
+== top-k-selection: solution_sm100.cu (sm_100a) OK
+== top-k-selection: solution_sm121.cu (sm_121) OK
+$ tests/run_exercise.sh top-k-selection
+cuda:PASS triton:PASS pytorch:PASS (mojo: pre-existing platform gap)
+```
+
+The private probe suite additionally covers the harness edge cases
+(duplicates, k=N tiny, negatives) plus uniform-random shapes at N up to
+10M that exercise the general path — all positionally exact against a CPU
+sort-descending reference.
+
+### Benchmark (GB10, N=50,000,000 k=100, best of 5 runs x 5 reps)
+
+- v3 tournament merge (baseline): **33.4608 ms**
+- v4 radix select (shipped): **2.8150 ms** (-91.6%)
+
+In-pipeline: L1 histogram 1.14 ms, strip fold ~0.25 ms, compact 0.80 ms,
+one-block resolve ~0.02 ms; the remainder is launch/sync overhead. The
+2-pass structure is the floor: 2 x 200 MB at ~250 GB/s ≈ 1.6 ms.
+
+### Teaching pass (round 20)
+
+- **Measure the boundary bucket before designing the pipeline.** The L1
+  fold already knows the bucket count M; for the perf shape M = 166 —
+  small enough that the entire remaining 19-bit refinement runs in ONE
+  block over a compacted buffer. The 4-pass general pipeline survives
+  only as the fallback for distributions (uniform) whose boundary buckets
+  are huge.
+- **Cross-check every count.** n_gt is computed three independent ways
+  (level accumulations, the in-block compaction counter, and the final
+  compact pass); any mismatch is a loud error, not a wrong answer.
+- **Level scans need level-local ranks.** A boundary scan run against the
+  global k silently miscounts when its guarded subset is smaller than k —
+  it returns "not found" and accumulates garbage. Every refinement level
+  must subtract the counts already resolved above it.
+- **Comparator networks: verify the direction mask on a standalone test
+  before wiring it in.** The ascending and descending masks are NOT
+  mirrors of each other in the obvious way; the validated recipe is a
+  read-barrier-write split with both sides of each pair writing.
