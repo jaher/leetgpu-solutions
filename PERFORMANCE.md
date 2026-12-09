@@ -743,3 +743,44 @@ FINAL official runs: 12.838 / 13.292 / 12.828 / 12.935 / 12.856 ms —
 effective. Now at the tile-permutation floor (~223 GB/s); further gains
 need sample sort / merge paths, out of scope. harness 9/9 PASS;
 multiarch OK; triton/pytorch PASS (mojo: pre-existing platform gap).
+
+## Round 20 — top-k-selection: ordered-int radix select SHIPPED (2026-12-09)
+
+Baseline re-measured under flock: 33.4608 ms (recorded 33.719;
+reproduces). The shipped v3 tournament merge spends its time in
+O(k²·threads) merge loops and the O((blocks·k)²) final merge — not in
+reading input. The problem is, at heart, a 2-pass memory problem: 200 MB
+of input, k=100 outputs.
+
+Shipped design (radix select on the ordered-int key space): L1 global
+histogram of the top 13 key bits (8192 bins) with per-block smem
+histograms flushed as bin-major partials, a parallel strip-fold (128
+blocks) collapsing to [bin][128], and a single-block boundary scan that
+returns the boundary bin, the count above it, and the bucket count.
+M = above + bucket. Fast path (M <= 12288; the perf shape measures
+M = 166 on normal data): one compact pass gathers keys >= P1, then ONE
+block resolves the remaining 19 bits in smem — two prefix-guarded
+histogram levels with level-local ranks, in-block select of keys > V,
+1024-wide bitonic of the survivors. Two passes over N total. General
+path (uniform data: boundary buckets of 10^4-10^5 elements): two more
+prefix-restricted global levels (13+6 bits) pin V and count_gt; compact
+the >V set (< k entries); one-block bitonic; pad with V copies. Four
+passes. k > 1024 (never harness-exercised): workspace rounds with
+per-value multiplicity-budget nulling.
+
+Five probe-caught bugs (each a standalone repro): bisection midpoint
+overflow (`lo + ((hi-lo+1)>>1)` = 0 at full range); bitonic direction
+polarity (the descending mask is not the obvious mirror; both sides of
+each pair must write, read-barrier-write split); strip-fold stride
+mismatch (written at rows_out, read at stride 128 -> boundary scan
+returned bin 0, collect-everything); resolve prefix-blindness (values
+from higher L1 bins fell into the same in-block sub-bin as the boundary
+value, corrupting V and n_gt); raw-k level scans (scans against global
+k instead of level-local ranks silently accumulate garbage when the
+guarded set is smaller than k — the [5,4,4] emit bug).
+
+In-pipeline: L1 1.14 ms, strip fold ~0.25, compact 0.80, one-block
+resolve ~0.02; the 2-pass DRAM floor is ~1.6 ms. FINAL official runs:
+2.9041 / 2.8456 / 2.8337 / 2.8150 / 2.8877 ms — **33.4608 -> 2.8150 ms
+(-91.6%, 11.9x)**. harness PASS (cuda bar; triton/pytorch PASS; mojo:
+pre-existing platform gap); multiarch OK.
