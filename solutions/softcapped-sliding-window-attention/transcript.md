@@ -86,3 +86,68 @@ block-stride overlap waste (8 rows per 1031-row union) is <1%.
 - **tanh soft-capping is monotonic** — max(capped) = cap·tanh(max(raw)/
   cap) — so the max pass can skip the tanh. Not needed here (35→17ms
   came from traffic), but it's the free pass-1 halving if compute-bound.
+
+## Round-21 tensor path (3xTF32 mma flash)
+
+**Design.** The two GEMMs of the flash loop (QK^T and W·V) were running
+on CUDA cores at 0.51 TF — the 16.9 ms wall was dot-product compute,
+not traffic (the KV floor is ~0.5 ms). The sm_121 file now carries a
+3xTF32 `mma.sync.m16n8k8` tensor flash mirroring the
+speculative-tree-attention geometry (fragment layouts re-validated on
+this hardware by standalone numeric probes: QK layout
+`/tmp/sw21/geom_probe.cu`, PV layout `/tmp/sw21/geom_pv7.cu`):
+
+- Block = 64 query rows × one query head, 16 warps, grid
+  (ceil(S/64), Hq); smem 49,920 B (sQ 64×64, sKV 64×64 shared K/V^T,
+  sSc 64×64 scores→weights in place, 3×64 softmax state).
+- Key tiles of 64 walk the block's union window
+  [row0−w+1, row0+63] (17 tiles at the perf shape). Per tile:
+  QK warp (wt=w>>2, kr=w&3) — 16 rows × 16 keys, 2 n-frag × 8
+  k-steps × 3 splits = 48 mma; softmax thread-per-row caps every score
+  (s = cap·tanh(raw/cap), raw already scaled — monotone, so the max
+  runs on capped values), updates m/L online, overwrites sSc with exp
+  weights; PV warp (wt, dr=w&3) accumulates 16 rows × 16 dims over
+  all 64 keys — 48 mma, accumulators never split across warps.
+- Window/causal mask in the QK epilogue on GLOBAL indices:
+  allowed ⟺ max(0, row−w+1) ≤ key ≤ row; masked cells get −inf → exp
+  gives exactly 0. Rows ≥ S stage as zeros and never store.
+
+**Tolerance gate (first).** Harness bar 1e-5 + 1e-5|ref| vs double
+reference. Host probe (`/tmp/sw21/probe_tol.cpp`, exact double softmax
+around candidate dot precisions): plain tf32 QK leaves worst
+final-output error 2.0e-4 (perf shape) / 2.0e-4 (small-cap
+saturation) — 20× over the bar. 3xTF32 split-precision measures
+2.9e-8 / 5.0e-8 — 200× under it. Same 3x split on (weights, V) for
+PV.
+
+**Gate.** d == 64 only (the perf shape's head width); every other
+width, and every shape on sm_90/sm_100, keeps the shipped CUDA-core
+kernels (common file refactored to `sw_cuda_core_solve`, per-arch
+files dispatch — the established family split).
+
+**Probes.** Boundary values, all 0 bad cells vs a CPU double
+reference: w=65/64/63 (tile-straddling window), S=65/129
+(row-block straddle), w=1 (single-key), w=8192>S (full causal),
+group=1 (no GQA sharing), and a FULL 16-head sweep of the perf shape
+(the harness samples only 3 heads there). Harness 11/11 PASS ×3
+consecutive runs; multiarch sm_90a/sm_100a/sm_121 all OK;
+triton/pytorch PASS (mojo: pre-existing platform gap).
+
+**Bench (GB10, sm_121, best of 5, under flock).**
+
+| variant | time | throughput |
+|---|---|---|
+| CUDA-core GQA-shared (round 10) | 16.717 ms | 0.51 TFLOPS |
+| 3xTF32 tensor flash | **6.781 ms** | 1.27 TFLOPS |
+
+−59.5%. Remaining wall: the per-head grid re-reads each KV head's
+windows 4× (logical 570 MB vs 142 MB distinct — L2-dependent), and
+the thread-per-row softmax scan is serial within each tile. A
+grouped-KV redesign (2 heads/block, sSc halved via register-resident
+weights) is the identified next lever, not taken.
+
+**Teaching.** A softcap does not make a flash kernel memory-bound —
+the cap only bounds the exp() argument; the dots are still GEMMs and
+still belong on tensor cores. And: the monotone-cap trick inverts
+under tensorization — capping every cell is already paid for in the
+softmax pass, so the max runs on capped values for free.

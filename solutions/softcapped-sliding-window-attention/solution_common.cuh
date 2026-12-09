@@ -202,11 +202,12 @@ sw_kernelG(const float* __restrict__ Q, const float* __restrict__ K,
     }
 }
 
-// Q, K, V, output are device pointers
-extern "C" void solve(const float* Q, const float* K, const float* V, float* output,
-                      int num_q_heads, int num_kv_heads, int seq_len, int head_dim, int window_size,
-                      float softcap) {
-    float scale = rsqrtf((float)head_dim);
+// Arch-neutral CUDA-core fallback, factored out of solve() by round 21 so the
+// sm_121 file can gate d==64 to its 3xTF32 tensor flash. Each solution_sm*.cu
+// defines solve() itself and dispatches.
+void sw_cuda_core_solve(const float* Q, const float* K, const float* V, float* output,
+                        int num_q_heads, int num_kv_heads, int seq_len, int head_dim,
+                        int window_size, float softcap, float scale) {
     int group = num_q_heads / num_kv_heads;
     if ((group == 2 || group == 4) && head_dim <= 128) {
         dim3 gridG((seq_len + SW_ROWS - 1) / SW_ROWS, num_kv_heads);
