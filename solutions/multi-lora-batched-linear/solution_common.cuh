@@ -145,8 +145,11 @@ lora2_kernel(const float* __restrict__ z, const float* __restrict__ B,
     }
 }
 
-// x, W, A, B, adapter_ids, y are device pointers
-extern "C" void solve(const float* x, const float* W, const float* A, const float* B,
+// x, W, A, B, adapter_ids, y are device pointers.
+// CUDA-core fallback entry point (renamed from solve by round 21 so the GB10
+// solution_sm121.cu can layer the 3xTF32 tensor base GEMM on top and
+// delegate the small/odd shapes here).
+static void multi_lora_cuda_core_solve(const float* x, const float* W, const float* A, const float* B,
                       const int* adapter_ids, float* y, int T, int K, int N, int R, int L,
                       float scale) {
     dim3 block(16, 16);

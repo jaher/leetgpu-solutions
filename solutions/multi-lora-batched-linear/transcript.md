@@ -43,6 +43,42 @@ Three kernels:
   challenge says "float32 operands and accumulate in float32 or better" — same
   restriction class as #151; fp32 regblock ships.
 
+## Round-21 tensor pass (2026-12-09)
+
+The round-18-family re-adjudication: the base GEMM (34.4 GFLOP, 96% of the
+FLOPs) is exactly the dense-GEMM shape the matrix-multiplication/muon
+machinery covers; the fp32-accumulation objection dissolves at 3xTF32 (the
+same split that shipped muon-optimizer and fused-layernorm-linear-gelu).
+
+**Tolerance gate FIRST** (/tmp/mlora21/probe_tol.cpp, double reference, bar
+2e-3 + 2e-3·|ref|, K=N=4096, 600 cells × 5 seeds): plain tf32 23-39/600
+cells BAD (worst err/bar 0.02-0.82) — OUT. 3xTF32 (hi/lo split, corrections
+merged once per k-block): **0 bad cells every seed, worst err/bar 0.0001-0.0002**
+— the fp32-seq control itself measures 0.0003-0.0017. The dropped Al·Bl term
+is a fixed 2^-22-relative floor that cannot sum constructively over K.
+
+**Shipped**: 128×128-tile 3xTF32 mma.sync m16n8k8 base GEMM (the
+muon-optimizer pattern: 2-stage cp.async pipeline, XOR-swizzled A, +8-padded
+B, Hilbert tile rasterization, zero-padded exact edge strips) + the two LoRA
+GEMVs unchanged (rank-16 gather — mma-inexpressible) + z workspace cached
+grow-on-demand (the round-09 NEGLIGIBLE verdict was measured at the 4.29 ms
+wall). Gate T ≥ 128 && N ≥ 128 && K ≥ 32; the whole harness edge suite
+(3×2×2, 4×8×6, 8×32×16, 7×17×13) keeps the exact fp32 CUDA-core path.
+
+**Measurements** (best of 5 under flock, nvcc -O2 -arch=sm_121):
+- per-kernel split: base regblock 3.737 ms, lora1 0.160 ms, lora2 0.094 ms
+  (the LoRA pair is 0.25 ms of the wall — a GEMV-shaped floor, not worth
+  further chasing).
+- whole solve: **4.291 → 3.226 ms (−24.8%), base GEMM 8.01 → 10.65 TF
+  (1.33x)**. The tensor base itself runs ~2.97 ms ≈ 11.6 TF — right at the
+  M=1024-row class ceiling (matrix-multiplication measured 7.34 TF at
+  1024³ standalone; 8 row-tiles × 32 col-tiles = 5.3 waves on 48 SMs),
+  staging-bound like every 3xTF32 kernel on this box (dense ceiling 13.4 TF).
+- harness 5/5 PASS ×3 runs (statement example, all-base, R=64 one adapter,
+  odd K/N mixed, perf shape); multiarch OK (sm_90/sm_100 keep the CUDA-core
+  path); triton/pytorch PASS (mojo: pre-existing platform gap — no
+  /tmp/p2env/bin/mojo binary on this host).
+
 ## Teaching pass
 - Multi-LoRA with ungrouped tokens is a base-GEMM problem plus a gather: never sort
   tokens by adapter — the per-token id lookup costs one load, and the base GEMM stays
