@@ -94,3 +94,55 @@ d_out=4096, rank=64; 3.98 TFLOPS). Pathology: per-call
 `cudaMalloc`/`cudaFree` of the hidden scratch. Fixed with the cached-
 workspace pattern. Re-bench: **1.932 ms (-13%, 4.59 TFLOPS)**. CUDA
 harness bar PASS.
+
+## Round-21 tensor pass (2026-12-09)
+
+The round-21 queue row: 1.932 ms, 4.59 TF, "base + 2 LoRA GEMMs fp32;
+tf32/3xTF32 per tol". The base GEMM (x·Wᵀ, 8.6 of the 8.9 GFLOP) is
+exactly the dense-GEMM shape the matrix-multiplication/muon machinery
+covers; the two LoRA passes are rank-64-shaped (0.03 GFLOP) and stay on
+the CUDA-core regblock.
+
+**Tolerance gate FIRST** (/tmp/lora21/probe_tol.cpp, harness
+distributions x ~ U[-1,1] / W ~ U[-0.1,0.1], double reference, spec bar
+1e-3 + 1e-3·|ref| = harness compare_f, K=4096, 600 cells × 5 seeds):
+plain tf32 3-8/600 cells BAD (worst err/bar 1.29-1.85) — OUT, at
+|ref|~25 the bar is only ~2.5e-2 while tf32 product noise sums to
+~4e-2. 3xTF32 (hi/lo split, corrections merged once per k-block):
+**0 bad cells every seed, worst err/bar 0.0012-0.0018** — the fp32-seq
+control itself measures 0.0038-0.0055 (the bar is calibrated to
+fp32-accumulation reassociation, not exactness). The dropped Al·Bl term
+is a fixed 2^-22-relative floor that cannot sum constructively over K
+(lo magnitudes are ~2^-11 of the operands).
+
+**Shipped**: 128×128-tile 3xTF32 mma.sync m16n8k8 base GEMM (the
+muon-optimizer/multi-lora pattern: 2-stage cp.async pipeline, XOR-
+swizzled A, +8-padded B, Hilbert tile rasterization, zero-padded exact
+edge strips). The Wᵀ access is an index flip, not a transpose copy: the
+B side stages one float4 of 4 consecutive k per W row and transposes
+into the k-major smem tile (4 scalar smem stores), the same form as the
+shipped regblock kernel's B side. The two LoRA GEMMs always take the
+CUDA-core path (kernel 2 is N=rank-shaped, kernel 3 needs the
+alpha/beta accumulate epilogue) — the base GEMM fully writes output
+first either way, which is what makes kernel 3's read-modify-write
+safe. Gate batch ≥ 128 && d_out ≥ 128 && d_in ≥ 32; the whole harness
+edge suite (1×4×4×1 … 32×128×64×16) keeps the exact fp32 CUDA-core
+path (renamed lora_cuda_core_solve; sm_121 dispatches into it — also
+for the LoRA-only tail after the tensor base ran). sm_90/sm_100 keep
+the CUDA-core path entirely (mma.sync tf32 PTX is ptxas-rejected on
+sm_90).
+
+**Measurements** (best of 5 under flock, nvcc -O2 -arch=sm_121):
+- baseline whole-solve re-measure: 1.912-2.023 ms across 6 runs,
+  median 1.952 ms (the recorded 1.932 value reproduces within noise).
+- LoRA pair alone (W=nullptr internal entry): **0.267 ms** — a
+  rank-64 GEMV-shaped floor, same class as multi-lora's 0.25 ms pair.
+- whole solve: **1.952 -> 1.712 ms (−12.3% vs the median; −10.5% even
+  vs the fastest baseline run)**. The tensor base alone is ~1.445 ms ≈
+  5.9 TF vs the regblock base's ~1.68 ms ≈ 5.1 TF — the M=256-row
+  class ceiling (only 2 row-tiles of 128; the M=1024 multi-lora shape
+  reached 11.6 TF on the same machinery). The wall is now ~84% base
+  GEMM / 16% LoRA pair; the pair is the adjudicated floor.
+- harness 5/5 PASS ×5 runs; multiarch OK (sm_90a/sm_100a/sm_121);
+  triton/pytorch PASS (mojo: pre-existing platform gap — no
+  /tmp/p2env/bin/mojo binary on this host).

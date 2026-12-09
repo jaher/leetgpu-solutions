@@ -1,9 +1,15 @@
-// Arch-independent implementation: this problem has no arch-specific
-// code path (no tensor cores, no async pipelines, no clusters) — the same
-// CUDA-core kernel is optimal on sm_90, sm_100 and sm_121. Each per-arch
-// file includes this header and is compiled only for its own target.
-// (Any future arch-specific optimization goes in the per-arch file, not here.)
+// Arch-independent CUDA-core implementation, shared by all per-arch files
+// (compiled only for their own target). Round 21: the GB10 solution_sm121.cu
+// layers a 3xTF32 tensor base GEMM on top for large shapes; this file keeps
+// the exact fp32 path for small/odd shapes and for sm_90/sm_100, plus the
+// two LoRA GEMM passes (renamed lora_cuda_core_solve; sm121 dispatches).
 #include <cuda_runtime.h>
+
+// LoRA scratch (batch x rank) cached grow-on-demand: the bench and
+// harness call solve() repeatedly, so a per-call malloc/free pair is pure
+// overhead (the round-8 sweep's 13% win here was exactly this).
+static float* ll_hidden = nullptr;
+static long long ll_hidden_cap = 0;
 
 // LoRA Linear (LeetGPU #85): output = x·Wᵀ + lora_scale·(x·Aᵀ)·Bᵀ
 // x (batch, d_in), W (d_out, d_in), A (rank, d_in), B (d_out, rank), fp32.
@@ -104,30 +110,38 @@ __global__ void gemm_bt_kernel(const float* A, const float* B, float* C, int M, 
 }
 
 // x, W, A, B, output are device pointers
-extern "C" void solve(const float* x, const float* W, const float* A, const float* B,
+// CUDA-core fallback entry point (renamed from solve by round 21 so the GB10
+// solution_sm121.cu can layer the 3xTF32 tensor base GEMM on top and
+// delegate the small shapes and the two LoRA passes here).
+static void lora_cuda_core_solve(const float* x, const float* W, const float* A, const float* B,
                       float* output, int batch, int d_in, int d_out, int rank,
                       float lora_scale) {
-    // base = x·Wᵀ into output
-    {
+    // base = x·Wᵀ into output (W == nullptr: base already done by the
+    // sm_121 tensor path, run the LoRA passes only)
+    if (W != nullptr) {
         dim3 grid((d_out + TILE - 1) / TILE, (batch + TILE - 1) / TILE);
         dim3 block(TILE / RB, TILE / RB);
         gemm_bt_kernel<<<grid, block>>>(x, W, output, batch, d_out, d_in, 1.0f, 0.0f);
         cudaDeviceSynchronize();
     }
-    // hidden = x·Aᵀ (batch, rank)
-    float* hidden;
-    cudaMalloc(&hidden, (size_t)batch * rank * sizeof(float));
+    // hidden = x·Aᵀ (batch, rank) — scratch cached grow-on-demand
+    long long hid_total = (long long)batch * rank;
+    if (ll_hidden_cap < hid_total) {
+        if (ll_hidden) cudaFree(ll_hidden);
+        cudaMalloc(&ll_hidden, (size_t)hid_total * sizeof(float));
+        ll_hidden_cap = hid_total;
+    }
     {
         dim3 grid((rank + TILE - 1) / TILE, (batch + TILE - 1) / TILE);
         dim3 block(TILE / RB, TILE / RB);
-        gemm_bt_kernel<<<grid, block>>>(x, A, hidden, batch, rank, d_in, 1.0f, 0.0f);
+        gemm_bt_kernel<<<grid, block>>>(x, A, ll_hidden, batch, rank, d_in, 1.0f, 0.0f);
         cudaDeviceSynchronize();
     }
     // output += lora_scale · hidden·Bᵀ
     {
         dim3 grid((d_out + TILE - 1) / TILE, (batch + TILE - 1) / TILE);
         dim3 block(TILE / RB, TILE / RB);
-        gemm_bt_kernel<<<grid, block>>>(hidden, B, output, batch, d_out, rank, lora_scale, 1.0f);
+        gemm_bt_kernel<<<grid, block>>>(ll_hidden, B, output, batch, d_out, rank, lora_scale, 1.0f);
         cudaDeviceSynchronize();
     }
 }
