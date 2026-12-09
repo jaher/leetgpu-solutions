@@ -916,3 +916,51 @@ pipelining identified, not taken); qtilde+proj 0.277 ms mma-inexpressible.
 harness cuda PASS (11/11, 3 identical runs); multiarch OK (sm_90/sm_100
 keep the CUDA-core pipeline); triton/pytorch PASS (mojo: pre-existing
 platform gap).
+
+## Round 21 — causal-attention: 3xTF32 mma tensor flash SHIPPED (2026-12-09)
+
+Baseline 2.186 ms (0.78 effective TF) at the perf shape M=5000, d=128 —
+the round-21 queue's only "already tensorized" row, flagged squeeze-only.
+The audit disagreed: only the QK GEMM was on tensor cores (tf32 WMMA);
+the PV GEMM — the larger of the two, K-dim = M — still ran on the fp32
+regblock, and the whole pipeline paid a 100 MB score-matrix round trip
+(write + lse read + PV read ≈ 0.21 GB DRAM).
+
+**Adjudication.** The standing "flash loses at single-head" conclusion
+(transcript: materialized 8.0 ms vs warp-per-row flash 32.7 ms) was
+measured against a WARP-PER-ROW flash — the no-amortization extreme. A
+64-row-block mma flash amortizes every staged K/V tile across 64 rows and
+puts BOTH GEMMs on tensor cores. Re-opened.
+
+**Tolerance gate FIRST:** harness bar 2e-3 + 2e-3·|ref| vs a CPU double
+reference (the loosest bar in the attention family). 3xTF32 split
+(hi/lo, C = Ah·Bh + Ah·Bl + Al·Bh) on both GEMMs: full-kernel probes
+vs the double reference — 0 bad cells at M=1/63/64/65/129/256/512/
+1023/1024, worst abs err 2.0e-7, worst err/bar 1e-4 (three orders
+under). The 6-call lo sub-split that the 1e-5 bars needed is not
+required at 2e-3.
+
+**Result: 2.186 -> 1.836 ms (−16.1%), 0.78 -> 3.49 effective TF.**
+Ladder: 64-row flash 1.982, + MHA-style 8-lane softmax row-split
+(uniform xor-tree shuffles, exp/store row-gated only) 1.836. Stage
+split: QK-only 0.840 / PV-only 1.123 — phases serialize; K/V staging +
+softmax passes are the remaining floor. Both next levers are smem-infeasible:
+128-row blocks need 129.5 KB > the GB10's ~99 KB block cap, and a second
+32 KB KV buffer for cp.async double-buffering breaks the same cap. The
+cap exceeded probe is itself documented: cudaFuncSetAttribute fails
+SILENTLY (invalid argument swallowed) and the bench reports 0.001 ms —
+a 3000x phantom speedup; check the attribute return code.
+
+Gate d==128; every other shape delegates to the materialized pipeline
+(renamed ca_cuda_core_solve, factored per the family dispatch pattern);
+sm_90/sm_100 route everything there (mma.sync tf32 PTX is
+ptpxas-rejected on sm_90). Harness 10/10 PASS (both examples, M=1..5,
+d=128 partials, M=256 d=64, perf shape with 12 sampled rows across the
+causal triangle); multiarch sm_90a/sm_100a/sm_121 OK; triton/pytorch
+PASS (mojo: pre-existing platform gap — /tmp/p2env/bin/mojo absent,
+fails on the unmodified baseline too).
+
+Teaching: when a design conclusion is quoted across rounds, re-check
+WHICH variant of the losing design it was measured against — the
+warp-per-row flash's 1:1 row-to-prefix relationship is not a property
+of flash, it is a property of that block size.
