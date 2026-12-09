@@ -171,9 +171,11 @@ mha_cross_scalar_kernel(const float* __restrict__ Q, const float* __restrict__ K
         O[(size_t)m * head_stride + head_off + c] = acc[c] * invL;
 }
 
-// Q, K, V, output are device pointers, layout (position, head, dim)
-extern "C" void solve(const float* Q, const float* K, const float* V,
-                      float* output, int M, int N, int H, int D) {
+// Q, K, V, output are device pointers, layout (position, head, dim).
+// CUDA-core fallback entry point (renamed from solve by round 18 so the GB10
+// solution_sm121.cu can layer the tensor path on top and delegate the rest).
+static void mhca_cuda_core_solve(const float* Q, const float* K, const float* V,
+                                 float* output, int M, int N, int H, int D) {
     float scale = 1.0f / sqrtf((float)D);
     int head_stride = H * D;
     int smem = 2 * XA_KV * D * 4;

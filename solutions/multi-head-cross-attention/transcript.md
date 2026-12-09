@@ -123,3 +123,89 @@ grid-z launch — implemented: the H serialized per-head launches replaced
 with one grid.y = H launch (head_off derived from blockIdx.y inside the
 kernel when gridDim.y > 1). Re-bench: **40.671 ms (-9.5%, 0.42 TFLOPS)**.
 CUDA harness bar PASS.
+
+## Round 18 — tensorization (2026-12-09)
+
+**Tolerance gate first.** The harness bar is 2e-3 + 2e-3*|ref| vs a
+double reference — looser than GQA's 1e-3, but the raw-score probe says
+plain tf32 cannot pass at D=128: on N(0,1) inputs the plain-tf32 QK dot
+measures 2.3e-1 worst error (host probe, /tmp/mhca18/probe_tol.cpp) and
+an end-to-end simulation with that perturbation lands at 5.6x the bar —
+the softmax does NOT divide it out. 3xTF32 split-precision (the
+matrix-multiplication T52 scheme: hi = tf32(x), lo = x - hi; C =
+Ah*Bh + Ah*Bl + Al*Bh) measures 3.5e-5 raw, and end-to-end the full
+fused kernel lands at 0.000x the bar (0 bad cells in every probe).
+**3xTF32 it is.**
+
+**Design (three probes, /tmp/mhca18/probe_*.cu).** The starting point
+was the shipped grouped-query-attention round-18 kernel — same D=128,
+KTILE=32, non-causal structure — re-pointed at the (position, head,
+dim) layout with grid.y = H. Its 16-row-block form measured 14.8 ms
+but audits to 4x redundant mma work: with role = warp>>2 only 4
+distinct (row-tile, key-chunk) assignments exist for 16 warps, so four
+warps compute identical chains (GQA used those dup warps for 4 heads;
+MHCA has no in-block head multiplicity to absorb them).
+
+- *KTILE=64* (deeper key tiles, all 16 warps distinct): same 14.7 ms
+  AND wrong — the PV phase split each output cell's key sum across four
+  warps' register accumulators with no combine step; last-writer-wins
+  garbage, 15851/16384 cells bad. Isolated in
+  /tmp/mhca18/dbg_kt64_pv.cu. **A PV accumulator must own ALL keys of
+  its dim slice — key-split PV needs a cross-warp combine, which is
+  exactly the structure that lost in shared-prefix (332.9/184.7 ms).**
+- *QROWS=32* (two 16-row A tiles per block): warp decode tile =
+  warp>>3, krole = (warp>>1)&3, drole = krole^(warp&1). QK and PV
+  still accumulate per-warp over all 32 keys (no split), but the dup
+  factor drops 4x -> 2x and the K/V DRAM traffic halves (each block's
+  key sweep covers 32 query rows). **7.28 ms** — shipped.
+
+Edge shapes all exact by construction (zero-staged q rows, -inf key
+mask): probe grid M=1/8/16/33/127/512, N=1/33, H=1/4/64 — 0 bad cells
+everywhere; perf-shape H=64 even lands at 28.6 ms (vs ~160 ms
+CUDA-core). The tensor path dispatches for D == 128 only; every other D
+falls back to the shipped CUDA-core kernels (renamed
+mhca_cuda_core_solve), and sm_90/sm_100 keep those entirely.
+
+**Fragment-map discipline.** The mma fragment layouts are the
+maptest/dbg13/dbg16warp-validated ones from the rope/GQA rounds,
+transplanted verbatim. The one new mapping (16 warps x the role split)
+was itself coverage-tested on distinctive values
+(/tmp/mhca18/dbg_16warp.cu: 512/512 cells correct, 0 unwritten)
+before any full-kernel probe ran. The earlier dbg_row/dbg_row2 tests
+that "failed" were mis-written references (staging B through the wrong
+axis), not hardware surprises.
+
+**Benchmarks (GB10, sm_121, best of 5):**
+
+| variant | time | throughput |
+|---|---|---|
+| r14 shipped (grid.y=H fused launch) | 40.671 ms | 0.42 TFLOPS |
+| fresh re-measure of the same | 39.3-39.5 ms | 0.44 TFLOPS |
+| 3xTF32 tensor, 16-row blocks | 14.8 ms | 1.16 TFLOPS |
+| KTILE=64 (broken PV split) | 14.7 ms | — |
+| **3xTF32 tensor, 32-row blocks (SHIPPED)** | **7.33 ms** | **2.34 TFLOPS** |
+
+**5.5x** over the shipped kernel. ptxas: 128 registers, 0 spills; smem
+57,728 B/block (one block per SM at 512 threads).
+
+**Verification.** CUDA harness 7/7 PASS (example, single-key,
+one-query, odd-D, max-HD, moderate, perf-shape). multiarch sm_90a /
+sm_100a / sm_121 OK. tests/run_exercise.sh: cuda PASS, triton PASS,
+pytorch PASS (mojo leg platform-blocked — no /tmp/p2env/bin/mojo binary
+in this container, the pre-existing gap noted in EFFICIENCY_PASS.md; no
+mojo file touched).
+
+**Teaching points.**
+
+- **Duplicate warps are a design smell, not a free lunch.** When a
+  block's warp count exceeds the distinct (tile, role) assignments,
+  the surplus warps either do redundant work (4x here) or tempt you
+  into splitting an accumulator that must stay whole. The fix is to
+  change the block geometry so warp count and assignments match — here
+  32 query rows per block absorbed the surplus at 2x, halved DRAM
+  traffic, and kept every accumulator whole.
+- **The tolerance bar's arithmetic must be probed end-to-end, not
+  assumed from a neighbor's number.** GQA's 1.6e-2 plain-tf32 error
+  did not transfer: at MHCA's N(0,1) inputs and 2e-3 bar the plain
+  path is 5.6x over end-to-end while 3xTF32 is 3.5e-5 raw — both
+  sides of the gate needed their own probe.

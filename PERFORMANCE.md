@@ -251,3 +251,36 @@ token, which is the subgroup structure. The pure-K-read floor is
 0.241 ms — kernel-1 retains ~5x headroom in the 16-serial-FMA chain,
 but coop-16 halves token parallelism (the sweet spot is measured, not
 derived).
+
+## Round 18 — multi-head-cross-attention: 3xTF32 tensor flash SHIPPED (2026-12-09)
+
+Queue item 10 (r14 baseline 40.671 ms, fresh re-measure 39.3–39.5 ms
+under flock). Tolerance gate first: the harness bar (2e-3 + 2e-3*|ref|)
+does NOT admit plain tf32 at D=128 — the raw QK dot error is 2.3e-1 on
+the spec's N(0,1) inputs and an end-to-end perturbation simulation
+lands 5.6x over the bar (the softmax normalization does not divide it
+out). 3xTF32 split-precision measures 3.5e-5 raw; the full fused
+kernel measures 0 bad cells against the bar at the perf shape AND at
+every edge shape probed (M=1/8/16/33/127/512, N=1/33, H=1/4/64).
+
+Design: the GQA round-18 tensor kernel's D=128/KTILE=32 structure
+re-pointed at the (position, head, dim) layout with grid.y = H. The
+16-row-block transplant measured 14.8 ms but audits to 4x redundant
+mma work (16 warps, 4 distinct role assignments; GQA had absorbed the
+duplicate warps as heads — MHCA cannot). Adjudicated alternatives with
+numbers: KTILE=64 (all warps distinct) measured the same 14.7 ms AND
+broke accuracy (15851/16384 cells bad) because it split each PV
+accumulator's key sum across four warps with no combine step — the
+same cross-warp-merge structure that lost in shared-prefix. The
+shippable geometry is 32 query rows per block (two 16-row A tiles,
+warp decode tile/krole/drole): duplicate factor 4x -> 2x, K/V DRAM
+traffic halved, every PV accumulator still whole in one warp.
+**40.671 -> 7.33 ms (5.5x, 0.42 -> 2.34 TFLOPS)**; ptxas 128
+registers 0 spills, smem 57,728 B/block. Dispatch: tensor path for
+D == 128 only (partial M/N tiles exact by zero-staging + -inf
+masking); all other D keeps the shipped CUDA-core kernels (renamed
+mhca_cuda_core_solve); sm_90/sm_100 keep those entirely. Harness 7/7
+PASS; multiarch OK; triton/pytorch legs PASS (mojo leg: pre-existing
+platform gap). Documented next step: the remaining 2x warp duplication
+is irreducible without a cross-warp PV combine (adjudicated loser
+class above).
