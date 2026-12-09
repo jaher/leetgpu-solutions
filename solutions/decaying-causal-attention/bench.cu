@@ -230,6 +230,284 @@ __global__ void bench_fused_rb_kernel(const float* __restrict__ Q, const float* 
 }
 
 
+// v5 (round-21): bench-local copy of the shipped 3xTF32 tensor kernel
+// (renamed bench_* to avoid the link clash with the solution TU — the
+// transcript's v4 lesson). Includes and helpers duplicated deliberately.
+#include <math_constants.h>
+
+#define DCA21_QROWS 64
+#define DCA21_KTILE 64
+#define DCA21_D 64
+
+__device__ __forceinline__ float bench_dca21_to_tf32(float x) {
+    float r;
+    asm("{\n  .reg .b32 t;\n   cvt.rna.tf32.f32 t, %1;\n   mov.b32 %0, t;\n}"
+        : "=f"(r) : "f"(x));
+    return r;
+}
+__device__ __forceinline__ void bench_dca21_mma_tf32(float* d, const float* a, const float* b,
+                                              const float* c) {
+    asm volatile(
+        "mma.sync.aligned.m16n8k8.row.col.f32.tf32.tf32.f32 "
+        "{%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%10,%11,%12,%13};\n"
+        : "=f"(d[0]), "=f"(d[1]), "=f"(d[2]), "=f"(d[3])
+        : "f"(a[0]), "f"(a[1]), "f"(a[2]), "f"(a[3]),
+          "f"(b[0]), "f"(b[1]),
+          "f"(c[0]), "f"(c[1]), "f"(c[2]), "f"(c[3]));
+}
+__device__ __forceinline__ float bench_dca21_ex2(float x) {
+    float r; asm("ex2.approx.f32 %0, %1;" : "=f"(r) : "f"(x)); return r;
+}
+
+// FOLD: template on whether the rank-1 decay factors fold into the mma
+// operands (gamma >= 0.75). The non-fold path applies gamma^(n-m) per
+// score cell in the epilogue (ex2 of a nonpositive exponent — exact
+// underflow behavior identical to the reference's pow).
+template <int FOLD>
+__global__ void __launch_bounds__(512)
+bench_dca21_tensor_kernel(const float* __restrict__ Q, const float* __restrict__ K,
+                    const float* __restrict__ V, float* __restrict__ out,
+                    int N, float scale, float gamma, float log2gamma) {
+    extern __shared__ float smem[];
+    float* sQ  = smem;                          // [64][64] query rows
+    float* sKV = sQ + DCA21_QROWS * DCA21_D;    // [64][64] K tile, then V^T
+    float* sSc = sKV + DCA21_KTILE * DCA21_D;   // [64][64] decayed scores
+
+    const int tid = threadIdx.x;
+    const int lane = tid & 31;
+    const int warp = tid >> 5;
+    const int g = lane >> 2, t = lane & 3;
+    const int row0 = blockIdx.x * DCA21_QROWS;
+    const int wt = warp >> 2;                   // 16-row A tile 0..3
+    const int kr = warp & 3;                    // key/dim role 0..3
+
+    // ---- stage Q rows (zeros out of range)
+    for (int idx = tid; idx < DCA21_QROWS * DCA21_D; idx += 512) {
+        int r = idx / DCA21_D, c = idx % DCA21_D;
+        int gi = row0 + r;
+        float v = 0.f;
+        if (gi < N) v = Q[(size_t)gi * DCA21_D + c];
+        sQ[r * DCA21_D + c] = v;
+    }
+    // FOLD: per-lane-constant B factors for this lane's K-fragment rows
+    // (keys kr*16+g and kr*16+8+g — nh=0/1 of the QK phase).
+    float bf0 = 0.f, bf1 = 0.f;
+    if (FOLD) {
+        bf0 = bench_dca21_ex2((float)(63 - (kr * 16 + g)) * log2gamma);
+        bf1 = bench_dca21_ex2((float)(63 - (kr * 16 + 8 + g)) * log2gamma);
+    }
+    __syncthreads();
+
+    // PV register accumulators (6-call split: main + 5 corrections): warp
+    // (wt, kr) covers rows [wt*16, +16) x dims [kr*16, +16). All 64 keys
+    // of each k-tile accumulate HERE, in one warp's registers.
+    float pvc[6][2][4];
+    #pragma unroll
+    for (int c = 0; c < 6; c++)
+        #pragma unroll
+        for (int f = 0; f < 2; f++)
+            #pragma unroll
+            for (int e = 0; e < 4; e++) pvc[c][f][e] = 0.f;
+
+    // CAUSAL walk: the block's causal key union = [0, m_hi] (block-wide
+    // bound — per-warp bounds leave smem rows unstaged, the family
+    // lesson). Tiles fully past the diagonal are never visited.
+    const int m_hi = min(N - 1, row0 + DCA21_QROWS - 1);
+    for (int k0 = 0; k0 <= m_hi; k0 += DCA21_KTILE) {
+        const int tn = min(DCA21_KTILE, m_hi - k0 + 1);
+        // ---- stage K tile (rows = keys; zeros past the causal bound)
+        for (int idx = tid; idx < DCA21_KTILE * DCA21_D; idx += 512) {
+            int r = idx / DCA21_D, c = idx % DCA21_D;
+            int pos = k0 + r;
+            float v = 0.f;
+            if (r < tn) v = K[(size_t)pos * DCA21_D + c];
+            sKV[r * DCA21_D + c] = v;
+        }
+        __syncthreads();
+
+        // ---- QK phase: warp (wt, kr) covers rows [wt*16, +16) x keys
+        // [kr*16, +16) — 2 n-windows of 8 keys each, 8 k-steps of 8 dims.
+        // A reg r -> (row = g + 8*(r&1), k = t + 4*(r>>1)); B row = key.
+        // FOLD: A[row] = gamma^(row0+row-k0-63) multiplies the A fragment
+        // (2 ex2 per lane per tile, hoisted out of the k-walk); B[key]
+        // is the per-lane-constant bf pair. The mma then produces
+        // already-decayed raw scores; the epilogue applies only the
+        // causal mask + scale.
+        {
+            float af0 = 0.f, af1 = 0.f;
+            if (FOLD) {
+                af0 = bench_dca21_ex2((float)(row0 + wt * 16 + g - k0 - 63) * log2gamma);
+                af1 = bench_dca21_ex2((float)(row0 + wt * 16 + g + 8 - k0 - 63) * log2gamma);
+            }
+            float cq[6][2][4];
+            #pragma unroll
+            for (int c = 0; c < 6; c++)
+                #pragma unroll
+                for (int nh = 0; nh < 2; nh++)
+                    #pragma unroll
+                    for (int e = 0; e < 4; e++) cq[c][nh][e] = 0.f;
+            #pragma unroll
+            for (int ks = 0; ks < 8; ks++) {
+                float a_raw[4], b_raw[2][2];
+                #pragma unroll
+                for (int r = 0; r < 4; r++) {
+                    a_raw[r] = sQ[(wt * 16 + g + 8 * (r & 1)) * DCA21_D +
+                                  ks * 8 + t + 4 * (r >> 1)];
+                    if (FOLD) a_raw[r] *= (r & 1) ? af1 : af0;
+                }
+                #pragma unroll
+                for (int nh = 0; nh < 2; nh++) {
+                    b_raw[nh][0] = sKV[(kr * 16 + nh * 8 + g) * DCA21_D + ks * 8 + t];
+                    b_raw[nh][1] = sKV[(kr * 16 + nh * 8 + g) * DCA21_D + ks * 8 + t + 4];
+                    if (FOLD) {
+                        b_raw[nh][0] *= (nh ? bf1 : bf0);
+                        b_raw[nh][1] *= (nh ? bf1 : bf0);
+                    }
+                }
+                float ah[4], al[4], alh[4], all_[4];
+                #pragma unroll
+                for (int e = 0; e < 4; e++) {
+                    ah[e] = bench_dca21_to_tf32(a_raw[e]); al[e] = a_raw[e] - ah[e];
+                    alh[e] = bench_dca21_to_tf32(al[e]); all_[e] = al[e] - alh[e];
+                }
+                float bh[2][2], bl[2][2], blh[2][2], bll[2][2];
+                #pragma unroll
+                for (int nh = 0; nh < 2; nh++)
+                    #pragma unroll
+                    for (int e = 0; e < 2; e++) {
+                        bh[nh][e] = bench_dca21_to_tf32(b_raw[nh][e]);
+                        bl[nh][e] = b_raw[nh][e] - bh[nh][e];
+                        blh[nh][e] = bench_dca21_to_tf32(bl[nh][e]);
+                        bll[nh][e] = bl[nh][e] - blh[nh][e];
+                    }
+                #pragma unroll
+                for (int nh = 0; nh < 2; nh++) {
+                    bench_dca21_mma_tf32(cq[0][nh], ah, bh[nh], cq[0][nh]);
+                    bench_dca21_mma_tf32(cq[1][nh], ah, bl[nh], cq[1][nh]);
+                    bench_dca21_mma_tf32(cq[2][nh], al, bh[nh], cq[2][nh]);
+                    bench_dca21_mma_tf32(cq[3][nh], alh, blh[nh], cq[3][nh]);
+                    bench_dca21_mma_tf32(cq[4][nh], alh, bll[nh], cq[4][nh]);
+                    bench_dca21_mma_tf32(cq[5][nh], all_, blh[nh], cq[5][nh]);
+                }
+            }
+            // epilogue: causal mask (pos <= gi, else 0) + scale. The
+            // non-fold path applies the per-cell decay here instead.
+            #pragma unroll
+            for (int nh = 0; nh < 2; nh++) {
+                #pragma unroll
+                for (int e = 0; e < 4; e++) {
+                    int row = wt * 16 + g + 8 * (e >> 1);
+                    int kcol = kr * 16 + nh * 8 + 2 * t + (e & 1);
+                    int gi = row0 + row;
+                    int pos = k0 + kcol;
+                    float v = 0.f;
+                    if (pos <= gi && gi < N) {
+                        v = (cq[0][nh][e] + cq[1][nh][e] + cq[2][nh][e] +
+                             cq[3][nh][e] + cq[4][nh][e] + cq[5][nh][e]) * scale;
+                        if (!FOLD)
+                            v *= bench_dca21_ex2((float)(gi - pos) * log2gamma);
+                    }
+                    sSc[row * DCA21_KTILE + kcol] = v;
+                }
+            }
+        }
+        __syncthreads();
+
+        // ---- stage V^T into the shared K/V buffer ([dim][krow])
+        {
+            for (int idx = tid; idx < DCA21_KTILE * DCA21_D; idx += 512) {
+                int r = idx / DCA21_D, c = idx % DCA21_D;   // r = key row, c = dim
+                int pos = k0 + r;
+                float v = 0.f;
+                if (r < tn) v = V[(size_t)pos * DCA21_D + c];
+                sKV[c * DCA21_KTILE + r] = v;
+            }
+        }
+        __syncthreads();
+        {
+            // PV: A = decayed scores (rows [wt*16,+16) x ALL 64 keys),
+            // B = V^T (dims [kr*16,+16) x 64 keys). 8 k-steps of 8 keys.
+            #pragma unroll
+            for (int ks = 0; ks < 8; ks++) {
+                float a_raw[4];
+                #pragma unroll
+                for (int r = 0; r < 4; r++)
+                    a_raw[r] = sSc[(wt * 16 + g + 8 * (r & 1)) * DCA21_KTILE +
+                                   ks * 8 + t + 4 * (r >> 1)];
+                float ah[4], al[4], alh[4], all_[4];
+                #pragma unroll
+                for (int e = 0; e < 4; e++) {
+                    ah[e] = bench_dca21_to_tf32(a_raw[e]); al[e] = a_raw[e] - ah[e];
+                    alh[e] = bench_dca21_to_tf32(al[e]); all_[e] = al[e] - alh[e];
+                }
+                #pragma unroll
+                for (int df = 0; df < 2; df++) {
+                    int dim = kr * 16 + df * 8 + g;
+                    float b_raw[2];
+                    b_raw[0] = sKV[dim * DCA21_KTILE + ks * 8 + t];
+                    b_raw[1] = sKV[dim * DCA21_KTILE + ks * 8 + t + 4];
+                    float bh[2], bl[2], blh[2], bll[2];
+                    #pragma unroll
+                    for (int e = 0; e < 2; e++) {
+                        bh[e] = bench_dca21_to_tf32(b_raw[e]); bl[e] = b_raw[e] - bh[e];
+                        blh[e] = bench_dca21_to_tf32(bl[e]); bll[e] = bl[e] - blh[e];
+                    }
+                    bench_dca21_mma_tf32(pvc[0][df], ah, bh, pvc[0][df]);
+                    bench_dca21_mma_tf32(pvc[1][df], ah, bl, pvc[1][df]);
+                    bench_dca21_mma_tf32(pvc[2][df], al, bh, pvc[2][df]);
+                    bench_dca21_mma_tf32(pvc[3][df], alh, blh, pvc[3][df]);
+                    bench_dca21_mma_tf32(pvc[4][df], alh, bll, pvc[4][df]);
+                    bench_dca21_mma_tf32(pvc[5][df], all_, blh, pvc[5][df]);
+                }
+            }
+        }
+        __syncthreads();
+    }
+
+    // ---- merge the 6 split accumulators, store O. Lane (g,t) reg e
+    // holds cell (row = wt*16 + g + 8*(e>>1), dim = kr*16 + df*8 + 2t + (e&1)).
+    #pragma unroll
+    for (int df = 0; df < 2; df++) {
+        #pragma unroll
+        for (int e = 0; e < 4; e++) {
+            int row = wt * 16 + g + 8 * (e >> 1);
+            int dim = kr * 16 + df * 8 + 2 * t + (e & 1);
+            int gi = row0 + row;
+            if (gi < N) {
+                float acc = pvc[0][df][e] + pvc[1][df][e] + pvc[2][df][e] +
+                            pvc[3][df][e] + pvc[4][df][e] + pvc[5][df][e];
+                out[(size_t)gi * DCA21_D + dim] = acc;
+            }
+        }
+    }
+}
+
+// smem (floats): sQ 64*64 + sKV 64*64 + sSc 64*64 = 12288 floats =
+// 49,152 B. Attribute set PER CALL (the MLA probe lesson).
+void bench_dca21_bench_launch(const float* Q, const float* K, const float* V,
+                               float* out, int N, float gamma) {
+    const size_t smem_bytes = (size_t)(DCA21_QROWS * DCA21_D +
+                                      DCA21_KTILE * DCA21_D +
+                                      DCA21_QROWS * DCA21_KTILE) * 4;
+    float scale = 1.0f / sqrtf((float)DCA21_D);
+    float log2gamma = log2f(gamma);
+    dim3 grid((N + DCA21_QROWS - 1) / DCA21_QROWS);
+    if (gamma >= 0.75f) {
+        cudaFuncSetAttribute(bench_dca21_tensor_kernel<1>,
+                            cudaFuncAttributeMaxDynamicSharedMemorySize,
+                            (int)smem_bytes);
+        bench_dca21_tensor_kernel<1><<<grid, 512, smem_bytes>>>(Q, K, V, out, N, scale,
+                                                          gamma, log2gamma);
+    } else {
+        cudaFuncSetAttribute(bench_dca21_tensor_kernel<0>,
+                            cudaFuncAttributeMaxDynamicSharedMemorySize,
+                            (int)smem_bytes);
+        bench_dca21_tensor_kernel<0><<<grid, 512, smem_bytes>>>(Q, K, V, out, N, scale,
+                                                          gamma, log2gamma);
+    }
+}
+
+
 int main() {
     const int N = 4096, D = 64;
     float gamma = 0.9f;
@@ -283,8 +561,16 @@ int main() {
                       (size_t)RRF * CKF * 4;
         cudaFuncSetAttribute(bench_fused_rb_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize,
                              (int)smem);
-        time("v4 fused regblock 64x64 (shipped)", [&](int) {
+        time("v4 fused regblock 64x64", [&](int) {
             bench_fused_rb_kernel<<<N / RRF, 256, smem>>>(dQ, dK, dV, dO, N, D, inv_scale, gamma);
+        });
+    }
+    {
+        // v5 (round-21, shipped): 6-call 3xTF32 mma.sync m16n8k8 tensor
+        // kernel with the rank-1 decay fold — the same kernel the shipped
+        // solution_sm121.cu runs at this shape (extracted copy).
+        time("v5 3xTF32 mma tensor + decay fold (shipped)", [&](int) {
+            bench_dca21_bench_launch(dQ, dK, dV, dO, N, gamma);
         });
     }
 // cross-check

@@ -1,8 +1,9 @@
-// Arch-independent implementation: this problem has no arch-specific
-// code path (no tensor cores, no async pipelines, no clusters) — the same
-// CUDA-core kernel is optimal on sm_90, sm_100 and sm_121. Each per-arch
-// file includes this header and is compiled only for its own target.
-// (Any future arch-specific optimization goes in the per-arch file, not here.)
+// Arch-independent CUDA-core implementation (fallback tier): the fused
+// register-blocked double GEMM and the two-kernel scalar path. The sm_121
+// file adds the round-21 3xTF32 tensor path on top (D == 64) and
+// delegates the remaining shapes to dca_cuda_core_solve below; sm_90 and
+// sm_100 alias their whole solve() surface to dca_cuda_core_solve (no
+// tensor-core carrier on those targets — the family's established split).
 #include <cuda_runtime.h>
 #include <math.h>
 
@@ -159,9 +160,12 @@ __global__ void fused_rb_kernel(const float* __restrict__ Q, const float* __rest
     }
 }
 
-// Q, K, V, output are device pointers
-extern "C" void solve(const float* Q, const float* K, const float* V, float* output, int seq_len,
-                      int d_model, float gamma) {
+// CUDA-core fallback dispatcher, shared by the per-arch solve() stubs: the
+// sm_121 file routes D == 64 to the round-21 tensor kernel and every other
+// shape here; sm_90/sm_100 route EVERY shape here (their per-arch files
+// define dca_sm121_solve as an alias of this function).
+extern "C" void dca_cuda_core_solve(const float* Q, const float* K, const float* V,
+                                    float* output, int seq_len, int d_model, float gamma) {
     float inv_scale = 1.0f / sqrtf((float)d_model);
     // Bulk + tail (T59), 2-D+ rule: the fused register-blocked kernel keeps
     // its vectorized bulk for EVERY seq_len — the launch is ceil-div so the
@@ -198,3 +202,7 @@ extern "C" void solve(const float* Q, const float* K, const float* V, float* out
     }
     cudaDeviceSynchronize();
 }
+
+// Arch dispatch contract: each per-arch file defines solve(). sm_121
+// implements the tensor path inline and delegates the rest to
+// dca_cuda_core_solve; sm_90/sm_100 alias the whole surface to it.

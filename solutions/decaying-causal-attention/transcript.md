@@ -126,3 +126,77 @@ regblock 1.702 ms (shipped), vs two-kernel 10.29 ms. bench-local kernel
 duplicates renamed (bench_pv_kernel / bench_fused_rb_kernel) to fix a
 latent link clash with the solution TU. Harness PASS (incl. ragged N=30,
 N=100 now on the fused path).
+
+## Round-21 tensor round (2026-12-09)
+
+Replaced the CUDA-core fused regblock with a 6-call 3xTF32 mma.sync
+m16n8k8 tensor kernel at the perf width (D == 64): 64 query rows per
+block, 16 warps, 64-key tiles, warp grid (wt=warp>>2, kr=warp&3) —
+rows [wt*16,+16) x keys [kr*16,+16) in QK, rows x dims [kr*16,+16) in
+PV (2 dim fragments of 8), every PV accumulator whole in one warp's
+registers (the family KTILE=64 lesson). K and V^T share one smem buffer;
+the decayed score tile passes through smem for the cross-warp key-slice
+exchange (the 4 key slices live in 4 different warps after QK —
+structural, same as every family kernel).
+
+**The decay fold is the novel piece.** gamma^(n-m) is RANK-1 in (n,m):
+A(row,tile) * B(key) with A = gamma^(n-k0-63), B = gamma^(63-c) — and
+elementwise row/col scaling commutes through the dot product, so the
+factors fold into the mma OPERANDS (A into the Q A-fragment, 2 ex2 per
+lane per tile; B per-lane-constant, 2 ex2 total) and the QK mma emits
+already-decayed scores. The epilogue applies only the causal mask
+(select 0) and 1/sqrt(D). This replaces one ex2 per score cell (8.4M at
+the perf shape) with ~2K per tile-column. Gate: fold for gamma >= 0.75
+(B = gamma^-63 <= 2^63 representable; host fold-numerics checker
+measures per-cell worst rel 1.5e-7 at 0.75/0.8/0.85/0.9/0.95/0.99, 0
+cells over the cell-bar — the A-factor underflow band lands at |value|
+~1e-40, four orders under the 1e-3 absolute bar); gamma < 0.75 keeps a
+per-cell ex2 epilogue in the SAME tensor kernel (correct — probes at
+gamma=0.5 measure 0 bad cells — just without the operand factoring).
+
+Tolerance gate (bar 1e-3 + 1e-3|ref| vs CPU double): plain tf32 FAILS
+(2.0-43x bar, 1166-13382 bad cells per probe); the STANDARD 3x split
+(AhBh+AhBl+AlBh) fails the same way the family found at
+attention-with-sinks — the dropped Al*Bl term accumulates over K=64..N;
+the 6-call split (lows re-split, only the ~2^-33 all_·bll cross
+dropped) measures worst err/bar 0.0008-0.0700 with 0 bad cells at
+every probed shape/gamma/seed: N=1024 gamma={0.8,0.9,0.99,1.0},
+N=512 gamma={0.75,0.95}, N={1,63,64,65,129} straddles, and the full
+perf shape (N=4096, 21-row double-reference sample incl. rows
+0/63/64/65/4095): 0.0008-0.0015 at gamma=0.9/0.95, 0.2994 at
+gamma=1.0 (the no-decay case's fp32-cancellation floor — the fp32-seq
+control measures the same class). Harness 5/5 PASS x3 (incl. edge
+suite); multiarch OK (sm_90/sm_100 alias to the CUDA-core path — tf32
+mma.sync is ptxas-rejected on sm_90, no H100/B200 on this box).
+
+Bench ladder (perf shape N=4096 D=64 gamma=0.9, best of 5, under
+flock): shipped v4 CUDA-core regblock 1.6948 ms; per-cell-ex2 tensor
+0.807; +decay fold 0.7894 — **-53.4%**. ~19.6 GFLOP of mma work at
+~25 TF effective. Ablations: staging-only floor 0.237 ms; QK-mma
+marginal ~0.24; PV-mma marginal ~0.25; the fold's saving over per-cell
+ex2 is only ~3% because the smem score-tile exchange — not the SFU —
+dominates the scan cost. Losers measured: 128-row blocks (MHA
+geometry) SPILL (632B stack, 1068B spill stores) at 1.53 ms (6-call) /
+1.17 ms (3x-QK) — the 64-row shape wins; factored row/col TABLES
+(gamma^-j in smem) no gain (identical timing — the SFU was never the
+bottleneck); branchless epilogue no gain; KTILE=128 and cp.async
+double-buffering both exceed the GB10 99KB smem cap. Remaining floor:
+K/V staging + the cross-warp score exchange (~0.24 ms each class) —
+structural to the 16-warp decomposition.
+
+**Teaching pass**
+- **Rank-1 masks fold into mma operands**: any elementwise mask of the
+  form f(n)*g(m) (decay powers, position bias of product form) commutes
+  through the dot product and can be pre-folded into the A/B fragments —
+  turning an O(cells) transcendental scan into O(tile) factor computes.
+  The catch is factor representability: f and g must each stay in fp32
+  range (here gamma^-63 caps the low-gamma side at gamma >= 0.5), and
+  the underflow band needs a measured-numerics gate, not an assumption.
+- **The 6-call split is mandatory once K >= ~64**: the standard 3x
+  split's dropped Al*Bl cross is a per-K-step term that scales with the
+  reduction depth — at this problem's K=N accumulations it fails outright
+  (same finding as attention-with-sinks/MLA).
+- **Ablution before believing a lever**: the fold looked like a 0.28 ms
+  win from the remove-the-SFU probe and measured 0.02 ms — the probe had
+  removed the whole divergent-branch epilogue structure along with the
+  ex2. Measure the isolated component, not a deleted region.
