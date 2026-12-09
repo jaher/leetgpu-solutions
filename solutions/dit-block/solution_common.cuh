@@ -480,9 +480,14 @@ dit_attn_kernel_bh(const float* __restrict__ QKV, float* __restrict__ O,
     }
 }
 
-// x, c, weights, output are device pointers
-extern "C" void solve(const float* x, const float* c, const float* weights,
-                      float* output, int batch_size, int seq_len) {
+// x, c, weights, output are device pointers.
+// CUDA-core entry point (renamed from solve by round 18 so the GB10
+// solution_sm121.cu can layer the tensor flash on top and delegate the rest).
+// attn_hook != NULL replaces step 4's fused-launch flash with the caller's
+// tensor path (the hook owns the (qkv, attn) stage for its gated shapes).
+static void dit_cuda_core_solve(const float* x, const float* c, const float* weights,
+                               float* output, int batch_size, int seq_len,
+                               void (*attn_hook)(const float*, float*, int, int, float)) {
     const int B = batch_size, T = seq_len, C = 512;
     long long n = (long long)B * T * C;
     float *mod, *h, *x1, *h2, *qkv, *attn, *proj, *ffn;
@@ -503,12 +508,17 @@ extern "C" void solve(const float* x, const float* c, const float* weights,
     // 3. QKV GEMM (B*T, 512)·(512, 1536)
     dit_gemm_tb_kernel<<<dim3(1536 / GN, (B * T + GB - 1) / GB), tblk>>>(
         h, weights + D_WQKV, weights + D_BQKV, qkv, B * T, C, 1536);
-    // 4. attention — one fused launch over all (batch, head) pairs
+    // 4. attention — one fused launch over all (batch, head) pairs, or the
+    // caller's tensor hook when it accepts this shape
     {
         float scale = 0.125f;
-        int smem = 2 * AT_KV * 64 * 4;
-        dim3 agrid((T + AT_ROWS - 1) / AT_ROWS, 1, B * 8);
-        dit_attn_kernel_bh<<<agrid, 128, smem>>>(qkv, attn, T, B, scale);
+        if (attn_hook) {
+            attn_hook(qkv, attn, B, T, scale);
+        } else {
+            int smem = 2 * AT_KV * 64 * 4;
+            dim3 agrid((T + AT_ROWS - 1) / AT_ROWS, 1, B * 8);
+            dit_attn_kernel_bh<<<agrid, 128, smem>>>(qkv, attn, T, B, scale);
+        }
     }
     // 5. output projection
     dit_gemm_tb_kernel<<<dim3(C / GN, (B * T + GB - 1) / GB), tblk>>>(

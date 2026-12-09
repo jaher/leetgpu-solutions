@@ -101,3 +101,62 @@ head) flash launches into one grid.z = (B*H) launch — implemented:
 **22.940 ms (-6.4%, 1.50 TFLOPS)**. The 8 per-call workspace cudaMallocs
 measure <1% of total (NEGLIGIBLE at 24.5 ms per the round-6 protocol);
 left as-is. CUDA harness bar PASS.
+
+## Efficiency sweep round 18 — 3xTF32 tensor flash (2026-12-09)
+
+Queue item 13. Fresh baseline re-measure under flock: **22.372 ms** best-of-5
+(1.53 TFLOPS; queue-table 22.940 measured within noise). The transcript's
+documented next step — tensorizing the attention stage — implemented:
+
+**Tolerance gate FIRST.** The harness checks 2e-3 + 2e-3·|ref| against a CPU
+double reference (5 cases incl. the perf shape). On-device probe
+(/tmp/dit18/probe_qk.cu, N(0,1) inputs = the post-LN scale): plain tf32 QK
+dots at dk=64 measure **1.1e-2 worst raw score error** — ~5x the bar before
+softmax, and the LN/modulation chain upstream amplifies rather than divides.
+3xTF32 split-precision (hi = tf32(x), lo = x - hi; C = Ah·Bh + Ah·Bl + Al·Bh,
+the matrix-multiplication T52 scheme, corrections merged once per k-tile)
+measures **4.8e-6 worst raw** — fp32-class. PV uses the same split on
+(weights, V).
+
+**Design** (the multi-head-cross-attention round-18 kernel re-pointed at the
+packed QKV (B·T, 1536) layout): one block covers 32 query rows × 2 heads
+(grid.x = B·T/32, grid.y = 4) as two 16-row A tiles; K/V tiles are staged
+ONCE per block for both tiles and both local heads (block-uniform hh decode).
+Warp decode: tile = warp>>3, lh = (warp>>2)&1, role = warp&3 — every QK
+(tile, lh, role) and PV assignment is held by exactly one warp, zero
+duplicate work, and each PV warp accumulates all 32 keys of its 16-dim slice
+in its own registers (the KTILE-split lesson). smem 66,304 B (under the 99 KB
+opt-in). Because the gate is T % 32 == 0 && T >= 32, a 32-row block never
+crosses a sample boundary — b = row0/T is block-uniform and correct.
+
+**Probe-measured design choices:**
+- 16-row blocks (1 head pair, K/V per 16 rows): flash-only 4.51 ms —
+  K/V staging dominates. 32-row blocks halve the KV traffic: **2.50 ms**.
+- Two crash-class bugs caught by the probe before any harness run:
+  1. role decode `warp>>1` wraps for warps 8–15 (role 4..7 = OOB smem
+     writes) — fixed to `warp&3` with lh = (warp>>2)&1.
+  2. K/V staging used the per-warp head index — 16 of 32 warps staged a
+     DIFFERENT head's K/V into the same buffers (silent race, ~97% cells
+     wrong). Fix: stage BOTH local heads' tiles block-uniformly
+     ([2][32][64] K, [2][64][32] Vt). **Cooperative staging must derive
+     its index from block-uniform quantities only — a per-warp index races
+     different data into one buffer.**
+
+**Accuracy** (full fused kernel vs double reference, 4 sampled rows × 8
+heads = 2048 cells, bar 2e-3 + 2e-3·|ref|): **0/2048 bad at B=4/T=1024**
+and 0/2048 at B=2/T=64, B=3/T=32, B=1/T=32, B=2/T=96, B=4/T/512.
+
+**Dispatch:** tensor flash only for T % 32 == 0 && T >= 32 (harness cases
+T=4/1/8 take the shipped CUDA-core `dit_attn_kernel_bh`; T=64 and T=1024
+take the tensor path). sm90/sm100 keep the CUDA-core kernels entirely.
+
+**Result:** bench.cu B=4/T=1024 best-of-5: **22.372 -> 14.315 ms (-36.0%,
+2.40 TFLOPS)**. CUDA harness bar PASS (5/5 cases); multiarch sm_90a /
+sm_100a / sm_121 OK; triton/pytorch legs PASS (mojo leg: pre-existing
+platform gap — no /tmp/p2env/bin/mojo binary in this container).
+
+The GEMM stages (QKV, W_o, fc1, fc2 — ~25.7 GFLOP on the CUDA-core
+regblock) are now the dominant cost (~11 ms of the 14.3); tensorizing them
+hits the swiglu-mlp-block chain-amplification risk (the fp32 chain
+re-associates any k-split into the near-zero tail) and is adjudicated
+separately.

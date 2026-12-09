@@ -362,3 +362,40 @@ The shipped three-kernel CUDA-core design (fused two-B-tile gate/up
 regblock, elementwise swiglu, plain regblock down) stands at 28.241 ms
 / 6.39 TFLOPS. Named next step: none viable under this harness
 comparison; revisit only if the spec's reference or tolerance changes.
+
+## Round 18 — dit-block: 3xTF32 tensor flash SHIPPED (2026-12-09)
+
+Queue item 13 (fresh baseline re-measure under flock: 22.372 ms best-of-5,
+1.53 TFLOPS; the queue table's 22.940 sits within run-to-run noise). The
+problem's own transcript names fused/tensorized attention as the next step.
+
+Tolerance gate: the harness checks 2e-3 + 2e-3·|ref| against a CPU double
+reference over 5 cases (B=1/T=4, B=2/T=1, B=3/T=8, B=2/T=64, perf
+B=4/T=1024). On-device probe at the post-LN N(0,1) scale: plain tf32 QK
+dots at dk=64 measure 1.1e-2 worst raw score error (~5x the bar before
+softmax; the upstream LN/modulation chain amplifies). 3xTF32
+split-precision (T52 scheme, corrections merged once per k-tile) measures
+4.8e-6 worst raw — fp32-class; PV uses the same split.
+
+Shipped design: 32 query rows × 2 heads per block (two 16-row A tiles,
+K/V staged once per block for both tiles and both local heads), grid
+(B·T/32, 4), smem 66,304 B, warp decode tile/lh/role with zero duplicate
+work and whole-key PV accumulators per warp. The dispatch gate
+T % 32 == 0 && T >= 32 keeps every block inside one batch sample (tokens
+never mix); T=4/1/8 fall back to the shipped CUDA-core fused launch.
+Probe-measured: 16-row blocks 4.51 ms flash-only; 32-row blocks 2.50 ms
+(KV traffic halved). End-to-end accuracy probe: 0/2048 sampled cells
+outside the bar at B=4/T=1024 and at B=2/T=64, B=3/T=32, B=1/T=32,
+B=2/T=96, B=4/T=512.
+
+Result: **22.372 -> 14.315 ms (-36.0%, 2.40 TFLOPS)**. CUDA harness bar
+PASS (5/5); multiarch sm_90a/sm_100a/sm_121 OK; triton/pytorch legs PASS
+(mojo leg: pre-existing platform gap). Two probe-caught crash classes are
+documented in the transcript (warp-role decode wrap at warps 8–15;
+per-warp-head K/V staging race — cooperative staging must use
+block-uniform indices only).
+
+Remaining cost is the four GEMM stages (~11 ms of 14.3 on the CUDA-core
+regblock); tensorizing them carries the swiglu-mlp-block chain-amplification
+risk (k-reassociation amplified into the near-zero tail by the fp32 chain)
+and is a separate adjudication.
