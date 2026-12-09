@@ -529,3 +529,38 @@ whole-problem** (tensor GEMMs 4.31 ms + cache win 1.2 ms). Harness 8/8 PASS
 (perf case through the tensor path); multiarch sm_90a/sm_100a/sm_121 OK;
 triton/pytorch legs PASS (mojo leg: pre-existing platform gap, fails on
 baseline too).
+
+## Round 19 — fp4-matmul: NVFP4 via fp8 e4m3 mma emulation SHIPPED (2026-12-09)
+
+Baseline re-measure: the shipped dual-LUT regblock at 26.76 ms / 8.67
+TFLOPS (recorded number, Hilbert included). The round-19 structural
+probes first closed the "real FP4 tensor path" question on GB10: no
+tcgen05 on sm_121f (instruction not supported), no warp mma
+kind::mxf4nvf4/mxf4/f8f6f4 in ANY family target's instruction table —
+T24's sm_121f family flag is a confirmed structural blocker. The only
+fp8-class tensor instruction on sm_121 is the plain dtype-triple
+m16n8k32.f32.e4m3.e4m3.f32, measured at ~246 TF chained (2x fp16's 122
+TF; IMMA control 238 TF matched the w8a8 transcript's methodology).
+
+The unlock: 2x every fp4 value is e4m3-EXACT ({0,1,1.5,2,3,4,6,8,12} all
+on the grid), so the fp8 mma computes the fp4 dot EXACTLY (4x); per-block
+E4M3 scales apply outside the mma per 16-block (each mma half-wasted in
+the k32 shape). Verified bad=0 against a double reference on random
+matrices — exactness by construction, no tolerance fight.
+
+Two probe-caught wiring bugs (both documented in the transcript): the
+D-cell scale-index bug (scale must follow the D output cell f*8+2t+(e&1),
+NOT the staging lane's column — unit-scale probes pass with the bug, the
+signature is a constant wrong-ratio per row), and the half-idle staging
+loop. The variant ladder: 38.80 -> 30.91 (2 blocks/pass) -> 28.70
+(hoisted zero-fill) -> 23.74 (arithmetic nib2code from the fp4 field
+structure) -> 17.46 (uint2 vector loads) -> **16.65 ms / 13.92 TF** with
+Hilbert. Official bench: **16.621 ms, 13.95 TFLOPS — 26.76 -> 16.62 ms
+(-37.9%, 1.61x)**.
+
+Dispatch: sm_121-only compile guard, M,N>=128 gate; all edge shapes and
+sm_90/sm_100 keep the exact regblock. Harness 8/8 PASS (perf shape
+through the tensor path); multiarch OK; triton/pytorch PASS (mojo:
+pre-existing platform gap). The path is still staging-bound: the ~123 TF
+effective mma ceiling is 9x above the achieved 13.95 TF — 4-block
+staging and cp.async pipelining are the documented next steps.

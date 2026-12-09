@@ -125,3 +125,93 @@ gated-attention (40.08 vs 39.75 ms) numbers.
   #140 (fp32 scales) vs #89 (E4M3 bytes). The spec-side consequences
   (encode step, quantization error in the reference) don't transfer;
   re-read the dtype table every time.
+
+## Round 19 — REAL tensor path: NVFP4 via fp8 e4m3 mma emulation (2026-12-09)
+
+The round-19 goal was the REAL tensor-core path for NVFP4. The structural
+probes came first, and they close the T11/T14/T19/T24 question for this
+box definitively:
+
+**Structural adjudication (raw-PTX probes against CUDA 13.0 ptxas):**
+
+- `tcgen05` (the REAL block-scaled FP4 path): **not supported on
+  sm_121f** — ptxas: "Instruction 'tcgen05.alloc' not supported on
+  .target 'sm_121f'" (and on sm_100a the same source gets operand-level
+  complaints, proving the probe methodology). GB10 has no TMEM/tcgen05.
+- Warp `mma.sync` with `kind::mxf4nvf4` / `kind::mxf4` (any shape, any
+  scale_vec, PTX 8.7-9.0, targets sm_100f/100a/120f/120a/121f/121):
+  **"Unexpected instruction types"** everywhere — the block-scaled fp4
+  kinds are tcgen05-only, not warp-mma.
+- Warp `kind::f8f6f4`: same rejection on every target. The e2m1
+  dtype-triple form (`f32.e2m1.e2m1.f32`) gets ".kind::f8f6f4 modifier
+  required" — the parser demands the kind, and the kind doesn't exist in
+  the table. **T24's sm_121f family flag is a confirmed structural
+  blocker**: nvcc accepts `-arch=sm_121f`, but no fp4 warp mma appears.
+- So the ONLY fp8-class tensor instruction on sm_121 is the plain
+  dtype-triple **`m16n8k32.f32.e4m3.e4m3.f32`** — it compiles AND runs.
+  Rate probes (chained-accumulator methodology, the same one that
+  reproduced the w8a8 transcript's 247.6 int8 TF as 237.8 here): fp8
+  ~246 TF, fp16 ~122 TF (2x), IMMA control ~238 TF. Uncchained probes
+  that reported 3.9-31.6 PF were ptxas folding artifacts (16 asm
+  statements -> 4 QMMA in SASS) — discarded.
+
+**The emulation insight that unlocks the problem:** 2x every fp4 value
+lands EXACTLY on the e4m3 grid — {0, 1, 1.5, 2, 3, 4, 6, 8, 12} are all
+representable (verified by decode(encode(v)) == v on-device). So encoding
+X' = 2*fp4(x) as e4m3 makes the fp8 mma compute sum X'W' = 4 * the fp4
+dot product EXACTLY (products of e4m3-exact values are exact in the f32
+accumulator; a 32-k dot is at most 4608, exactly representable). A full
+random-matrix probe vs a double reference: **bad=0**. The per-16-block
+E4M3 scales cannot fold into the operands (scale*value is generally
+off-grid), so each mma runs ONE 16-block, zero-padded into the k32 shape
+(half the k-positions wasted), and the D result is rescaled per block
+outside the mma: acc += (sx_b * sw_b / 4) * d. Exactness is by
+construction — no tolerance fight at all (the anti-3xTF32 class).
+
+**Fragment layouts were delta-probed on GB10** (single-byte sweeps, the
+w8a8/fp8 methodology): A: row = (l>>2) + 8*(j&1), k = (l&3)*8 +
+(j>>1)*4 + byte; B: col = l>>2, k = (l&3)*8 + j*4 + byte; D: row =
+(l>>2) + 8*(e>>1), col = 2*(l&3) + (e&1). Two probe-caught bugs:
+
+1. **The D-cell scale-index bug (the round's lesson):** the first working
+   kernel scaled each mma's D by `s_swB[f*8 + g]` — the STAGING LANE's
+   column — but the D cells live at columns `2t + (e&1)`. Unit-scale
+   probes PASS with this bug (all scales equal), and the failure signature
+   is a constant wrong-ratio per row. The scale index must follow the D
+   CELL (`f*8 + 2t + (e&1)`), never the fragment lane. Same class as
+   w8a8's "every branch must store both members of a d-pair": the mma's
+   data-plane mapping and its D-output mapping are DIFFERENT maps.
+2. The half-warp idle staging (128 rows, 256 threads) and per-pass
+   zero-fill were pure overhead — two 16-blocks per pass + hoisted
+   zero-fill fixed both.
+
+**Variant ladder (perf shape M=2048, N=18432, K=3072, best of 5):**
+
+| variant | time | TFLOPS |
+|---|---|---|
+| v1: 1 block/pass, branch-chain decode, scalar loads | 38.80 ms | 5.98 |
+| v2: 2 blocks/pass | 30.91 ms | 7.50 |
+| v4: + zero-fill hoisted | 28.70 ms | 8.08 |
+| v5: + arithmetic nib2code (1 ternary vs 7-way chain) | 23.74 ms | 9.77 |
+| v6: + uint2 vector packed loads | 17.46 ms | 13.28 |
+| v7: + W11 Hilbert tile order | **16.65 ms** | **13.92** |
+
+Official bench (harness/perf.sh, flock): **16.621 ms, 13.95 TFLOPS** vs
+the shipped 26.76/8.67 — **-37.9%, 1.61x**. The nibble->code arithmetic
+is the fp4 field structure in disguise: for mag>=2, code =
+((e+7)<<3)|(m<<2) with e=mag>>1, m=mag&1 (2*fp4 = (1+m/2)*2^e); only
+the 0.5 subnormal needs its special case.
+
+**Dispatch:** the tensor path is compiled only for sm_121
+(`__CUDA_ARCH__ == 1210` guard; host pass-through `== 0`) and gated
+M>=128 && N>=128 — every harness edge shape (tiny, odd-mn, 255x100) and
+all sm_90/sm_100 builds keep the exact CUDA-core regblock. CUDA harness
+bar 8/8 PASS (perf shape included); multiarch sm_90a/sm_100a/sm_121 all
+compile; triton/pytorch legs PASS (mojo leg: pre-existing platform gap —
+no /tmp/p2env/bin/mojo in this container, fails on baseline too).
+
+**Left on the table (documented future work):** 4-blocks-per-pass staging
+(smem budget allows it), cp.async pipelining (the w8a8 sm_121 carveout
+quirk applies), and the staging is still the bottleneck — the mma issue
+ceiling (~246 TF, ~123 TF effective with the zero-half waste) is 9x
+above the achieved 13.95 TF.
