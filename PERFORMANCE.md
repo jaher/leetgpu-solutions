@@ -651,3 +651,46 @@ ceiling (GB10 FP8 roof re-derived from the published 500 TF FP4 figure,
 not the CSV's H100 column); cp.async and TK=128 both lose on the
 occupancy mechanism per the w8a8 measurements — the documented next step
 is multi-stage pipelining inside the 2-block/SM envelope.
+
+## Round 20 — non-max-suppression: grid-pruned exact NMS SHIPPED (2026-12-09)
+
+Baseline re-measured under flock: 53.277 ms (recorded 54.134; reproduces).
+The v1 sweep is O(N^2): 47.7M live IoU checks on the bench shape.
+
+The algorithmic rewrite is EXACT (not approximate NMS): overlap requires the
+candidate corner inside [kx1-cw, kx2]x[ky1-ch,ky2], so a 32px-cell spatial
+CSR prunes the pair space soundly — candidates with span <= 64px sit within
+WMAX=2 cells of the keeper's corner cell (5x5 window), and everything larger
+is demoted to a global big-box league that every keeper scans in full.
+Testing all window slots including earlier sorted positions is exact by the
+symmetry/idempotence argument (kept predecessors would have suppressed the
+keeper; suppressed ones already carry the flag).
+
+Pipeline: sort (unchanged) -> decode pass (box_of_pos) -> tag pass (cell ids
++ big list) -> CSR build (row counts/scan/scatter + per-row gx compaction,
+single-block 626-bucket smem scans) -> slot decode (box indices + float4
+packed coords) -> single-block sweep that stages each keeper's 26-entry window
+prefix in smem and strides ALL threads over the window's total slot range.
+
+Variant ladder (GB10, best of 5): WMAX=5 33.55 ms; WMAX=2 30.81 (WMAX=1
+degenerated to 66.9 — every bench box became big-list, confirming the model);
++ predecode 22.66; + flat slot iteration 12.43 (the per-cell loop had left
+999/1024 threads idle at the barrier); + float4 slot coords 12.37; thread
+sweep 1024->256: 11.29 (flat below 512). FINAL 3 official runs: 11.299 /
+11.311 / 11.222 ms — **53.28 -> 11.3 ms (-78.9%, 4.7x)**, kept 7131/16384
+bit-identical to the reference.
+
+NO-GOs measured: winmeta global precompute 12.90 (smem staging wins);
+barrier-free suppressed-run walking 12.54/11.73 at 1024/256 threads (serial
+run-walk costs more than the barrier); WMAX=1 66.9 (degenerate big-list).
+
+Two crash-class bugs were caught by the statement-example probe BEFORE any
+timing: (1) 16-bit cellid truncated the 391,876-cell grid id (64554 vs
+195626) — silent keep-everything failure, ushort only sound to gy~104; (2) the
+compact pass reused per-gx counts as fill pointers without re-zeroing, writing
+out of slice. Both are width/lifecycle bugs, not algorithmic ones.
+
+harness 9/9 PASS; multiarch sm_90a/sm_100a/sm_121 compile OK; triton/pytorch
+legs PASS (mojo: pre-existing platform gap, /tmp/p2env/bin/mojo absent).
+Remaining floor: 16384 barrier-separated serial iterations (~465 window slot
+visits per keeper) — the greedy chain the spec mandates.
