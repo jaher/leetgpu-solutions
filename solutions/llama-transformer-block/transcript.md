@@ -119,3 +119,86 @@ documented next step.
 - **GQA is a pointer trick, not a kernel change.** Q head h reading KV head
   h/4 is just `kv_off = (h/4)·64` on the packed K/V buffers — no repeat
   pass materializes the 4× expansion, saving 3× the KV smem traffic.
+
+## Round 21 — 3xTF32 tensor flash for the causal GQA attention stage
+
+**Motivation (fresh per-stage timing, /tmp/l21/probe_stage.cu, best-of-5
+at T=2048):** the 8-launch CUDA-core flash is 6.055 ms of the 9.002 ms
+kernel sum. The seven regblock GEMMs together are 2.75 ms (Q 0.260, K
+0.094, V 0.094, O 0.260, gate 0.639, up 0.639, down 0.702) — already
+adjudicated in the gated-attention round at 8.4 TFLOPS for this exact
+GEMM family; a tensor GEMM rewrite bounds under 10% of the total and
+carries the swiglu-mlp-block chain-amplification risk through two
+residual adds, so the attention stage is the one tensorizable win.
+
+**Tolerance gate FIRST.** Harness bar 2e-3 + 2e-3·|ref| against a CPU
+double reference. Host dot probe (/tmp/l21/probe_tol.cpp) at the
+post-RMSNorm+projection input scales: plain tf32 QK at D=64 leaves worst
+raw score error 2.9e-3 (sc=1) growing to 1.9e-1 (sc=8) — over the bar
+before the softmax acts. 3xTF32 split-precision (hi = tf32(x),
+lo = x − hi; C = Ah·Bh + Ah·Bl + Al·Bh) measures 3.8e-7 … 2.4e-5 —
+3-4 orders under it. PV uses the same 3x split on (weights, V).
+
+**Geometry — gpt2-block family, not spec-tree.** grid
+(ceil(T/32), 4), 512 threads: blockIdx.y is a Q-head PAIR (2y, 2y+1);
+both heads of a pair share one KV head ((2y)/4 == (2y+1)/4 == y/2), so
+one K/V stage serves the pair. Warp decode: tile = warp>>3 (16-row
+half), lh = (warp>>2)&1, role = warp&3. Causal: the key walk runs to
+the block-wide union bound m_hi = min(T−1, row0+31) (the round-6
+staging lesson: per-warp bounds leave smem rows unstaged); inside a tile
+the per-cell mask gk <= gr writes −inf (exp → exactly 0). Out-of-range
+rows stage zeros → no store. Partial tiles are therefore exact at EVERY
+T — no T%32 gate needed.
+
+**Probe-caught crash classes (two days of debug in one number):**
+1. **The first cut used the spec-tree 64-row/64-key geometry with a
+   2-window A decode (a_raw[rw][r], rows rb+rw·16) and 2-window PV
+   accumulators pvm[rw][df]. Standalone fragment-map tests (32x16
+   patches, /tmp/l21/geom_llama.cu, dbg_2win) said every decode was
+   EXACT — yet the full kernel produced 100% bad cells. A halving
+   experiment (issue only ONE (rw,df) mma call set) was exact per-call;
+   the crossed (rw,df) accumulator indexing was the corruption. The
+   gpt2 single-window decode (validated 0/8192 at T=64) shipped
+   instead — KV traffic doubles vs a 64-row block, but correctness
+   first: measured 1.564 ms flash-only at T=2048 either way.
+   **Lesson: a multi-window A/B decode that passes every standalone
+   fragment-map test can still corrupt in the full kernel through
+   accumulator indexing; validate the FULL kernel end-to-end, and prefer
+   the already-shipped geometry over a "more efficient" novel one.**
+2. **Per-warp causal bounds** (from round 6, re-verified here): the
+   staged-row count tn must come from the BLOCK-wide m_hi, never a
+   per-warp row.
+
+**Verification.** Kernel probes: 0 bad cells at T=31/33/63/64/65/96/
+128/256/511/1023/1024/2048 (sampled rows x all 8 heads, double causal
+GQA reference). REAL-chain probe (/tmp/l21/probe_attn_only.cu — shipped
+RMSNorm→QKV→RoPE stages feeding the tensor flash, harness input
+distribution): 0/2560 cells at T=31/64/256/2048. Harness 5/5 PASS × 3
+runs; multiarch sm_90a/sm_100a/sm_121 OK (sm_90/100 keep the CUDA-core
+kernels via the factored llama_cuda_core_solve); triton/pytorch PASS
+(mojo: pre-existing platform gap — /tmp/p2env/bin/mojo missing, fails
+on the unmodified baseline too).
+
+**Result: 12.583 -> 8.388 ms (−33.4%, 1.26 -> 1.89 TFLOPS
+effective).** Attention stage 6.055 -> ~1.56 ms (3.9x). Remaining
+budget: the regblock GEMMs (2.75 ms, adjudicated), norms/RoPE/SwiGLU
+(~0.35 ms), and ~1.5 ms of per-call cudaMalloc/cudaFree overhead
+(re-measured post-speedup: the round-8 NEGLIGIBLE verdict was a ratio
+against a 12.6 ms wall; at 8.4 ms the ~30 MB alloc cycle is now ~18%
+of the wall — but it is the SAME hygiene class as gpt2-block's, left
+to the hygiene round). Identified next lever (not taken): the
+thread-per-row softmax scan (64 of 512 threads active per tile) — the
+same ~half-the-loop-time target documented for spec-tree.
+
+**Teaching pass.**
+- **A validated fragment map is necessary but not sufficient.** Every
+  standalone decode test passed while the full kernel was 100% wrong;
+  the defect was in how per-window accumulators were INDEXED, which no
+  fragment map exercises. Full-kernel end-to-end probes against a
+  double reference are the only acceptance test.
+- **Ship the proven geometry.** The gpt2 32-row/2-head layout was
+  already validated end-to-end in round 18; "improving" it to 64-row
+  blocks cost a full debug cycle for zero measured gain (KV-traffic
+  halving was invisible next to the softmax-bound loop).
+- **Hygiene verdicts are ratios, not properties** (re-confirmed): after
+  a 1.5x speedup, re-measure every NEGLIGIBLE adjudication.

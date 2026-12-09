@@ -262,9 +262,15 @@ __global__ void llama_add_kernel(const float* __restrict__ a, const float* __res
     if (i < n) c[i] = a[i] + b[i];
 }
 
-// x, weights, cos, sin, output are device pointers
-extern "C" void solve(const float* x, const float* weights, const float* cos,
-                      const float* sin, float* output, int seq_len) {
+// x, weights, cos, sin, output are device pointers.
+// attn_hook != NULL replaces the 8-launch CUDA-core flash (step 4) with
+// the caller's tensor path (the hook owns the whole (q, k, v, attn)
+// attention stage; everything else is unchanged). Round-21 factoring so
+// the sm_121 file can gate its 3xTF32 tensor flash.
+void llama_cuda_core_solve(const float* x, const float* weights, const float* cos,
+                           const float* sin, float* output, int seq_len,
+                           void (*attn_hook)(const float*, const float*, const float*,
+                                             float*, int)) {
     const int T = seq_len, C = 512, DK = 64, NQ = 8, NKV = 2, F = 1408;
     const size_t Ts = (size_t)T;
     float *xhat, *q, *k, *v, *attn, *x1, *xhat2, *gate, *up, *h, *proj;
@@ -313,10 +319,14 @@ extern "C" void solve(const float* x, const float* weights, const float* cos,
     // 4. causal GQA attention: Q head h -> KV head h/4; q_stride = 512, kv_stride = 128
     {
         float scale = 0.125f;
-        int smem = 2 * AT_KV * DK * 4;
-        for (int h = 0; h < NQ; h++)
-            llama_attn_kernel<<<(T + AT_ROWS - 1) / AT_ROWS, 128, smem>>>(
-                q, k, v, attn, T, C, NKV * DK, DK, h * DK, (h / 4) * DK, scale);
+        if (attn_hook) {
+            attn_hook(q, k, v, attn, T);
+        } else {
+            int smem = 2 * AT_KV * DK * 4;
+            for (int h = 0; h < NQ; h++)
+                llama_attn_kernel<<<(T + AT_ROWS - 1) / AT_ROWS, 128, smem>>>(
+                    q, k, v, attn, T, C, NKV * DK, DK, h * DK, (h / 4) * DK, scale);
+        }
     }
     // 5. output projection: O = attn·W_O^T, W_O (512,512) row-major
     llama_gemm_tb_kernel<<<dim3((C + GN - 1) / GN, (T + GB - 1) / GB), tblk>>>(
