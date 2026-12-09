@@ -159,13 +159,22 @@ ta_attn(const float* __restrict__ Q, const float* __restrict__ Kc,
     }
 }
 
-// Q, K_cache, V_cache, K_tree, V_tree, parents, output are device pointers
-extern "C" void solve(const float* Q, const float* K_cache, const float* V_cache,
-                      const float* K_tree, const float* V_tree, const int* parents, float* output,
-                      int P, int T, int H, int D) {
+// Q, K_cache, V_cache, K_tree, V_tree, parents, output are device pointers.
+// Arch-neutral pieces: the ancestor-mask prepass and the CUDA-core fallback
+// path (odd D, small T, T > 128), factored out of solve() by round 21 so
+// the sm_121 file can gate D==128 && 32<=T<=128 to its 3xTF32 tensor flash.
+// Each solution_sm*.cu defines solve() itself and dispatches.
+unsigned long long* sta_alloc_mask(const int* parents, int T) {
     unsigned long long* d_mask;
     cudaMalloc(&d_mask, (size_t)T * 2 * 8);
     ta_mask<<<(T + 127) / 128, 128>>>(parents, d_mask, T);
+    return d_mask;
+}
+
+void sta_cuda_core_solve(const float* Q, const float* K_cache, const float* V_cache,
+                         const float* K_tree, const float* V_tree, const int* parents,
+                         float* output, int P, int T, int H, int D,
+                         unsigned long long* d_mask) {
     float scale = rsqrtf((float)D);
     int chunk = 23552 / (2 * D);
     if (chunk > 128) chunk = 128;

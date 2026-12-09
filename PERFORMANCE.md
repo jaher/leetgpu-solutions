@@ -784,3 +784,42 @@ resolve ~0.02; the 2-pass DRAM floor is ~1.6 ms. FINAL official runs:
 2.9041 / 2.8456 / 2.8337 / 2.8150 / 2.8877 ms — **33.4608 -> 2.8150 ms
 (-91.6%, 11.9x)**. harness PASS (cuda bar; triton/pytorch PASS; mojo:
 pre-existing platform gap); multiarch OK.
+
+## Round 21 — speculative-tree-attention: 3xTF32 tensor flash SHIPPED (2026-12-09)
+
+Baseline 18.07 ms (0.24 TF, warp-per-row shared-tile context pass +
+masked ancestor-chain pass, round-10 form) at the perf shape
+P=8192, T=64, H=32, D=128.
+
+**Adjudication.** Not latency/GEMV-bound: every node attends to ALL P
+context tokens (only the ancestor chain is node-specific, ≤128 rows),
+so the context contribution is a full T×P×D GEMM pair per head — 8.6
+GFLOP of genuine tensor-core work the warp-per-row kernel was doing on
+CUDA cores. The tree is handled as ONE MORE MASKED KEY TILE: the key
+loop runs context keys then tree keys in 64-key tiles, tree tiles stage
+K_tree/V_tree and mask each score cell by the node's ancestor bitmask
+(prepass, 2×uint64/node) — non-ancestors −inf → exp 0 — so the online
+softmax + PV machinery is the same code for both sources. Each block
+(64 rows of one head, grid (⌈T/64⌉, H)) streams its head's K/V once:
+268 MB total, the traffic floor.
+
+**Tolerance gate FIRST:** harness bar 1e-4 + 1e-4·|ref| vs double.
+Host probe: plain tf32 worst raw score error 4.1e-4 (sc=1) / 1.4e-2
+(sc=6) after the 1/√D scale — over the bar. 3xTF32 split (hi/lo,
+C = Ah·Bh + Ah·Bl + Al·Bh): 4.9e-8 / 2.3e-6, both PV operands split
+too. Kernel probes: chain, partial ctx tile P=65, two row blocks T=96,
+random tree H=4, sc=6, T=32, T=128 — 0 bad cells everywhere.
+
+Two probe-caught crash classes documented in the transcript: the
+missing mma n-window loop (half the score tile stale) and the
+ctx/tree boundary-tile straddle (P ≡ 1 mod 64 read tree rows from
+K_cache — only the boundary-value probe caught it).
+
+**Result: 18.07 -> 2.508 ms (−86.1%, 7.2x), 1.73 TF, 108 GB/s
+effective KV traffic.** Not yet at the ~273 GB/s DRAM roof: the
+thread-per-row softmax scan is roughly half the loop time (identified
+next lever, not taken — reduction-correctness risk vs a 7.2x banked
+win). D≠128 / T<32 / T>128 keep the shipped CUDA-core kernels;
+sm_90/sm_100 stay CUDA-core (tf32 mma.sync is sm_121-only). harness
+10/10 PASS × 3 identical runs; multiarch OK; triton/pytorch PASS
+(mojo: pre-existing platform gap).
