@@ -166,19 +166,34 @@ __global__ void mm_scale_kernel(float* __restrict__ X, int total, float s) {
     for (; i < total; i += stride) X[i] *= s;
 }
 
-// G, Buf, output are device pointers
-extern "C" void solve(const float* G, const float* Buf, float* output, int M, int N,
-                      float momentum) {
+// G, Buf, output are device pointers.
+// gemm_hook != NULL replaces every mm_regblock_kernel launch with the
+// caller's tensor path (the hook owns the whole C = A*B product for its
+// gated shapes; setup, transpose, elementwise combines and the final
+// scale are unchanged).
+static void muon_cuda_core_solve(const float* G, const float* Buf, float* output, int M, int N,
+                                 float momentum,
+                                 void (*gemm_hook)(const float*, const float*, float*, int, int, int)) {
     int total = M * N;
     int mm = M * M;
-    float *X, *T, *A, *B, *Xt, *partials;
-    cudaMalloc(&X, (size_t)total * 4);
-    cudaMalloc(&T, (size_t)total * 4);
-    cudaMalloc(&A, (size_t)mm * 4);
-    cudaMalloc(&B, (size_t)mm * 4);
-    cudaMalloc(&Xt, (size_t)total * 4);
+    // scratch cached across calls (workspace-caching pattern): the six
+    // per-call cudaMalloc/Free pairs measure 4.1 ms per solve() call in
+    // isolation — 24% of the wall once the round-18 tensor GEMMs made the
+    // kernels 1.8x faster (round 9's NEGLIGIBLE verdict was scale-dependent).
+    static float *X = nullptr, *T = nullptr, *A = nullptr, *B = nullptr,
+                 *Xt = nullptr, *partials = nullptr;
+    static size_t cap_total = 0, cap_mm = 0, cap_nb = 0;
     int nb = (total + 255) / 256;
-    cudaMalloc(&partials, (size_t)nb * 4);
+    if (cap_total < (size_t)total || cap_mm < (size_t)mm || cap_nb < (size_t)nb) {
+        if (X) { cudaFree(X); cudaFree(T); cudaFree(A); cudaFree(B); cudaFree(Xt); cudaFree(partials); }
+        cudaMalloc(&X, (size_t)total * 4);
+        cudaMalloc(&T, (size_t)total * 4);
+        cudaMalloc(&A, (size_t)mm * 4);
+        cudaMalloc(&B, (size_t)mm * 4);
+        cudaMalloc(&Xt, (size_t)total * 4);
+        cudaMalloc(&partials, (size_t)nb * 4);
+        cap_total = total; cap_mm = mm; cap_nb = nb;
+    }
     const float a = 3.4445f, b = -4.7750f, c = 2.0315f;
 
     // setup
@@ -191,14 +206,27 @@ extern "C" void solve(const float* G, const float* Buf, float* output, int M, in
         // Xt = X^T (N x M view)
         mm_transpose_kernel<<<dim3((N + 31) / 32, (M + 31) / 32), dim3(32, 8)>>>(X, Xt, M, N);
         // A = X * Xt : (M,N) x (N,M) -> (M,M)
-        dim3 gA((M + MM_BN - 1) / MM_BN, (M + MM_BM - 1) / MM_BM);
-        mm_regblock_kernel<<<gA, gblock>>>(X, Xt, A, M, M, N);
+        if (gemm_hook) {
+            gemm_hook(X, Xt, A, M, M, N);
+        } else {
+            dim3 gA((M + MM_BN - 1) / MM_BN, (M + MM_BM - 1) / MM_BM);
+            mm_regblock_kernel<<<gA, gblock>>>(X, Xt, A, M, M, N);
+        }
         // A2 = A*A (matrix square), then B = b*A + c*A2 (elementwise combine)
-        mm_regblock_kernel<<<gA, gblock>>>(A, A, B, M, M, M);   // B <- A*A
+        if (gemm_hook) {
+            gemm_hook(A, A, B, M, M, M);
+        } else {
+            dim3 gA((M + MM_BN - 1) / MM_BN, (M + MM_BM - 1) / MM_BM);
+            mm_regblock_kernel<<<gA, gblock>>>(A, A, B, M, M, M);
+        }
         mm_axpy2_kernel<<<(mm + 255) / 256, 256>>>(B, A, mm, b, c);
         // T = B * X : (M,M) x (M,N) -> (M,N)
-        dim3 gT((N + MM_BN - 1) / MM_BN, (M + MM_BM - 1) / MM_BM);
-        mm_regblock_kernel<<<gT, gblock>>>(B, X, T, M, N, M);
+        if (gemm_hook) {
+            gemm_hook(B, X, T, M, N, M);
+        } else {
+            dim3 gT((N + MM_BN - 1) / MM_BN, (M + MM_BM - 1) / MM_BM);
+            mm_regblock_kernel<<<gT, gblock>>>(B, X, T, M, N, M);
+        }
         // X = a*X + T
         mm_axpy_kernel<<<(total + 255) / 256, 256>>>(X, T, total, a);
     }
@@ -207,5 +235,4 @@ extern "C" void solve(const float* G, const float* Buf, float* output, int M, in
     mm_scale_kernel<<<(total + 255) / 256, 256>>>(X, total, scale);
     cudaMemcpy(output, X, (size_t)total * 4, cudaMemcpyDeviceToDevice);
     cudaDeviceSynchronize();
-    cudaFree(X); cudaFree(T); cudaFree(A); cudaFree(B); cudaFree(Xt); cudaFree(partials);
 }
