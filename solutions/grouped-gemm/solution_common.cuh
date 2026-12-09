@@ -107,18 +107,21 @@ __global__ void grouped_gemm2_kernel(const float* __restrict__ A, const float* _
     }
 }
 
-// A, B, group_offsets, C are device pointers
-extern "C" void solve(const float* A, const float* B, const int* group_offsets, float* C, int G,
-                      int M_total, int K, int N) {
-    // copy offsets to host and build the tile schedule
+// Host tile schedule, shared by both dispatch paths: each entry is
+// (g, m0, mend) — one BM-row tile of group g starting at m0 with the
+// group's exclusive end as the row guard. Returns the device copy in
+// *d_sched_p / *ntiles_p; the CALLER frees d_sched. The D2H offsets
+// read is task-required (the schedule is data-dependent).
+static void grouped_gemm_build_sched(const int* group_offsets, int G, int M_total, int BM,
+                                    int** d_sched_p, int* ntiles_p) {
     std::vector<int> h_off(G + 1);
     cudaMemcpy(h_off.data(), group_offsets, (G + 1) * sizeof(int), cudaMemcpyDeviceToHost);
     std::vector<int> sched;
-    sched.reserve(G * 3 * ((M_total + TILE - 1) / TILE));
+    sched.reserve(G * 3 * ((M_total + BM - 1) / BM));
     int ntiles = 0;
     for (int g = 0; g < G; g++) {
         int start = h_off[g], end = h_off[g + 1];
-        for (int m0 = start; m0 < end; m0 += TILE) {
+        for (int m0 = start; m0 < end; m0 += BM) {
             sched.push_back(g);
             sched.push_back(m0);
             sched.push_back(end);
@@ -128,6 +131,19 @@ extern "C" void solve(const float* A, const float* B, const int* group_offsets, 
     int* d_sched;
     cudaMalloc(&d_sched, sched.size() * sizeof(int));
     cudaMemcpy(d_sched, sched.data(), sched.size() * sizeof(int), cudaMemcpyHostToDevice);
+    *d_sched_p = d_sched;
+    *ntiles_p = ntiles;
+}
+
+// A, B, group_offsets, C are device pointers.
+// CUDA-core fallback entry point (renamed from solve by round 21 so the GB10
+// solution_sm121.cu can layer the 3xTF32 tensor path on top and delegate the
+// small/odd shapes here). sm_90/sm_100 use this directly.
+static void grouped_gemm_cuda_core_solve(const float* A, const float* B, const int* group_offsets,
+                                        float* C, int G, int M_total, int K, int N) {
+    int* d_sched;
+    int ntiles;
+    grouped_gemm_build_sched(group_offsets, G, M_total, TILE, &d_sched, &ntiles);
     dim3 grid(ntiles > 0 ? ntiles : 1, (N + TILE - 1) / TILE);
     dim3 block(TILE / RB, TILE / RB);
     grouped_gemm2_kernel<<<grid, block>>>(A, B, d_sched, C, K, N);

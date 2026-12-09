@@ -113,3 +113,66 @@ baseline — flat at the perf shape (tiles L2-resident). KEPT: identical
 results, no regression, techniques covered for larger shapes. Staging-column
 bug caught by the edge suite on the first attempt (per-thread col0 leaked
 into the block-level float4 loop — must use the block-level column base).
+
+## Round-21 tensor path (3xTF32 mma on the tile schedule, 2026-12-09)
+
+The grouped structure needs no new kernel math: the host schedule already
+resolves each block's (group, row-range) with three int loads, so the
+tensor kernel is the dense matrix-multiplication 128x128 3xTF32 tile
+kernel with A staged from [m0, mend) zero-padded, B staged from
+`B + g*K*N`, and the epilogue row-guarded by mend. BK=32, 2-stage
+cp.async pipeline (66 KB, under the 99 KB optin cap), XOR-swizzled A,
++8-padded B, correction accumulators merged once per k-block (the T52
+trap). 256 threads = 8 warps, one 16-row band each, 16 m16n8 column
+fragments.
+
+**Tolerance gate FIRST** (bar 1e-4 + 1e-4*|ref| vs an fp32-sequential
+reference — a PATH-MATCH bar, the swiglu-mlp-block class). Probes
+(/tmp/gg21, emulated split arithmetic, 7 seeds):
+
+| variant | K=1024 (perf) | K=4096 (max) | perf-shape grouped geometry |
+|---|---|---|---|
+| plain tf32 | 74-75% cells bad, 56-85x bar | 75% bad, 160x | — |
+| 3xTF32 | 0 bad, worst 0.13-0.30x bar | 0 bad, 0.52x | 0/3686 bad, 0.129x |
+| fp32-seq itself (vs double) | 0.10-0.18x | 0.42-0.58x | 0.116x |
+
+3xTF32's residual (mma k-grouping reassociation) is the same class as
+the reference's own sequential rounding noise — 2-8x margin everywhere,
+no bad cell at any probed shape. Plain tf32 is catastrophically out.
+
+**Dispatch gate**: tensor path only when the schedule fills the GPU
+(row-tiles x col-tiles >= 64 blocks, ~1.3+ waves on 48 SMs) AND
+K%4==0 && N%4==0 (cp.async alignment) AND K>=32 && N>=128. The perf
+shape gives 64x16 = 1024 blocks. Every harness edge case (tiny,
+non-pow2, mixed-empty) takes the exact fp32 CUDA-core regblock
+(`grouped_gemm_cuda_core_solve`, renamed from solve; the schedule
+builder is shared). sm_90/sm_100 keep the CUDA-core path entirely
+(mma.sync tf32 PTX is ptxas-rejected there).
+
+**Probe-caught none**: the dispatch-boundary probe suite (13 shapes:
+perf-shape unbalanced geometry, empty groups at scale, odd group sizes
+with partial boundary tiles, gate-straddling shapes both sides, the
+harness edge classes) measured 0 bad cells with worst err/bar 0.17 and
+empty groups leaving C untouched — first build was clean.
+
+**Measured** (GB10, best of 5 under flock, nvcc -O2 -arch=sm_121,
+end-to-end solve() including schedule build):
+
+```
+baseline (CUDA-core regblock solve)   5.398 ms   (6365 GFLOPS)
+tensor path solve()                  3.046 ms   (11280 GFLOPS)   -43.6%, 1.77x
+```
+
+Kernel-body-only comparison (harness perf.sh, which times the v1
+regblock in isolation): 5.03-5.10 ms — the end-to-end numbers above
+are the honest apples-to-apples measure. 11.2 TF is below the dense
+13.3-13.5 TF of matrix-multiplication/fused-gate-up-silu because the
+grouped B tiles have zero cross-group L2 reuse (8 distinct weight
+matrices stream through) and the unbalanced schedule leaves partial
+waves; still 1.7x over the CUDA-core ceiling on this shape.
+
+Verification: harness/test.sh all 10 cases PASS x3 identical;
+multiarch sm_90a/sm_100a/sm_121 compile OK; tests/run_exercise.sh
+cuda:PASS triton:PASS pytorch:PASS (mojo: pre-existing platform gap —
+/tmp/p2env/bin/mojo absent, same as every round-21 problem; no mojo
+file touched).
