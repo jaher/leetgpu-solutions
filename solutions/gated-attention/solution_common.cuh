@@ -180,10 +180,13 @@ ga_attn_kernel(const float* __restrict__ Q, const float* __restrict__ K,
     }
 }
 
-// Q, K, V, X, W_g, output are device pointers
-extern "C" void solve(const float* Q, const float* K, const float* V,
-                      const float* X, const float* W_g, float* output,
-                      int M, int d_model, int h) {
+// Q, K, V, X, W_g, output are device pointers.
+// CUDA-core fallback entry point (renamed from solve by round 18 so the GB10
+// solution_sm121.cu can layer the tensor path on top and delegate the rest;
+// the sm_90/sm_100 per-arch files keep calling this directly).
+static void ga_cuda_core_solve(const float* Q, const float* K, const float* V,
+                               const float* X, const float* W_g, float* output,
+                               int M, int d_model, int h) {
     int dk = d_model / h;
     float scale = 1.0f / sqrtf((float)dk);
     float* G;

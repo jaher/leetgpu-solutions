@@ -284,3 +284,38 @@ PASS; multiarch OK; triton/pytorch legs PASS (mojo leg: pre-existing
 platform gap). Documented next step: the remaining 2x warp duplication
 is irreducible without a cross-warp PV combine (adjudicated loser
 class above).
+
+## Round 18 — gated-attention: 3xTF32 tensor flash SHIPPED (2026-12-09)
+
+Queue item 11 (fresh baseline re-measure under flock: 39.304 ms,
+matching the recorded 39.422). Tolerance gate first: the harness bar
+(2e-3 + 2e-3·|ref|) admits plain tf32 at this shape — 0 bad cells at
+the full perf shape over 5 seeds, worst 0.37x the bar (2.7x,
+seed-dependent margin) — but 3xTF32 split-precision measures worst
+1.7e-7 (4 orders under the bar) and benches IDENTICALLY (13.53 vs
+13.58 ms on the prototype: the kernel is memory/softmax-bound, not
+mma-bound), so the split ships. End-to-end device probe of the fused
+kernel: 0 bad cells (full sweeps M=16/33/64/127, sampled
+M=256/1024/4096; worst 0.0004x the bar).
+
+Design: grid = (M/32, h) — 32 query rows per block as two 16-row A
+tiles; warp decode tile = warp>>3, role = warp&7 (QK key chunk AND PV
+dim slice) gives every (tile, role) assignment exactly one warp: zero
+duplicate mma work and every PV accumulator whole in one warp. The
+online softmax runs as a two-thread-per-row split (lanes 2r/2r+1
+combine their half-rows with one shfl_xor(1)), warp-uniform so partial
+blocks cannot hang the shuffle; K/V staging is float4 along the
+contiguous 64-float head block. Measured ladder (flash-only):
+13.53 (16-row) → 9.85 (32-row) → 6.83 (softmax split) → 6.27 (float4
+staging). KTILE=128 NO-GO (104 KB smem > 99 KB cap; the launch
+silently no-ops at 0.005 ms). float2 output store NO-GO (6.95 ms,
+regression). Gate-GEMM tensorization NO-GO: the shipped regblock
+measures 0.251 ms isolated (8.4 TFLOPS) — a tensor rewrite bounds at
+~0.15 ms saved (~2% of the pipelined total); the sigmoid stays fused
+into the output write. **39.304 -> 7.09 ms (−81.9%, 0.49 -> 2.73
+TFLOPS)**; ptxas 64 registers 0 spills, smem 57,728 B/block. Dispatch:
+tensor path for dk == 64 && d_model == 512 && M >= 32 only (partial
+tiles exact by zero-staging + -inf masking); all other shapes keep the
+shipped CUDA-core kernels (renamed ga_cuda_core_solve); sm_90/sm_100
+keep those entirely. Harness 9/9 PASS; multiarch OK; triton/pytorch
+legs PASS (mojo leg: pre-existing platform gap).
