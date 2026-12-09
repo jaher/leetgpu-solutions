@@ -97,3 +97,93 @@ window.
   block-per-(rows × heads) shape from #152 carries over with the
   window boundary removed — the tile walk just runs to row_hi instead
   of a window-clipped start.
+
+## Round 18 — 3xTF32 mma.sync tensor path (2026-12-09)
+
+**55.240 → 12.031 ms (−78.2%), 0.31 → 1.43 TFLOPS.** The perf shape
+(group 4, d=64, S=4096) now runs as a fused flash kernel on the tensor
+cores; every other shape keeps the shipped CUDA-core kernels.
+
+### Tolerance gate (measured before any integration)
+
+Delta probes on isolated d=64 dots (the matrix-multiplication T52
+scheme, /tmp/frwork/score_tile*.cu, 2026-12-08):
+
+| variant | worst | mean | bar (1e-5 + 1e-5·|ref|) |
+|---|---|---|---|
+| plain tf32 QK | ~1e-2 | ~3e-3 | FAIL by ~1000x |
+| 3xTF32 QK | 4.8e-6 | 1.2e-6 | PASS (\|score\| ~ 7) |
+
+Plain tf32 is not even close on this problem — the scores reach |s| ~ 7
+and the 1e-5 platform bar is absolute. 3xTF32 (hi = tf32(x),
+lo = x − hi; C ≈ Ah·Bh + Ah·Bl + Al·Bh, correction accumulators merged
+once per k-tile — the T52 trap) lands in the same error class as the
+shipped kernel's own fp32 sequential accumulation noise, and the softmax
+normalization divides out first-order score error. PV uses the same
+split on (weights, V).
+
+### Kernel structure
+
+Block = 512 threads (16 warps), grid = (S/16, Hkv): one block covers 16
+query rows × the 4 query heads of ONE kv head — the GQA-sharing trick at
+the tensor level (the K/V tiles are staged once for all 4 heads). Warp
+w → head = w & 3, role = w >> 2; the role index means k-row chunk in the
+QK phase and d-group in the PV phase.
+
+- **RoPE stays exact fp32 elementwise in staging** — the tables are
+  arbitrary, so no cos(i−j) factorization exists; K rows are staged
+  pre-rotated with row j of the tables, q rows with row i (the shipped
+  kernel's staging-side rotation, unchanged — inputs never modified).
+- **QK phase**: 2 sub-phases × 4 role warps = the 64-row K tile; each
+  mma.sync m16n8k8 chain runs the 3xTF32 split; scores land in a
+  smem tile with −inf masking for j > i and out-of-range.
+- **Softmax update**: one thread per (head, row) over the full 64-col
+  row — running max/sum in smem, per-tile rescale factor stored for PV.
+- **PV phase**: A = exp weights, B = V (staged transposed so k is the
+  fast fragment index); role warp covers dims [role·16, +16); 3xTF32
+  split again; accumulators rescaled by sRs before each tile.
+- smem: 5×4096 + 192 floats = 82,688 B (under the 99 KB opt-in cap).
+
+Fragment layouts were delta-probed on the GB10 (the naive (r>>1)/(r&1)
+A-fragment guess is nibble-swapped — reg r holds row g + 8·(r&1),
+k = t + 4·(r>>1); probe first, never trust layout tables).
+
+### Verification
+
+- harness/test.sh: all 10 spec cases PASS — example, single, s7, gqa22,
+  arbitrary-angle (random non-geometric tables), gqa82 mapping trap,
+  d=34 odd bucket, base500k, s2048, perf-shape.
+- harness/multiarch.sh: sm_90a / sm_100a / sm_121 all OK (the tensor
+  path lives only in solution_sm121.cu; sm_90/sm_100 keep the
+  CUDA-core kernels — mma.sync tf32 PTX is ptxas-rejected on sm_90).
+- tests/run_exercise.sh: cuda:PASS triton:PASS pytorch:PASS (mojo leg
+  platform-blocked — no /tmp/p2env/bin/mojo binary in this container,
+  the pre-existing gap noted in EFFICIENCY_PASS.md; no mojo file
+  touched).
+
+### Benchmarks (GB10, sm_121, best of 5 under flock)
+
+| variant | time | throughput |
+|---|---|---|
+| shipped CUDA-core GQA-shared | 54.623 ms | 0.31 TFLOPS |
+| 3xTF32 fused flash (shipped) | **12.031 ms** | 1.43 TFLOPS |
+
+### Teaching pass
+
+- **Attention tensorization is a coverage decision, not a wholesale
+  rewrite**: the tensor path takes exactly the perf-shape class
+  (group 4, d=64, S ≥ 64) and delegates everything else to the shipped
+  kernels via a renamed internal entry point — the file-per-arch layout
+  is what makes this safe (sm_90/sm_100 never see the mma PTX).
+- **The online-softmax state must not live in the mma loop's
+  registers**: keeping (m, L, rescale) in smem and re-reading them in
+  the softmax-update pass costs one extra smem round trip per tile but
+  leaves the mma chains pure — the same partials-then-merge lesson as
+  fused-linear-cross-entropy, in-register edition.
+- **GQA sharing × tensor tiles compose cleanly**: staging K/V once for
+  4 query heads turns 4 tensor blocks into 1 — the DRAM win and the
+  mma win stack instead of competing.
+- **The A-fragment nibble order is probe-mandatory**: the m16n8k8 A
+  layout is (row = g + 8·(r&1), k = t + 4·(r>>1)) — the opposite
+  nibble pairing from the D layout. A wrong guess produces a kernel
+  that runs at full speed and fails only specific (row, col) cells.

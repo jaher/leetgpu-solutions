@@ -245,10 +245,13 @@ fr_kernelG(const float* __restrict__ Q, const float* __restrict__ K,
     }
 }
 
-// Q, K, V, cos, sin, output are device pointers
-extern "C" void solve(const float* Q, const float* K, const float* V, const float* cos,
-                      const float* sin, float* output, int num_q_heads, int num_kv_heads,
-                      int seq_len, int head_dim) {
+// Q, K, V, cos, sin, output are device pointers.
+// CUDA-core fallback entry point (renamed from solve by round 18 so the GB10
+// solution_sm121.cu can layer the tensor path on top and delegate the rest).
+static void fr_cuda_core_solve(const float* Q, const float* K, const float* V,
+                               const float* cos, const float* sin, float* output,
+                               int num_q_heads, int num_kv_heads,
+                               int seq_len, int head_dim) {
     float scale = rsqrtf((float)head_dim);
     int group = num_q_heads / num_kv_heads;
     if ((group == 2 || group == 4) && head_dim <= 128 && head_dim >= 2) {
