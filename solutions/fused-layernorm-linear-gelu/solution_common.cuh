@@ -155,13 +155,28 @@ ln_gemm_gelu_kernel(const float* __restrict__ x, const float* __restrict__ gamma
 }
 
 // x, gamma, beta, W, bias, y are device pointers
-extern "C" void solve(const float* x, const float* gamma, const float* beta, const float* W,
-                      const float* bias, float* y, int M, int K, int N, float eps) {
+
+// Shared stats pass: emits mu (split fp32 hi + fp32 residual) and rstd per
+// row. Both the tensor path (solution_sm121.cu) and this CUDA-core path
+// consume them. Caller frees all three buffers.
+static void ln_run_stats(const float* x, int M, int K, float eps,
+                         float** mu_f_p, float** mu_c_p, float** rstd_p) {
     float *mu_f, *mu_c, *rstd;
     cudaMalloc(&mu_f, (size_t)M * 4); cudaMalloc(&mu_c, (size_t)M * 4);
     cudaMalloc(&rstd, (size_t)M * 4);
     cudaFuncSetAttribute(ln_stats_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, 48 * 1024);
     ln_stats_kernel<<<M, 256, K * sizeof(float)>>>(x, mu_f, mu_c, rstd, M, K, eps);
+    *mu_f_p = mu_f; *mu_c_p = mu_c; *rstd_p = rstd;
+}
+
+// CUDA-core solve(): the exact fp32 regblock with the full LN fold in the
+// A-stage. Used directly by the sm_90/sm_100 per-arch files and as the
+// small/odd-shape fallback by the sm_121 tensor dispatch.
+extern "C" void ln_cuda_core_solve(const float* x, const float* gamma, const float* beta,
+                                  const float* W, const float* bias, float* y,
+                                  int M, int K, int N, float eps) {
+    float *mu_f, *mu_c, *rstd;
+    ln_run_stats(x, M, K, eps, &mu_f, &mu_c, &rstd);
     dim3 block(16, 16);
     dim3 grid((N + BN - 1) / BN, (M + BM - 1) / BM);
     ln_gemm_gelu_kernel<<<grid, block>>>(x, gamma, beta, W, bias, y, mu_f, mu_c, rstd, M, K, N);
