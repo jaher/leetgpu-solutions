@@ -99,9 +99,11 @@ sw_attn_kernel(const float* __restrict__ Q, const float* __restrict__ K,
     }
 }
 
-// Q, K, V, output are device pointers (M x d each)
-extern "C" void solve(const float* Q, const float* K, const float* V,
-                      float* output, int M, int d, int window_size) {
+// Arch-neutral CUDA-core fallback, factored out of solve() by round 21 so
+// the sm_121 file can gate d==128 to its 3xTF32 tensor flash. Each
+// solution_sm*.cu defines solve() itself and dispatches.
+void swa_cuda_core_solve(const float* Q, const float* K, const float* V,
+                         float* output, int M, int d, int window_size) {
     size_t smem = (size_t)(2 * SW_MAX_KEYS * d + d + SW_MAX_KEYS) * 4;
     if (smem > 48 * 1024)
         cudaFuncSetAttribute(sw_attn_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, 96 * 1024);
