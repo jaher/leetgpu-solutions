@@ -399,3 +399,33 @@ Remaining cost is the four GEMM stages (~11 ms of 14.3 on the CUDA-core
 regblock); tensorizing them carries the swiglu-mlp-block chain-amplification
 risk (k-reassociation amplified into the near-zero tail by the fp32 chain)
 and is a separate adjudication.
+
+## Round 18 — rmsnorm-w8a8-linear: int8 IMMA mma.sync SHIPPED (2026-12-09)
+
+Queue item 14 (fresh baseline re-measure under flock: 22.136 ms best-of-5,
+6.21 TFLOPS dp4a; the queue table's 22.301 sits within noise).
+
+Tolerance gate: passed by construction — mma.sync m16n8k32 s8
+accumulates in exact s32, bit-identical to the shipped dp4a numerics.
+Fragment layouts delta-probed first (signature B=2 regs; A rows g/g+8
+k-quads 4t/16+4t; D = the tf32 m16n8k8 mapping; B operand = W
+as-stored, NO transpose). Two probe-caught crash classes: missing
+ks-offset on the second k-step of a TK=64 chunk, and 8 instead of 16
+n-fragments per warp (cols 64..127 never computed).
+
+Staging adjudication (GEMM stage, M=N=K=4096): scalar 4B staging
+2.300 ms; +Hilbert 2.192 ms (62.7 TF, shipped); cp.async 2-stage
+pipeline 2.523-2.546 ms (loses: an sm_121 cp.async carveout quirk —
+staging into a high offset of an exactly-sized dynamic window faults,
+so the pipeline needs a 99 KB request = 1 block/SM — while the 16 KB
+synchronous footprint runs 2 blocks/SM and cross-block overlap wins);
+TK=128 3.262 ms (occupancy mechanism confirmed). IMMA issue-rate
+ceiling measured at 247.6 int8 TFLOPS — the kernel is staging/L2-
+bound, not mma-bound. The remaining quantize kernel (~2 ms) is
+DRAM-bound and unchanged.
+
+Result: **22.136 -> 4.906 ms (-77.8%, 28.0 TFLOPS whole-problem)**
+— the largest single drop of the round-18 queue. CUDA harness bar PASS
+(6/6; odd-K shapes take a per-byte zero-padded edge path, the 4B fast
+path requires K%4==0); multiarch sm_90a/sm_100a/sm_121 OK; triton/
+pytorch legs PASS (mojo leg: pre-existing platform gap).

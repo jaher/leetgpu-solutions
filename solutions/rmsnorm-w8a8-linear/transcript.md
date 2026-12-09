@@ -139,3 +139,78 @@ int8/dp4a). Pathology: per-call `cudaMalloc`/`cudaFree` of the 16 MB
 quantized-activation buffer + row scales. Fixed with the cached-workspace
 pattern. Re-bench: **22.301 ms (-3.7%, 6.16 TFLOPS)**. CUDA harness bar
 PASS.
+
+## Round 18 — int8 IMMA tensor path (2026-12-09)
+
+Baseline re-measure under flock: **22.136 ms** best-of-5 (6.21 TFLOPS
+dp4a), matching the recorded 22.301 within run-to-run noise.
+
+**Tolerance gate: passed by construction.** The IMMA instruction
+`mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32` accumulates in EXACT
+s32 — bit-identical numerics to the shipped dp4a path (products of int8
+values are exact; a K=4096 dot is ≤ 6.6e7, inside int32). No 3x-split
+or fallback needed; the only question was speed.
+
+**Fragment layouts were delta-probed on GB10 before any kernel was
+written** (the fp8-block-scaled-gemm round probed e4m3 the same way;
+uniform data hides row/col swaps). Findings, all verified by single-1
+sweeps AND a full random-matrix exactness check:
+
+- signature: A = 4 regs, B = **2 regs** (the 1-reg form fails ptxas
+  "argument vector size mismatch"; PTX ISA documents B as 2 x b32),
+  D/C = 4 regs;
+- A: lane (g,t), g=l>>2 t=l&3, holds rows g/g+8 at k-quads
+  4t..4t+3 and 16+4t..+3;
+- B: same k-quads for column g — and crucially the B operand is the W
+  matrix **as stored** (row-major [N][K] = k-contiguous per n-row): no
+  transpose anywhere, unlike every fp16/tf32 tile in this repo;
+- D: d0/d1 = row g cols 2t/2t+1, d2/d3 = row g+8 (same as the tf32
+  m16n8k8 D layout).
+
+Two crash classes in the bring-up, both probe-caught before the harness:
+
+1. **ks-offset bug (the classic):** the second k-step of a TK=64 chunk
+   re-used the first step's fragment indices — av[2]/av[3] read k
+   16..19 of every chunk instead of ks+16..+3. Small-shape probes
+   (K=64 single chunk) passed; K=256 failed on ALL cells. Fix: index
+   every fragment load with the running ks offset.
+2. **Fragment-count bug:** 8 n-fragments per warp cover only 64 of the
+   warp's 128 columns — cols 64..127 silently never computed. The
+   single-1 probe column map (values 1..8 per lane pair) is what
+   revealed the true D mapping; the fix is 16 fragments (acc[16][4],
+   64 accumulator registers — same footprint as the house tf32 kernels).
+
+**Staging adjudication (all measured at M=N=K=4096, best of 5):**
+
+| variant | GEMM time |
+|---|---|
+| scalar 4B staging, strip order | 2.300 ms (59.8 TF) |
+| scalar 4B staging + Hilbert | **2.192 ms (62.7 TF)** |
+| cp.async 2-stage pipeline (99 KB optin) + Hilbert | 2.546 ms |
+| cp.async 2-stage (64 KB request) + Hilbert | 2.523 ms |
+| TK=128 single-stage + Hilbert | 3.262 ms |
+
+The cp.async pipeline LOSES to synchronous 4B staging here. Two measured
+reasons: (a) an sm_121 cp.async carveout quirk — staging into a high
+offset of an exactly-sized dynamic window faults (B at +8192 of a 16 KB
+request = illegal memory access; the same address with a 32 KB request
+works; the house 99 KB-optin kernels never hit it because their request
+always dwarfs the footprint) — so the pipeline needs a big request,
+which caps residency at 1 block/SM; (b) the 16 KB synchronous footprint
+runs 2 blocks/SM, and cross-block overlap beats intra-block prefetch.
+TK=128 (32 KB footprint, 1 block/SM) confirms the occupancy mechanism:
+3.26 ms. A 16B-vector staging variant segfaulted (static-smem + int4
+edge-path miscompile) and was not pursued — the 4B form already runs
+the GEMM at 62.7 TF, ~4x the whole-problem baseline.
+
+The IMMA issue-rate ceiling was measured directly (register-fed mma
+loop, no staging): **247.6 int8 TFLOPS** — the shipped kernel's 62.7 TF
+GEMM stage is staging/L2-bound, not mma-bound.
+
+**Result: bench.cu M=N=K=4096 best-of-5: 22.136 -> 4.906 ms (-77.8%,
+28.0 TFLOPS whole-problem).** CUDA harness bar PASS (6/6 cases,
+including odd-dims K=61 via the per-byte edge path — the 4B fast path
+requires K%4==0, everything else stages per-byte zero-padded);
+multiarch sm_90a/sm_100a/sm_121 all compile the IMMA path (m16n8k32
+s8 is available on all three); triton/pytorch legs PASS (mojo leg:
+pre-existing platform gap — no /tmp/p2env/bin/mojo in this container).
