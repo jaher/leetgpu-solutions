@@ -865,3 +865,54 @@ the num regblock (~0.19 ms) — next levers are wider tiles / cp.async
 staging / fp32-accum+fp64-fixup for KV, not taken this round. harness
 9/9 PASS; multiarch OK; triton/pytorch PASS (mojo: pre-existing platform
 gap).
+
+## Round 21 — multi-head-latent-attention: 6-call 3xTF32 score+latent GEMMs SHIPPED (2026-12-09)
+
+Baseline 4.807 ms (0.24 TF, six-kernel CUDA-core absorption pipeline,
+round-5 ship). The round-21 hint said "latency-bound — adjudicate first";
+per-stage timing overturned it: the two dots over the 576-wide cache rows
+(ml_maxL 0.629 + ml_weights 2.763 ms) plus the serial softmax-state merge
+(0.279 ms) are 3.67 ms of the 4.30 ms kernel time — genuine GEMM work,
+not latency.
+
+**Tolerance gate FIRST, and the standard 3xTF32 split FAILS it**: bar
+1e-3 + 1e-3·|ref| vs double. Plain tf32: 100% of cells bad, worst 84-110x
+over bar. 3xTF32 (T52, drops Al·Bl): 456/512 cells bad, worst 13-20x —
+the dropped term sums to ~1e-1 raw over K=576 (it is NOT a fixed 2^-22
+floor; it scales with K·|a||b|). The **6-call split** — split each low
+part again (al = alh + all_, bl = blh + bll) and keep
+Ah·Bh + Ah·Bl + Al·Bh + alh·blh + alh·bll + all_·blh, dropping only the
+~2^-33 all_·bll cross — measures raw score err 5-7e-4 and end-to-end
+worst err/bar 0.07-0.16 across 10 seeds (6-14x margin), with the softmax
+sensitivity (uniform score noise ε → ~355·ε bar ratio) folded in. Same
+split on the latent GEMM: per-element err ~5e-7; the FULL chain (6-call
+scores + 6-call latent + f32 projection) is 0.07-0.16 worst err/bar,
+0 bad cells at every probed shape and seed. Shipped-kernel verification:
+harness 11/11 PASS; full-head (not sampled) edge probe at 4 shapes 0 bad;
+perf-shape 4-seed sweep worst 0.014.
+
+**Shipped restructure** (stage by stage): score GEMM q̃·c^T batched over
+heads as 6-call mma (16 heads × 256 positions per block, register
+accumulators, rope as k-columns of the same GEMM) — 3.392 → 0.312 ms;
+softmax state via per-tile (max, Σexp) partials + parallel two-stage
+reduce (exact online-softmax merge algebra) — 0.279 → 0.003 ms; weights
+elementwise from the stored scores — the 2.763 ms recomputed dot
+disappears into 0.006 ms; latent GEMM w·c as the same 6-call mma —
+0.352 → 0.229 ms; workspace caching kills ~0.5 ms of per-call mallocs.
+qtilde and proj are batched GEMVs with per-head B matrices — mma
+B operands are shared across the M rows, so these are structurally
+inexpressible: CUDA-core kernels stand (0.277 ms, 30% of the new wall).
+
+**Probe-caught crash class**: a once-only cudaFuncSetAttribute (max dynamic
+smem set with the FIRST call's size) left every later larger shape
+silently unlaunched — each shape alone in a fresh process PASSED, and only
+a deliberately multi-shape probe exposed it. Fix: set the attribute every
+call, delegate to the CUDA-core path if refused. Single-shape test suites
+cannot see cross-call state bugs.
+
+**Result: 4.807 → 0.909 ms (−81.1%, 5.3x), 1.27 TF.** Remaining floor:
+the score GEMM 0.312 ms and latent 0.229 ms are staging-bound (cp.async
+pipelining identified, not taken); qtilde+proj 0.277 ms mma-inexpressible.
+harness cuda PASS (11/11, 3 identical runs); multiarch OK (sm_90/sm_100
+keep the CUDA-core pipeline); triton/pytorch PASS (mojo: pre-existing
+platform gap).

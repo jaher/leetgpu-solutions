@@ -155,10 +155,12 @@ ml_proj(const float* __restrict__ latent, const float* __restrict__ W_UV,
     out[(size_t)h * d + c] = acc;
 }
 
-// q, kv_cache, W_UK, W_UV, output are device pointers
-extern "C" void solve(const float* q, const float* kv_cache, const float* W_UK, const float* W_UV,
-                      float* output, int num_heads, int seq_len, int kv_lora_rank, int head_dim,
-                      int rope_dim) {
+// q, kv_cache, W_UK, W_UV, output are device pointers.
+// CUDA-core fallback entry point (renamed from solve by round 21 so the GB10
+// solution_sm121.cu can layer the tensor path on top and delegate the rest).
+static void mla_cuda_core_solve(const float* q, const float* kv_cache, const float* W_UK, const float* W_UV,
+                                float* output, int num_heads, int seq_len, int kv_lora_rank, int head_dim,
+                                int rope_dim) {
     int H = num_heads, S = seq_len, rank = kv_lora_rank, d = head_dim, rope = rope_dim;
     float scale = rsqrtf((float)(d + rope));
     int nchunks = (S + 7) / 8;

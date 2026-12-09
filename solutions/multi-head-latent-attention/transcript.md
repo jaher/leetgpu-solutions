@@ -71,14 +71,83 @@ Six streaming kernels, no score matrix in HBM:
 
 | variant | time | throughput |
 |---|---|---|
-| six-kernel absorption pipeline | **4.86 ms** | 0.24 TFLOPS, 16 GB/s |
+| six-kernel absorption pipeline (round-5 ship) | 4.86 ms | 0.24 TFLOPS, 16 GB/s |
+| round-21 tensor path (6-call 3xTF32 score + latent GEMMs, parallel reduce, elementwise weights, cached workspace) | **0.909 ms** | 1.27 TFLOPS |
 
-The latent accumulation (Σ_t w·c, 537 MFLOP with one thread per rank
-element looping S=4096) and the weight pass dominate; ml_proj's 16K
-threads underfill the GPU. Known headroom: split the latent S-loop
-across more threads with a second-stage reduce, and turn ml_proj into
-a regblock — deferred; correctness and the absorption structure are
-the deliverable here.
+## Round 21 — tensorization (2026-12-09)
+
+**Stage timing first** (per-kernel events, flock bench): qtilde 0.138 /
+maxL 0.629 / reduce 0.279 / weights 2.763 / latent 0.352 / proj 0.139 ms
+(4.300 kernel time; the bench's 4.81-4.86 includes ~0.5 ms of per-call
+mallocs). The "latency-bound phases" adjudication from round 8 was wrong at
+this scale: the two dots over the 576-wide cache rows are 3.39 ms of the
+4.30 — genuine GEMM work.
+
+**Tolerance gate FIRST** (host probes, harness input distribution, bar
+1e-3 + 1e-3·|ref| vs double): the standard 3xTF32 split (T52,
+Ah·Bh+Ah·Bl+Al·Bh) is NOT sufficient here — the dropped Al·Bl term sums to
+~1e-1 raw over K=576 (raw score err ~8e-2; end-to-end worst err/bar 13-20x,
+456/512 cells bad; plain tf32 100% bad at 84-110x). The **6-call split**
+adds Al·Bl via each low part's own tf32 sub-split (al = alh + all_,
+bl = blh + bll; keep alh·blh + alh·bll + all·blh, drop only all_·bll at
+~2^-33 relative): raw score err 5-7e-4, end-to-end worst err/bar
+0.07-0.16 across 10 seeds — 6-14x under the bar with the softmax
+sensitivity (uniform score noise ε moves the output bar ratio by ~355·ε,
+measured) folded in. The fp32-control pipeline measures 4e-5: the 6-call
+path is ~3 orders above the control but ~7-70x under the bar on the
+shipped kernel (see below).
+
+**Stage adjudication:**
+- **scores → tensor**: q̃[H][rank]·c^T[rank][S] batched over heads is ONE
+  GEMM (M=16 heads/block, N=256 positions, K=576). 6-call mma m16n8k8,
+  grid (S/256, H/16), 512 threads; each warp owns 16 positions (2
+  n-windows) with register accumulators across the whole k loop; A tile
+  (16×576 q̃|q_pe) staged once, B in 32-wide k-chunks. **0.312 ms**
+  (vs 3.392 for maxL+weights). The rope term is just k-columns
+  [rank, rank+rope) of the same GEMM — no separate dot.
+- **softmax state**: the score kernel's epilogue reduces each 256-position
+  tile to (max, Σexp(s−tilemax)) — the exact decomposition a parallel
+  two-stage reduce merges per head (L = Σ_tile l_tile·e^{m_tile−m}).
+  **0.003 ms** (vs 0.279 serial one-thread-per-head).
+- **weights → elementwise**: the scores are already computed and stored
+  (H·S floats, 2 MB); w = exp(s−m)/L is one elementwise pass.
+  **0.006 ms** (vs the 2.763 ms recomputed dot).
+- **latent → tensor**: w[H][S]·c[S][rank], K=S=4096. Same 6-call split,
+  grid (rank/128, H/16), warp owns 8 rank columns, register accumulators.
+  **0.229 ms** (vs 0.352). Probe: per-element latent err ~5e-7; full
+  chain (6-call scores + 6-call latent + f32 projection) worst err/bar
+  0.07-0.16 across 10 seeds — 0 bad cells.
+- **qtilde / proj → NO-GO (mma-inexpressible)**: both are batched GEMVs
+  with a PER-HEAD B matrix (W_UK[h], W_UV[h]); the mma B operand is shared
+  across the 16 A rows, so per-row B cannot be expressed. CUDA-core
+  kernels stand (0.138 + 0.139 ms = 31% of the new wall).
+- **workspace caching** (muon-optimizer pattern): 7 per-call
+  cudaMalloc/Free pairs ~0.5 ms → static grown-on-demand buffers.
+
+**Probe-caught crash class**: the first version set the
+cudaFuncSetAttribute (max dynamic smem) ONCE with the first call's size —
+later larger shapes silently failed to launch and produced garbage from
+stale buffers. Only the multi-shape edge probe caught it (each shape alone
+in a fresh process PASSED); the per-shape harness never hits it because
+every process runs one shape. Fix: set the attribute every call and
+delegate to the CUDA-core path if refused. **A once-only attribute is a
+cross-call state bug — exactly the class single-shape test suites cannot
+see.**
+
+**Verification (round 21)**: harness 11/11 cuda PASS (the tensor path
+covers pow2b, 1k, perf-shape; H<16/S<256/rank<32 shapes take the
+CUDA-core fallback); full-head edge probe (all heads, not sampled) at
+H=16/S=256/r=32, H=32/S=1024, H=16/S=512/r=64, H=128/S=4096 — 0 bad
+cells, worst err/bar 0.0002-0.014; perf-shape seed sweep (4 seeds, all
+128 heads) worst err/bar 0.0097-0.014. multiarch OK (sm_90a/sm_100a keep
+the CUDA-core pipeline; sm_121 the tensor path). triton/pytorch PASS;
+mojo: pre-existing platform gap (/tmp/p2env/bin/mojo missing, same as
+every round-21 problem).
+
+**Result: 4.807 → 0.909 ms (−81.1%, 5.3x), 1.27 TF.** Remaining floor:
+qtilde+proj batched GEMVs 0.277 ms (mma-inexpressible), score GEMM
+0.312 ms and latent 0.229 ms (staging-bound; cp.async pipelining is the
+identified next lever, not taken).
 
 ## Teaching pass
 
@@ -100,3 +169,14 @@ the deliverable here.
   here rank > 256. The generator's shape ladder (small → realistic →
   perf) is designed to catch exactly this; never skip the realistic
   case because "the small ones passed".
+- **Round 21**: a per-shape test suite cannot catch cross-call state bugs.
+  The once-only cudaFuncSetAttribute passed every single-shape process and
+  corrupted every multi-shape process; only a deliberately multi-shape
+  probe exposed it. When a solution caches launch state, test the cache
+  transitions, not just the steady state.
+- **The 3xTF32 split is not a fixed accuracy floor** — its dropped Al·Bl
+  term scales with K and with |a||b|; at K=576 with N(0,1) operands it is
+  1e-1-class raw (20x over this bar) while at K≤128 in earlier problems it
+  was under the bar. The 6-call variant (split the lows too) recovers
+  ~2^-33-class residual for 2x the mma calls — cheaper than falling back
+  to CUDA cores when the tensor speedup is 10x.
