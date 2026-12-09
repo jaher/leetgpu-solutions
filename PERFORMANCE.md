@@ -564,3 +564,51 @@ through the tensor path); multiarch OK; triton/pytorch PASS (mojo:
 pre-existing platform gap). The path is still staging-bound: the ~123 TF
 effective mma ceiling is 9x above the achieved 13.95 TF — 4-block
 staging and cp.async pipelining are the documented next steps.
+
+## Round 19 — int4-matmul: W4A16 via f16 mma (scales outside) SHIPPED (2026-12-09)
+
+Baseline re-measure under flock: 28.10/28.59/28.68/28.93 ms across four
+runs (recorded 28.9316; 8.3-8.6 TFLOPS on the CUDA-core regblock with
+fused nibble dequant).
+
+Semantics gate first, and it drove the whole design: the problem is
+weight-ONLY quantization — x must stay fp16. s8 activation quantization
+(the w8a8 IMMA path) fails the harness tolerance by ~6x in Monte-Carlo
+(43-48/300 elements over 0.05+0.01|ref|, per-row AND per-group scales),
+so IMMA is structurally out. The unlock is the mirror image of the
+fp4-emulation result: BOTH W4A16 operands are already exact in the f16
+mma — x fp16 as A, (nibble-8) as fp16 B (integers [-8,7] are
+fp16-exact) — so mma.sync m16n8k16 f16.f16.f32 computes the 16-k
+partial dots EXACTLY, and the per-group fp16 scales apply outside the
+mma at group boundaries (scale*n is off-grid, so no operand folding).
+End-to-end numerics probe: fails 0/300 with max err 0.0153 — identical
+to the shipped kernel's own fp32-FMA error profile (the fp16 output
+rounding dominates both routes). The gate is passed on the shipped
+kernel's terms, not renegotiated.
+
+Layouts delta-probed on GB10: the REAL A layout has the row-fold and
+k-fold SWAPPED vs the sm_100 gemm kernel's inline-asm assumption
+(a_j -> row g+8*(j&1), k 4t+2*(j>>1)+byte); B as the PTX pattern
+suggests; D the standard m16n8 mapping. Two probe-caught bugs: the mma
+C operand must be zero-initialized (uninitialized d[4] under "+f"
+contaminates every fragment after the first — the standalone probe
+passed because it zero-initialized for its dump), and the 8-byte B-decode
+split is q>>2/(q&3) (q>>1/(q&1) silently decodes only bytes 0,1,4,5).
+An 8-byte vectorized w_q load faults misaligned despite aligned address
+math; the coalesced per-byte path is equally fast.
+
+Variant ladder (4096^3 g=128): v1 BK=16 f16-mma + LUT decode 8.49 ms;
+v2 BK=32 8.72 ms (loses — syncthreads isn't the bottleneck); v3 uint2
+staging 6.12 ms; v4 uint4 staging + arithmetic (nib-8) decode
+**3.90 ms** (97 regs, 0 spills, 8.7 KB smem). Official bench (flock,
+3 runs): **3.899-3.910 ms — 28.93 -> 3.91 ms (-86.5%, 7.4x)**, 61.7
+TFLOPS W4A16-equivalent.
+
+Dispatch: sm_121-only compile guard, gate M,N>=128 && group_size%16==0
+(spec group sizes 16/32/64/128 divide the 16-k chunk; g=2/4/8 and all
+edge shapes keep the exact regblock). CUDA harness bar PASS (all 7
+cases; the 512^3 g=128 case exercises the tensor path); multiarch
+sm_90a/sm_100a/sm_121 OK; triton/pytorch PASS (mojo: pre-existing
+platform gap). Staging-bound at 61.7 TF vs the ~125 TF f16 mma issue
+ceiling; cp.async pipelining (w8a8 carveout quirk applies) is the
+documented next step.
