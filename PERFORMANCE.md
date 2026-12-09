@@ -429,3 +429,49 @@ Result: **22.136 -> 4.906 ms (-77.8%, 28.0 TFLOPS whole-problem)**
 (6/6; odd-K shapes take a per-byte zero-padded edge path, the 4B fast
 path requires K%4==0); multiarch sm_90a/sm_100a/sm_121 OK; triton/
 pytorch legs PASS (mojo leg: pre-existing platform gap).
+
+## Round 18 — gpt2-block: 3xTF32 tensor flash SHIPPED (2026-12-09)
+
+Queue item 15 (fresh baseline under flock: 9.341 ms best-of-5, matching
+the recorded 9.363 within noise). Per-stage re-measure of the shipped
+pipeline (best-of-5 each): the 12-launch CUDA-core flash is 4.691 ms of
+the 9.341 ms total; the four regblock GEMMs together are 2.29 ms (QKV
+0.559 + attn-proj 0.195 + fc 0.756 + proj 0.781); LN/adds are ~0.08 ms.
+Adjudication by arithmetic: tensorizing the GEMMs bounds under ~1 ms even
+at the gate-up kernel's 13.5 TFLOPS (the regblock already runs 8.4
+TFLOPS on this class per the gated-attention measurement) — the attention
+stage is the whole game.
+
+Tolerance gate first: plain tf32 products fail the 2e-3 + 2e-3·|ref| bar
+outright on all four GEMM shapes (3.2–6.1x over, measured), and the QKV
+error feeds the softmax upstream. 3xTF32 split-precision (T52 scheme,
+corrections merged once per k-tile) measures at fp32-accumulation level
+(2.1e-5 vs fp32's own 2.2e-5 on the same dots). The full fused flash —
+the shipped dit-block 32-row/2-head 3xTF32 mma.sync design transplanted
+to gpt2's (T, 2304) QKV layout with 768-wide output — measures
+0/3072 sampled cells outside the bar at T=1024 AND at every probed edge
+shape T=31/32/33/40/63/64/96/128/256/511/512/1023/2048/4096 (worst
+err/bar 0.0000). Zero-staged Q rows + −inf key masking make partial
+tiles exact at any T, so the dispatch gate is just T >= 32 (T=31/33/63/
+1023 verified directly).
+
+Shipped design: grid (T/32, 6), 512 threads, 66,304 B smem, warp decode
+tile/lh/role with zero duplicate work and whole-key PV accumulators per
+warp; K/V staged once per block for both 16-row tiles (KV traffic halved
+vs 16-row blocks). One probe-caught crash class beyond the dit18 ones:
+the Q-staging head index must be per-SLOT (hh), not the per-warp head
+decode (lh) — the "simplified" form duplicates one head's Q into both
+slots, every isolated check stays green, and only the full harness
+offset-x case (T=64) exposes it (45637/49152 bad). The attribution
+ladder: all stages exact in isolation, hybrid chain with the double
+attention reference substituted → 0 bad, same source in the common-file
+context → 23782 bad. Staging indices and consume indices are different
+axes.
+
+Result: **9.341 -> 5.85 ms (−37.4%, 1.90 -> 3.05 TFLOPS)**; attention
+stage 4.69 -> ~1.2 ms. Harness 5/5 PASS (T=4/1/64/256/1024); multiarch
+sm_90a/sm_100a/sm_121 OK (sm_90/100 keep the CUDA-core kernels);
+triton/pytorch legs PASS (mojo leg: pre-existing platform gap, fails on
+baseline too). The remaining 2.29 ms of regblock GEMMs carries the
+swiglu-mlp-block chain-amplification risk through two residual adds —
+separate adjudication, not attempted.

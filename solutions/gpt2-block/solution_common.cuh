@@ -305,8 +305,13 @@ __global__ void gpt2_add_kernel(const float* __restrict__ a, const float* __rest
     if (i < n) c[i] = a[i] + b[i];
 }
 
-// x, weights, output are device pointers
-extern "C" void solve(const float* x, const float* weights, float* output, int seq_len) {
+// x, weights, output are device pointers.
+// attn_hook != NULL replaces the 12-launch CUDA-core flash (step 3) with the
+// caller's tensor path for its gated shapes (the hook owns the whole
+// (qkv, attn) attention stage; everything else is unchanged).
+static void gpt2_cuda_core_solve(const float* x, const float* weights,
+                                 float* output, int seq_len,
+                                 void (*attn_hook)(const float*, float*, int, float)) {
     const int T = seq_len, C = 768, DK = 64, F = 3072;
     const size_t Ts = (size_t)T;
     float *xhat, *qkv, *attn, *x1, *xhat2, *ffn, *proj;
@@ -342,10 +347,14 @@ extern "C" void solve(const float* x, const float* weights, float* output, int s
     // 3. 12-head non-causal attention (Q/K/V are column slices of qkv)
     {
         float scale = 0.125f;   // 1/sqrt(64)
-        int smem = 2 * AT_KV * DK * 4;
-        for (int h = 0; h < 12; h++)
-            gpt2_attn_kernel<<<(T + AT_ROWS - 1) / AT_ROWS, 128, smem>>>(
-                qkv, qkv + C, qkv + 2 * C, attn, T, 2304, C, DK, h * DK, scale);
+        if (attn_hook) {
+            attn_hook(qkv, attn, T, scale);
+        } else {
+            int smem = 2 * AT_KV * DK * 4;
+            for (int h = 0; h < 12; h++)
+                gpt2_attn_kernel<<<(T + AT_ROWS - 1) / AT_ROWS, 128, smem>>>(
+                    qkv, qkv + C, qkv + 2 * C, attn, T, 2304, C, DK, h * DK, scale);
+        }
     }
     // 4. attention output projection
     gpt2_gemm_kernel<<<dim3((C + GN - 1) / GN, (T + GB - 1) / GB), tblk>>>(

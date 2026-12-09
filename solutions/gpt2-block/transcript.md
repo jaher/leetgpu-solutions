@@ -110,3 +110,72 @@ well inside family range).
 - **GPT-2 attention is non-causal** — an easy pattern-match trap given the
   Llama block (#93) in the same family is causal. Read the mask off the
   statement, not off the architecture name.
+
+## Round 18 — tensor flash for the attention stage (2026-12-09)
+
+Queue item 15 (baseline re-measured under flock: 9.341 ms best-of-5,
+matching the recorded 9.363 within noise). Fresh per-stage timing of the
+shipped pipeline (`/tmp/gpt18/probe_stage.cu`, best-of-5 per stage) put
+the 12-launch CUDA-core flash at **4.691 ms of the 9.341 ms total** —
+half the block's time. The four regblock GEMMs together are only 2.29 ms
+(QKV 0.559 + attn-proj 0.195 + fc 0.756 + proj 0.781), so the attention
+stage was the target and the GEMMs were adjudicated out by arithmetic:
+the gated-attention round already measured this exact kernel class at
+8.4 TFLOPS with a tensor rewrite bounding under ~3% of this problem.
+
+### Tolerance gate (first)
+
+The harness checks 2e-3 + 2e-3·|ref| against a CPU double reference.
+Probe on all four GEMM shapes with harness-like inputs
+(`/tmp/gpt18/probe_gemm.cu`): plain tf32 measures 6.3e-3..1.2e-2 worst
+error = 3.2–6.1x the bar (and the QKV error would feed the softmax
+upstream); 3xTF32 split-precision (hi = tf32(x), lo = x − hi; C =
+Ah·Bh + Ah·Bl + Al·Bh, corrections merged once per k-tile) measures
+2.1e-5..1.0e-4 — the same class as fp32 accumulation itself (2.2e-5).
+Then the full fused flash transplant (the shipped dit-block 32-row/2-head
+design adapted to gpt2's (T, 2304) QKV layout, 768-wide output):
+**0/3072 sampled cells outside the bar at T=1024 and at every probed edge
+shape** T=31/32/33/40/63/64/96/128/256/511/512/1023/2048/4096, worst
+err/bar 0.0000 (`/tmp/gpt18/probe_flash.cu`). Out-of-range query rows
+stage as zeros and out-of-range keys mask to −inf, so partial tiles are
+exact at ANY T — no T%32 dispatch gate needed (verified directly at
+T=31/33/63/1023). PV uses the same 3xTF32 split on (weights, V).
+
+### The Q-staging head-index bug (probe-caught crash class #3)
+
+The working standalone probe staged Q per local head slot hh as
+`(blockIdx.y·HTILE + hh)·64` — the dit-block form. When writing the
+shipped file I "simplified" that to the warp's own `head` decode
+(`(blockIdx.y·HTILE + lh)·64`). Both slots of sQh then load the SAME
+head's Q (head is lh-dependent, hh is not), the other head's Q is never
+staged, and each (tile, lh) warp reads one right and one wrong head's Q.
+Symptom: the isolated probe suite still passed 0-bad (it only checks the
+warp-consistent cells), but the FULL harness case offset-x (T=64) failed
+with 45637/49152 bad and worst 1.44 — while every stage checked in
+isolation (LN1, QKV GEMM, even the tensor flash on the REAL offset-x
+qkv, full-swept against its double reference) was exact. The
+attribution ladder that isolated it (`probe_stagecmp*.cu`,
+`probe_hookcall.cu`): hybrid chain with the double attention reference
+substituted → 0 bad; the same kernel source compiled in the common-file
+context → 23782 bad. **The per-slot staging index (hh) and the
+per-warp consume index (lh) are different axes — a consume-side
+"simplification" of the staging index silently reads the wrong head's
+data while every isolated check stays green.** (Same class as the
+dit18 per-warp-head K/V staging race: cooperative staging must use
+block-uniform, per-slot indices.)
+
+### Result
+
+Dispatch: tensor flash for T >= 32, shipped CUDA-core flash for T < 32;
+all other stages delegate unchanged (LN, regblock GEMMs, residuals).
+Harness 5/5 PASS (tiny T=4, single-token T=1, offset-x T=64, moderate
+T=256, perf T=1024); multiarch sm_90a/sm_100a/sm_121 OK (sm_90/100 keep
+the CUDA-core kernels entirely); triton/pytorch legs PASS (mojo leg:
+pre-existing platform gap, fails on baseline too).
+
+**9.341 -> 5.85 ms (−37.4%, 1.90 -> 3.05 TFLOPS)**; the attention stage
+drops 4.69 -> ~1.2 ms (launch overhead of one 32×6-CTA wave vs the
+probe's 0.896 ms isolated). The remaining budget is the regblock GEMMs
+(2.29 ms) — a 3xTF32 GEMM rewrite carries the swiglu-mlp-block
+chain-amplification risk through TWO residual adds and is a separate
+adjudication.
