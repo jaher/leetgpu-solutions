@@ -156,10 +156,19 @@ ca_qk_kernel(const float* __restrict__ Q, const float* __restrict__ K,
     }
 }
 
-// launcher: common's solve() calls this (defined per arch by definition)
+// launcher: the CUDA-core materialized pipeline (ca_cuda_core_solve in
+// solution_common.cuh) calls this — the tf32 WMMA QK of that pipeline.
 void ca_qk_launch(const float* Q, const float* K, float* S, int M, int d, float scale) {
     dim3 qkgrid((M + CA_TF_N - 1) / CA_TF_N, (M + CA_TF_M - 1) / CA_TF_M);
     ca_qk_kernel<<<qkgrid, 128>>>(Q, K, S, M, d, scale);
 }
 
 #include "solution_common.cuh"
+
+// sm_90/sm_100 dispatch: the materialized-score pipeline for EVERY shape
+// (mma.sync tf32 PTX is ptxas-rejected on sm_90; no H100/B200 on this box
+// to validate a sm_100 tensor path — the family's established split).
+extern "C" void solve(const float* Q, const float* K, const float* V,
+                      float* output, int M, int d) {
+    ca_cuda_core_solve(Q, K, V, output, M, d);
+}

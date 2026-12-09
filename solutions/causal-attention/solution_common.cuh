@@ -129,9 +129,12 @@ ca_pv_kernel(const float* __restrict__ S, const float* __restrict__ lse,
     }
 }
 
-// Q, K, V, output are device pointers (M x d each)
-extern "C" void solve(const float* Q, const float* K, const float* V,
-                      float* output, int M, int d) {
+// Q, K, V, output are device pointers (M x d each).
+// Round 21: this materialized-score pipeline is now the CUDA-core FALLBACK
+// (ca_cuda_core_solve); the sm_121 file dispatches d==128 to a fused 3xTF32
+// mma tensor flash (solution_sm121.cu) and everything else comes here.
+void ca_cuda_core_solve(const float* Q, const float* K, const float* V,
+                        float* output, int M, int d) {
     // Materialized-score pipeline: S = Q-K^T (causal -inf, tf32 WMMA), row
     // log-sum-exp, O = P·V with P = exp(S - lse) applied inside PV's staging
     // (softmax fused away as a full pass). At M=5000 the S matrix is 100 MB

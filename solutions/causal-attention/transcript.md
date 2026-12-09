@@ -188,3 +188,95 @@ sm_100: tcgen05 rejected, WMMA carrier; sm_121: WMMA m16n16k8, measured
 arch-neutral code: the row-LSE kernel, the PV fp32 regblock, the reference
 cell, and the host dispatch — which now calls the per-arch ca_qk_launch().
 Multiarch compile checks: sm_90a / sm_100a / sm_121 all OK. Suite green.
+
+## Round-21 tensor pass (2026-12-09)
+
+**Adjudication first.** The round-21 note called this problem "already
+tensorized — squeeze only," but the pipeline audit said otherwise: the QK
+GEMM was on tensor cores (tf32 WMMA) while the PV GEMM (O = P·V over the
+M-sized K-dim — the BIGGER of the two GEMMs) still ran on the fp32
+regblock, and the whole pipeline paid a 100 MB score matrix round trip.
+Stage-split probe of the shipped pipeline: QK 0.90 + lse 0.69 + PV
+1.15 ms (transcript numbers) with the S-matrix round trip as the glue.
+The family's round-21 flash kernels (spec-tree, MHA, attention-with-sinks)
+all beat their materialized/CUDA-core predecessors by 3-13x — the
+"flash loses at single-head" conclusion was measured against a WARP-PER-ROW
+flash (32.7 ms), never against a 64-row-block mma flash. Re-opened.
+
+**Tolerance gate.** Harness bar 2e-3 + 2e-3·|ref| vs a CPU double
+reference. 3xTF32 split-precision (hi = tf32(x), lo = x − hi;
+C = Ah·Bh + Ah·Bl + Al·Bh) on BOTH GEMMs. Full-kernel probes against the
+double reference: **0 bad cells** at M=1/63/64/65/129/256/512/1023/1024,
+worst abs err 2.0e-7, worst err/bar 1e-4 — three orders under the bar
+(the 2e-3 bar is the loosest in the attention family; the 6-call split
+that attention-with-sinks needed for its 1e-5 bar is not required here).
+
+**Structure** (speculative-tree-attention geometry, d=128): grid
+(ceil(M/64),), 512 threads, 16 warps as a 4x4 (wt, kr) grid; K/V tiles
+share one 32 KB smem buffer; scores overwrite in place by exp weights;
+online softmax with running max/sum; PV accumulators whole in one warp's
+registers. Causal walk runs to the block-wide union bound m_hi (the
+llama-block lesson: per-warp bounds leave smem rows unstaged); per-cell
+rule pos <= gi writes the score, else −inf (exp → exactly 0). Softmax is
+the MHA uniform 8-lane row-split (8 octets/row, xor-tree combine, shuffles
+uniform across the warp so M=1 stays deadlock-free). Q/K/V out-of-range
+rows stage zeros; no store for rows ≥ M. The smem attribute is set PER
+CALL (the MLA probe lesson: once-only SetAttribute silently unlaunches
+later shapes).
+
+**Measured ladder** (GB10, sm_121, perf shape M=5000 d=128, best of 5,
+under flock):
+
+| variant | time |
+|---|---|
+| materialized pipeline (shipped: tf32 WMMA QK + lse + regblock PV) | 2.186 ms |
+| 64-row 6-fragment 3xTF32 mma flash | 1.982 ms |
+| + 8-lane softmax row-split | **1.836 ms** |
+
+−16.1% (0.78 → 3.49 effective TFLOPS over the causal triangle). Stage
+split at the final geometry: QK-only 0.840 / PV-only 1.123 / full 1.836 —
+the phases serialize; the K/V staging + softmax passes ARE the remaining
+floor (~0.9 ms of the 1.836). 128-row blocks (the MHA halving lever) are
+structurally out: sQ+sKV+sSc at 128 rows needs 129.5 KB > the GB10's
+~99 KB block cap (cudaFuncSetAttribute returns invalid argument —
+probe-caught as a SILENT no-op: the kernel just doesn't launch and the
+bench reports 0.001 ms). cp.async double-buffering is out for the same
+reason (a second 32 KB KV buffer puts the block over the cap).
+
+**Gate.** d == 128 only (the perf shape's width; the fragment staging
+assumes 128-wide rows). Every other shape delegates to the materialized
+pipeline, renamed `ca_cuda_core_solve` and factored per the family
+dispatch pattern; sm_90/sm_100 route every shape there (mma.sync tf32
+PTX is ptxas-rejected on sm_90; no H100/B200 on this box).
+
+**Verification.** Kernel probes vs the double reference: 0 bad cells at
+M=1/63/64/65/129/256/512/1023/1024 (worst err/bar 1e-4). Harness
+10/10 PASS (both examples, M=1..5, d=128 partials, M=256 d=64, and the
+M=5000 d=128 perf shape with 12 sampled rows spanning the causal
+triangle). `harness/multiarch.sh`: sm_90a / sm_100a / sm_121 all OK.
+`tests/run_exercise.sh`: cuda PASS, triton PASS, pytorch PASS (mojo:
+pre-existing platform gap — /tmp/p2env/bin/mojo absent, fails on the
+unmodified baseline too).
+
+## Teaching pass (round 21)
+
+- **"Flash loses at single-head" was measured against the WRONG flash.**
+  The 32.7 ms warp-per-row flash has a 1:1 row-to-prefix relationship —
+  no amortization. A 64-row-block mma flash amortizes each staged K/V
+  tile across 64 rows and puts both GEMMs on tensor cores: 1.836 ms,
+  2.2x under the warp-flash, 16% under the materialized pipeline that
+  had been shipped as the answer. When a design conclusion is quoted
+  across rounds, re-check WHICH variant of the losing design it was
+  measured against.
+- **The materialized-score pipeline hides half its GEMM on CUDA cores.**
+  Tensorizing QK but not PV (because PV's softmax weights made it look
+  unfusable) left the larger GEMM on the regblock. The online-softmax
+  rescale trick makes PV a plain GEMM per tile — fusable, tensorizable.
+- **A silent cudaFuncSetAttribute failure reads as a 3000x speedup.**
+  The 128-row variant "ran" in 0.001 ms because the attribute request
+  (129.5 KB > cap) failed and the kernel never launched; the bench
+  measured nothing. Check the ATTRIBUTE return code, not just the launch.
+- **Softmax row-parallelism transfers within the family**: the MHA
+  8-lane xor-tree split (uniform shuffles, only exp/store row-gated) is
+  what unlocked 1.982 → 1.836 here — the same lever documented for
+  spec-tree and llama-block, now measured a third time.
