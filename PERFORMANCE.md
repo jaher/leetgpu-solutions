@@ -213,3 +213,41 @@ Any tensor path (different k-grouping, tf32-truncated operands) diverges
 from that path and fails the tail. Named next step: none viable under
 this harness comparison; revisit only if the spec's reference/tolerance
 changes. Shipped grouped 3-stage CUDA-core design stands at 1.28 TFLOPS.
+
+## Round 18 — paged-attention: tensor NO-GO, coop-8 score kernel SHIPPED (2026-12-09)
+
+Queue item 09 (baseline 5.737 ms, re-verified 5.881 at HEAD under
+flock; runs 5.7–5.9). The tensor premise was adjudicated on
+arithmetic intensity before any kernel was written: the perf shape
+(batch=8, heads=32, D=128, bs=16, ctx=2048) is 0.268 GFLOP against
+537 MB of K+V traffic — 0.5 flop/byte. Kernel-2 (the V weighted-sum
+walk) measures 1.16 ms for its 268 MB = 231 GB/s ≈ 85% of GB10 DRAM
+peak: DRAM-saturated, and every alternative layout measured loses or
+ties (warp-gang full-D + block reduce 1.94 ms; per-dim scalar
+1.14–1.37 ms; lane-per-token micro 0.23 ms but 128x reduce cost). A
+fused flash tensor tile would have 16 CTAs of parallelism (256 (b,h)
+rows / 16-row tiles) vs the GQA win's 512 — starved at ~1/32 of the
+tensor rate even if the memory floor allowed it. NO-GO, no kernel
+written.
+
+The shippable find was kernel-1's score dot: the shipped design
+re-read ALL of K in its exp pass (each score computed twice). Shipped
+rewrite for D=128: 4 subgroups of 8 lanes per warp, each subgroup
+cooperating on ONE token (D split 8x16 dims, float4 loads),
+subgroup butterfly completes the dot, raw scores stage to the scratch,
+and the exp/z pass is scratch-only (L2-hot) — K read exactly once.
+Accuracy: the 8-way pairwise summation measures 2.0e-9 vs an fp64
+weight reference — BETTER than the old serial order's 5.3e-9 — and
+full solve() measures 0/384 sampled cells outside the 1e-3 harness
+bar at ctx=2048/256/64. Measured: kernel-1 alone 4.380 → 1.252 ms;
+solve() end-to-end **5.737 → 2.652 ms (2.16x, −53.8%)**. Non-128 D
+keeps the shipped serial kernel verbatim (dispatch in solve()).
+Harness 7/7 PASS; multiarch sm_90a/sm_100a/sm_121 OK; triton/pytorch
+legs PASS (mojo leg: pre-existing platform gap). Recorded failure that
+shaped the design: the naive "8-way D-split" under lane-per-token
+lanes summed a DIAGONAL (token i × slice i) — 1.8e-2 error at
+0.505 ms; a D-split requires the cooperating lanes to share one
+token, which is the subgroup structure. The pure-K-read floor is
+0.241 ms — kernel-1 retains ~5x headroom in the 16-serial-FMA chain,
+but coop-16 halves token parallelism (the sweet spot is measured, not
+derived).
