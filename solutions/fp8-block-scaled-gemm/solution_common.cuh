@@ -2,16 +2,38 @@
 // transposed, with per-128-element-block fp32 scales on both operands. Perf shape
 // M=2048, N=4096, K=4096 (34.4 GFLOP in fp32 accumulate; inputs 16.8M fp8 bytes).
 //
-// Design: the regblock SGEMM (fp32 accumulate, as mandated) with E4M3 decode folded
-// into the smem staging: a 256-entry float LUT (built once per process in constant
-// memory) turns each byte into its real value, and the per-block scale multiplies the
-// staged tile — BK=16 never straddles a 128-element block boundary, so each (row,
-// k-tile) pair reads exactly one scale. Epilogue converts to half.
-//   x[m,k] = LUT[x_q[m,k]] * x_scales[m][k/128]
-//   w[n,k] = LUT[w_q[n,k]] * w_scales[n][k/128]
-//   y[m,n] = sum_k x[m,k]*w[n,k]  (w is N x K, so the B operand is w with a K-major
-//   read — same regblock shape as dW = X^T dY in #155: As[k][m] = A-operand value,
-//   Bs[k][n] = w-value).
+// Two paths:
+//  1. sm_121 TENSOR path (round 19, __CUDA_ARCH__ == 1210): the raw e4m3 bytes
+//     ARE the mma operands — mma.sync.m16n8k32.f32.e4m3.e4m3.f32 computes the
+//     32-k partial dots with exact products and an f32 accumulator, and the
+//     per-128-block scales multiply each partial result OUTSIDE the mma
+//     (scale*e4m3 is generally off-grid, so no operand folding). The 2026-12-01
+//     "QMMA write-back hazard" adjudication was a LAYOUT bug, not silicon: the
+//     e4m3 A/B fragment layout differs from every f16/IMMA tile in this repo
+//     (see the probe notes below); with the corrected layout the path is exact.
+//     Tile 128x128, 8 warps (one 16-row band each, 16 n-fragments), TK=64
+//     k-chunk per staging pass (consumed as 2 k32 mma steps), W11 Hilbert
+//     tile order. Scales hoisted per 128-block: TK=64 divides the block, so
+//     each pass reads one scale per row.
+//  2. CUDA-core regblock fallback (arch-independent): E4M3 decode folded into
+//     the smem staging via a 256-entry float LUT, per-block scale multiplied
+//     into the staged tile, epilogue to half. BK=16 never straddles a
+//     128-element block boundary. This remains the exact path for every shape
+//     the tensor path doesn't cover (M or N < 128, any K-multiple-of-128
+//     works but small shapes keep the proven route) and for sm_90/sm_100.
+//
+// sm_121 e4m3 fragment layouts (delta-probed on GB10, single-byte sweeps +
+// full random-matrix exactness check, round 19):
+//   A: av[0..3] = (row mrow, k 4t), (row mrow+8, k 4t),
+//                  (row mrow, k 16+4t), (row mrow+8, k 16+4t)
+//      — the row-fold and the k-half-fold are SEPARATE registers (j&1 -> row,
+//        j>>1 -> k+16), NOT the (row, k) pair-fold of the f16 tile.
+//   B: bv[0..1] = (col g, k 4t), (col g, k 16+4t)
+//   D: standard m16n8 map: d0/d1 = row g, cols 2t/2t+1; d2/d3 = row g+8.
+// The probes that established this: with the f16-style (row,k)-pair A layout,
+// every D row of a half lights for ANY byte in the opposite half's k-window —
+// the warp-uniform "hazard" signature; the w8a8-style quad layout passes a
+// full random-matrix exactness check (bad=0 vs a double reference).
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
 #include <math_constants.h>
@@ -170,6 +192,137 @@ fp8_gemm_kernel(const uint8_t* __restrict__ x_q, const float* __restrict__ x_sca
     }
 }
 
+#if __CUDA_ARCH__ == 0 || __CUDA_ARCH__ == 1210
+// ---------------------------------------------------------------------------
+// ROUND-19 TENSOR PATH (sm_121 only): raw-e4m3 mma, scales outside.
+#define T8B 128   // tile rows (M)
+#define T8N 128   // tile cols (N)
+#define T8K 64    // k staged per pass (2 mma k32 steps)
+
+__device__ __forceinline__ void f8_mma_e4m3(float* d, const uint32_t* a, const uint32_t* b) {
+    asm volatile(
+        "mma.sync.aligned.m16n8k32.row.col.f32.e4m3.e4m3.f32 "
+        "{%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%10,%11,%12,%13};\n"
+        : "=f"(d[0]), "=f"(d[1]), "=f"(d[2]), "=f"(d[3])
+        : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]),
+          "r"(b[0]), "r"(b[1]),
+          "f"(0.0f), "f"(0.0f), "f"(0.0f), "f"(0.0f));
+}
+
+__global__ void __launch_bounds__(256)
+f8_mma_kernel(const uint8_t* __restrict__ x_q, const float* __restrict__ x_scales,
+              const uint8_t* __restrict__ w_q, const float* __restrict__ w_scales,
+              __half* __restrict__ y, int M, int N, int K,
+              const int* __restrict__ tile_order) {
+    __shared__ uint8_t sA[T8B][T8K];
+    __shared__ uint8_t sB[T8N][T8K];
+    __shared__ float s_xs[T8B], s_ws[T8N];
+    const int tid = threadIdx.x;
+    const int warp = tid >> 5, lane = tid & 31;
+    const int g = lane >> 2, t = lane & 3;
+    const int linear = tile_order ? tile_order[blockIdx.x + blockIdx.y * gridDim.x]
+                                 : (blockIdx.x + blockIdx.y * gridDim.x);
+    const int row0 = (linear / gridDim.x) * T8B;
+    const int col0 = (linear % gridDim.x) * T8N;
+    const int nsb = K >> 7;   // scale blocks per row (K % 128 == 0 per spec)
+
+    float acc[16][4];
+    #pragma unroll
+    for (int f = 0; f < 16; f++)
+        #pragma unroll
+        for (int e = 0; e < 4; e++) acc[f][e] = 0.0f;
+
+    for (int k0 = 0; k0 < K; k0 += T8K) {
+        const int kb = k0 >> 7;   // scale-block index: T8K divides 128
+        // stage A/B as 4B words along k (the only contiguous direction in
+        // both row-major matrices); out-of-range rows/k zero-padded — the
+        // padding contributes 0 to every dot
+        for (int idx = tid; idx < T8B * (T8K / 4); idx += 256) {
+            int m = idx / (T8K / 4), k4 = (idx % (T8K / 4)) * 4;
+            int gm = row0 + m, gk = k0 + k4;
+            uint32_t v = 0;
+            if (gm < M) {
+                if (gk + 4 <= K) v = *(const uint32_t*)(x_q + (size_t)gm * K + gk);
+                else {
+                    #pragma unroll
+                    for (int e = 0; e < 4; e++)
+                        if (gk + e < K) v |= (uint32_t)x_q[(size_t)gm * K + gk + e] << (8 * e);
+                }
+            }
+            *(uint32_t*)&sA[m][k4] = v;
+        }
+        for (int idx = tid; idx < T8N * (T8K / 4); idx += 256) {
+            int n = idx / (T8K / 4), k4 = (idx % (T8K / 4)) * 4;
+            int gn = col0 + n, gk = k0 + k4;
+            uint32_t v = 0;
+            if (gn < N) {
+                if (gk + 4 <= K) v = *(const uint32_t*)(w_q + (size_t)gn * K + gk);
+                else {
+                    #pragma unroll
+                    for (int e = 0; e < 4; e++)
+                        if (gk + e < K) v |= (uint32_t)w_q[(size_t)gn * K + gk + e] << (8 * e);
+                }
+            }
+            *(uint32_t*)&sB[n][k4] = v;
+        }
+        // hoisted per-row scales for this 128-block (one global read per row)
+        for (int i = tid; i < T8B; i += 256) {
+            int gm = row0 + i;
+            s_xs[i] = (gm < M) ? x_scales[(size_t)gm * nsb + kb] : 0.0f;
+        }
+        for (int i = tid; i < T8N; i += 256) {
+            int gn = col0 + i;
+            s_ws[i] = (gn < N) ? w_scales[(size_t)gn * nsb + kb] : 0.0f;
+        }
+        __syncthreads();
+        const int mrow = warp * 16 + g;
+        const float sx0 = s_xs[mrow], sx1 = s_xs[mrow + 8];
+        #pragma unroll
+        for (int ks = 0; ks < T8K; ks += 32) {
+            // A fragment (probed layout): row-fold and k-half-fold are
+            // SEPARATE registers — (row, row+8, k+16) quad per lane
+            uint32_t av[4];
+            av[0] = *(const uint32_t*)&sA[mrow][ks + 4 * t];
+            av[1] = *(const uint32_t*)&sA[mrow + 8][ks + 4 * t];
+            av[2] = *(const uint32_t*)&sA[mrow][ks + 16 + 4 * t];
+            av[3] = *(const uint32_t*)&sA[mrow + 8][ks + 16 + 4 * t];
+            #pragma unroll
+            for (int f = 0; f < 16; f++) {
+                int ncol = f * 8 + g;
+                uint32_t bv[2];
+                bv[0] = *(const uint32_t*)&sB[ncol][ks + 4 * t];
+                bv[1] = *(const uint32_t*)&sB[ncol][ks + 16 + 4 * t];
+                float d[4];
+                f8_mma_e4m3(d, av, bv);
+                // d = the exact 32-k partial dot of the raw e4m3 values; the
+                // block scales apply OUTSIDE the mma, at the D CELL (the D
+                // cells live at cols 2t/2t+1 — the scale index follows the
+                // D cell, never the fragment lane)
+                float sw0 = s_ws[f * 8 + 2 * t];
+                float sw1 = s_ws[f * 8 + 2 * t + 1];
+                acc[f][0] += (sx0 * sw0) * d[0];
+                acc[f][1] += (sx0 * sw1) * d[1];
+                acc[f][2] += (sx1 * sw0) * d[2];
+                acc[f][3] += (sx1 * sw1) * d[3];
+            }
+        }
+        __syncthreads();
+    }
+    // epilogue: D-layout row g/g+8, col 2t/2t+1 — every branch stores both
+    // members of a d-pair or columns go missing
+    #pragma unroll
+    for (int f = 0; f < 16; f++) {
+        int gm = row0 + warp * 16 + g;
+        int gn = col0 + f * 8 + t * 2;
+        if (gm < M && gn < N) y[(size_t)gm * N + gn] = __float2half(acc[f][0]);
+        if (gm < M && gn + 1 < N) y[(size_t)gm * N + gn + 1] = __float2half(acc[f][1]);
+        int gm2 = gm + 8;
+        if (gm2 < M && gn < N) y[(size_t)gm2 * N + gn] = __float2half(acc[f][2]);
+        if (gm2 < M && gn + 1 < N) y[(size_t)gm2 * N + gn + 1] = __float2half(acc[f][3]);
+    }
+}
+#endif  // __CUDA_ARCH__ == 0 || 1210
+
 static bool lut_ready = false;
 
 // x_q, x_scales, w_q, w_scales, y are device pointers
@@ -179,6 +332,17 @@ extern "C" void solve(const uint8_t* x_q, const float* x_scales, const uint8_t* 
         build_lut_kernel<<<1, 256>>>();
         lut_ready = true;
     }
+#if __CUDA_ARCH__ == 0 || __CUDA_ARCH__ == 1210
+    // round-19 tensor path: full 128x128 tiles only (covers the perf shape);
+    // smaller M/N keep the exact regblock fallback below
+    if (M >= 128 && N >= 128) {
+        dim3 tgrid((N + T8N - 1) / T8N, (M + T8B - 1) / T8B);
+        ensure_hilbert_order(tgrid.x, tgrid.y);
+        f8_mma_kernel<<<tgrid, 256>>>(x_q, x_scales, w_q, w_scales, y, M, N, K, g_hb);
+        cudaDeviceSynchronize();
+        return;
+    }
+#endif
     dim3 block(16, 16);
     dim3 grid((N + FBN - 1) / FBN, (M + FBM - 1) / FBM);
     ensure_hilbert_order(grid.x, grid.y);

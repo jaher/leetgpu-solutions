@@ -612,3 +612,42 @@ sm_90a/sm_100a/sm_121 OK; triton/pytorch PASS (mojo: pre-existing
 platform gap). Staging-bound at 61.7 TF vs the ~125 TF f16 mma issue
 ceiling; cp.async pipelining (w8a8 carveout quirk applies) is the
 documented next step.
+
+## Round 19 — fp8-block-scaled-gemm: e4m3 mma tensor path SHIPPED (2026-12-09)
+
+Baseline re-measure under flock: 8.863 ms / 3.88 TFLOPS (recorded 8.93;
+reproduces). The round's structural finding first: GB10 has NO real
+block-scaled-FP8 hardware path — every block_scale mma spelling
+(kind::mxf8f6f4/mxf4, scale_vec::1X/2X) exists only under tcgen05 in the
+CUDA 13.0 headers, and sm_121f has no tcgen05 (fp4-round probe). The only
+fp8 tensor instruction is the plain m16n8k32.f32.e4m3.e4m3.f32.
+
+The 2026-12-01 T51 "GB10 QMMA write-back hazard" adjudication is RETIRED:
+delta probes (single-byte sweeps + value-window attribution) show the old
+failure was a FRAGMENT-LAYOUT bug with a deterministic, warp-uniform
+signature — the e4m3 A layout folds row and k-half into SEPARATE
+registers ((row,4t),(row+8,4t),(row,16+4t),(row+8,16+4t)), unlike every
+f16/IMMA tile in this repo; with the probed layout a full random-matrix
+probe vs a double reference is EXACT (bad=0), and B/D share the IMMA
+geometry (which is why the round-18 w8a8 kernel was the right template).
+
+Design: 128x128 tile, 8 warps, 16 n-fragments, TK=64 staged per pass as
+4B words along k (K%128==0 per spec so the fast path always fits),
+consumed as 2 k32 mma steps; per-128-block fp32 scales hoisted per pass
+and multiplied at the D CELL outside the mma (scale*e4m3 is off-grid —
+no operand folding); Hilbert tile order; fp16 epilogue. Dispatch gates
+M,N>=128 (perf shape covered); all small/edge shapes and sm_90/sm_100
+keep the exact regblock. Correctness ladder: fragment probes exact;
+kernel-shaped mini-GEMM vs block-accumulating double reference bad=0;
+9 edge shapes bad=0; harness test.sh PASS (5/5 incl. perf shape);
+multiarch sm_90a/sm_100a/sm_121 OK; triton/pytorch legs PASS (mojo:
+pre-existing platform gap, fails on baseline too).
+
+Variant ladder (probe rig, best of 5): TK=32 strip 3.07 ms; TK=64 2.92
+ms; + Hilbert 2.39 ms. Official bench (flock, 3 runs): **2.297/2.264/
+2.259 ms — 8.86 -> 2.26 ms (-74.5%, 3.92x), 15.2 TFLOPS** (34.4-GFLOP
+problem statement). Staging/L2-bound at 15.2 TF vs the ~250 TF issue
+ceiling (GB10 FP8 roof re-derived from the published 500 TF FP4 figure,
+not the CSV's H100 column); cp.async and TK=128 both lose on the
+occupancy mechanism per the w8a8 measurements — the documented next step
+is multi-stage pipelining inside the 2-block/SM envelope.
