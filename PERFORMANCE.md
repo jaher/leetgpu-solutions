@@ -1009,3 +1009,43 @@ the rank itself.
 harness 5/5 PASS ×5 runs; multiarch OK (sm_90a/sm_100a/sm_121);
 triton/pytorch PASS (mojo: pre-existing platform gap — no
 /tmp/p2env/bin/mojo binary, fails on the unmodified baseline too).
+
+## Round 22 — paged-chunked-prefill-attention: fp16x2 tensor prefill SHIPPED (2026-12-10)
+
+The round-18 NO-GO (1.76x tolerance, adjudicated on precision) reopened
+with the mandated probes. Measured first: fp16 vs tf32 mma rate at the
+16x16-score-tile shape — fp16x2 Ozaki-2 (m16n8k16, 3 passes) 4.92 TF
+useful vs 3xTF32 (m16n8k8, 3 passes) 0.95 TF; the shipped fp32 FMA dot
+runs at 18.3 TF useful, so the mma LOSES to the CUDA-core dot head-to-
+head and the win cannot be the mma rate. The actual mechanism: the
+shipped kernel re-stages every query token's full causal prefix per
+(token, kv-head) = 17.2 GB of KV traffic at the perf shape; a 16-row
+mma tile processes 16 query rows per staged page (~1.1 GB) and the mma
+is what makes the 16-row score compute fit one block.
+
+Precision gate on the spec's own distribution (q_scale=20, fp64 ref):
+end-to-end worst err/tol 0.009 (fp16x2) / 0.013 (3xTF32) at L=4096 —
+both 75-110x under the 1e-3+1e-3 bar. fp16x2 shipped (more accurate
+AND 5.2x the tf32 mma rate).
+
+The round-18 residual 1.76x was two cross-lane softmax bugs, found with
+an end-to-end probe rather than the (exact, and therefore misleading)
+isolated score-tile probe: per-row weight-sum L_run is quad-partial and
+needs a quad xor1/xor2 SUM reduction at normalization time, and PV needs
+the full 16-key weight row staged to per-warp smem (P) with fp32 FMA
+over the staged V page. Integration traps caught by the harness: smem
+opt-in over-request silently no-ops the launch (99KB device cap — check
+the attribute return or request the exact size), per-warp P in static
+shared memory drops occupancy to zero (must be dynamic), and the Q
+staging loop only covered the warp's 32-thread residue class (1/G of
+each head slice at G=4 — invisible to the single-warp probe).
+
+Bench: 169.862 -> 30.592 ms best-of-5 (-82.0%, 0.39 -> 2.15 TFLOPS).
+Decode rows keep the shipped GEMV path (0.63 GB staging-bound) via a
+compacted row list; non-qualifying shapes fall back to the shipped
+kernels. Harness 10/10 PASS incl. perf-shape; multiarch OK (sm90/100
+unchanged shipped path); triton/pytorch PASS (mojo: pre-existing
+platform gap). Remaining floor: decode-row staging (~2.5 ms at the DRAM
+wall) plus the tensor prefill itself (~28 ms measured vs ~7 ms staging
+floor — the softmax scan and PV FMA dominate; a tcgen05 or larger-tile
+form is the only untried lever).
