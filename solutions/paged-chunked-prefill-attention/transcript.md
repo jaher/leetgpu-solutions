@@ -117,3 +117,72 @@ distribution. Reverted to the shipped kernel (harness PASS, 170.3-171.0
 ms re-confirmed). The tensor path stays a documented next step; the
 debugging scaffolding (mma layout probes in /tmp/mmwork/) is the
 starting point.
+
+## Round-22 fp16x2 tensor path (2026-12-10, SHIPPED — 169.9 -> 30.6 ms)
+
+The round-18 NO-GO was adjudicated on PRECISION (1.76x tol) — round 22
+reopened it with the two mandated probes first.
+
+**Microbench (fp16 vs tf32 mma rate, m16n8 tile at D=128):**
+3xTF32 (m16n8k8, 3 passes) 0.95 TF useful; fp16x2 Ozaki-2 (m16n8k16,
+3 passes) 4.92 TF useful; fp16 1-pass ceiling 14.2 TF; the shipped fp32
+FMA score dot 18.3 TF useful. So the fp16 mma is 5.2x the tf32 mma but
+still SLOWER than the CUDA-core dot — the mma rate alone can never win.
+The win mechanism is elsewhere: the shipped kernel stages each query
+token's whole causal prefix per (token, kv-head) = 17.2 GB of KV
+traffic at the perf shape; a 16-row mma tile stages each page once per
+16 rows (~1.1 GB), and the QK dot then has to be cheap enough to fit
+one block — which the mma provides.
+
+**Error gate (spec's own distribution, q_scale=20, D=128, fp64 ref):**
+raw score error: 3xTF32 8.5e-5, fp16x2 4.8e-5 (post-scale). End-to-end
+attention output at L=4096: worst err/tol = 0.013 (3xTF32) / 0.009
+(fp16x2) — both ~75-110x under the 1e-3+1e-3 bar. fp16x2 chosen (more
+accurate AND 5.2x faster than 3xTF32).
+
+**The round-18 residual 1.76x, solved:** the online-softmax state was
+cross-lane WRONG in two places, both found with a from-scratch
+end-to-end probe (/tmp/r22/out_err_probe.cu) instead of the score-tile
+probe: (1) per-row weight-sum L_run is QUAD-PARTIAL (each lane saw only
+its 4 of 16 keys) and needs a quad xor1/xor2 SUM reduction at the end —
+the round-18 code normalized by the partial sum; (2) the PV needs the
+full 16-key weight row per output column, which no single lane holds —
+stage the 16x16 weight matrix P to (per-warp!) smem and do PV as fp32
+FMA over the staged V page. With both, the probe went from err/tol ~660
+to 0.009.
+
+**Integration bugs caught by the harness (all silent-wrong-class):**
+- the >48KB smem opt-in over-requested (200KB > the 99KB sm_121 device
+  cap) -> cudaFuncSetAttribute returns "invalid argument" unchecked ->
+  the launch silently no-ops, all prefill rows unwritten (777s). Fix:
+  request the exact dynamic size.
+- P in static __shared__ (per-warp 16x16 tiles) dropped occupancy to
+  0 blocks/SM. Fix: P into the dynamic allocation.
+- Q staging loop `for (idx=threadIdx.x; idx<QR*D; idx+=G*32)` wrote
+  only the warp's own 32-thread residue class — 1/G of each head slice
+  (the single-warp probe couldn't catch it). Fix: cooperative loop over
+  all G slices with the source head = g*G + slice.
+
+Decode rows (q_len=1) stay on the shipped GEMV kernel via a compacted
+row list (they are 0.63 GB staging-bound; tensor cores cannot help).
+Non-qualifying shapes fall back to the shipped kernels.
+
+**Bench (GB10, sm_121, best of 5):** baseline re-measured 169.862 ms;
+tensor path 30.592-30.904 ms across repeated runs = **-82.0%** (5.5x,
+0.39 -> 2.15 TFLOPS). Harness 10/10 PASS incl. perf-shape; multiarch
+OK (sm90/100 take the unchanged shipped path); triton/pytorch PASS
+(mojo: pre-existing platform gap, fails on the unmodified baseline too).
+
+**Teaching pass:**
+- The mma-rate microbench can DISQUALIFY the obvious mechanism (tensor
+  beats CUDA cores) and still leave the win alive: the real mechanism
+  was 16x less KV staging, which only a 16-row tile makes possible.
+- An error probe must be END-TO-END (scores -> softmax -> PV -> output)
+  on the spec's own input distribution; the isolated score-tile probe
+  that round 18 validated (exact!) says nothing about the softmax state
+  plumbing where the actual failure lived.
+- Shared-memory opt-ins are silent-failure traps: an over-request
+  fails the attribute call, the launch "succeeds", and the kernel never
+  runs. Check the attribute return or request the exact size.
+- Every cooperative staging loop must be audited for residue-class
+  coverage when G changes (the Q staging bug was invisible at G=1).
