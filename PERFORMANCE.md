@@ -1049,3 +1049,44 @@ platform gap). Remaining floor: decode-row staging (~2.5 ms at the DRAM
 wall) plus the tensor prefill itself (~28 ms measured vs ~7 ms staging
 floor — the softmax scan and PV FMA dominate; a tcgen05 or larger-tile
 form is the only untried lever).
+
+## Round 22 — differential-attention: fp16x2 tensor path SHIPPED (2026-12-11)
+
+The round-18 NO-GO (cross-lane softmax barrier "doubled" for two maps)
+reopened on the paged-chunked-prefill breakthrough the same round: the
+1.76x residual was two integration bugs (quad-summed L, P-to-smem PV),
+not a precision wall, and the payoff bound had priced only the 3xTF32
+variant. Re-measured at the 16x16-score-tile shape: fp16x2 Ozaki-2
+(m16n8k16, 3 passes) 4.92 TF useful vs 3xTF32 0.95 TF — and the win
+is neither: the fp32 FMA dot runs 18.3 TF useful, so the mechanism is
+the 16-row block amortization of KV staging (the shipped warp-per-row
+flash re-reads the causal prefix per row; the tensor block processes 16
+rows per staged tile), exactly the paged-prefill mechanism.
+
+Precision gate: end-to-end fp64 probe at the spec's ±30 score range,
+worst err/tol 0.009-0.013 — 75-110x under the 1e-3+1e-3 bar. The
+"doubled barrier" never materialized: two maps = two independent
+quad-partial L sums, each needing the same quad-xor reduction the
+single-map kernel needed — additive, not a new mechanism.
+
+Design: 16-row x head blocks, 8 warps, 16-key tiles; QK on warps 0-1
+(warp = map) with per-(row,map) online-softmax state, quad max exchange,
+quad-summed L in smem; PV on all 8 warps as fp32 FMA over the staged V
+tile with per-map accumulators kept separate (exact epilogue
+acc1/L1 − λ·acc2/L2); block-wide RMS reduce; D2==128 gate, everything
+else on the shipped two-phase flash. Integration traps (probe-caught,
+documented in the transcript): divergent full-mask shfl_xor under a
+per-lane continue deadlocks sm_121 warps (no-continue fix, dead lanes
+contribute 0); r_old must be staged EVERY tile (stale values
+double-rescale); the per-tile weight sum is local (the stored sL merge
+owns the running total); m_run updates in exactly one place.
+
+Bench: 147.694 -> 29.789 ms best-of-5 under flock (-79.8%,
+0.47 -> 2.31 TFLOPS). Harness 13/13 PASS incl. perf-shape sampled
+rows; multiarch sm90/sm100/sm121 OK (non-128 shapes keep the shipped
+fallback); triton/pytorch PASS (mojo: pre-existing platform gap —
+binary absent, fails on the unmodified baseline too). Remaining floor:
+PV fp32 FMA + the softmax scan dominate the ~30 ms; the staging floor
+is ~2 GB of KV traffic — a tcgen05 or larger-tile PV form is the
+untried lever (mma cannot help PV: the weights are per-row scalars, not
+a matrix).

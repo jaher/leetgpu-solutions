@@ -47,7 +47,7 @@ Tally: **32 WIN-SHIPPED, 8 FIXED-HYGIENE, 53 VERIFIED, 34 NO-GO, 20 NEGLIGIBLE**
 | count-3d-array-element | r11 | NO-GO | - | 1.890 ms; at the wall; no pathology |
 | count-array-element | r11 | NO-GO | - | 1.502 ms; at the wall; no pathology |
 | decaying-causal-attention | r06 | VERIFIED | - | 1.7052 ms; perf shape takes the fused path (no allocs); S-matrix malloc is fallback-only (functional shapes) |
-| differential-attention | r11 | NO-GO | - | 149.975 ms; proven flash structure; no pathology, no named untried techniques |
+| differential-attention | r22 | WIN-SHIPPED | (this round) | 29.789 ms; 16-row fp16x2 Ozaki-2 tensor path (-79.8% from 147.694; superseded r11 NO-GO after the paged-prefill breakthrough resolved the cross-lane softmax barrier) |
 | distillation-kl-divergence | r11 | NO-GO | - | 8.496 ms; at the DRAM wall; no pathology |
 | dit-block | r06 | WIN-SHIPPED | 261c9da | 22.940 ms; fused grid.z=(B*H) attention (documented next step); 8 mallocs NEGLIGIBLE (<1%) |
 | dot-product | r3 | NO-GO | b6cc8b0 | atomic tail not the limiter |
@@ -232,4 +232,8 @@ Tally: **32 WIN-SHIPPED, 8 FIXED-HYGIENE, 53 VERIFIED, 34 NO-GO, 20 NEGLIGIBLE**
 
 *The differential-attention harness test binary segfaults reproducibly
 with an UNMODIFIED solution (found in round 11; outside sweep scope —
-supervisor attention item.)*
+supervisor attention item). RESOLVED 2026-12-11: not a segfault — the
+spec's host verification is a single-threaded CPU double reference whose
+runtime exceeds any sane timeout, and stdout buffering hid all earlier
+case output. Under a 3600 s budget the full suite runs and PASSES
+13/13 at HEAD (and at the shipped r18 baseline).*
