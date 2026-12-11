@@ -94,13 +94,15 @@ rsqrt(mean(O²)+1e-5). Zero rows hit the eps floor and write 0.
 | variant | time | throughput |
 |---|---|---|
 | two-state flash, two-phase tiles | **152.79 ms** | 0.45 TFLOPS, 2 GB/s |
+| (superseded r22: 16-row fp16x2 tensor path) | **29.789 ms** | 2.31 TFLOPS |
 
 The phase-2 structure computes each (key, feature) product exactly once
 per warp but reads every score from smem per feature-group — the inner
 loop is 2 exp + 2 LDS + 2 FMA per element per lane, exp-heavy. The #53
 family rate for single-head causal was ~0.5 TFLOPS with 8 features per
 lane; here JMAX=4 keeps fewer registers but doubles the exp work (two
-maps). The mma path (G36) would restructure phase 2 entirely; deferred.
+maps). The mma path (G36) was deferred in round 18 and landed in round
+22 (see the round-22 section below).
 
 ## Teaching pass
 
@@ -138,3 +140,66 @@ barrier — TWO independent softmax states per row with independent
 rescales. Payoff bound: QK is ~34.4 of 68.7 GFLOP; at the measured
 3xTF32 rate the QK pass alone would take ~8 ms — a bounded 13-20% total
 win, against the unresolved barrier. Shipped two-map flash stands.
+
+## Round-22 tensor path (2026-12-11, SHIPPED)
+
+The round-18 NO-GO reopened after the paged-chunked-prefill breakthrough
+landed the same round (commit fef5b4e): the 1.76x cross-lane softmax
+barrier was two integration bugs (quad-summed L, P-to-smem PV), not a
+precision wall — and the payoff math had bounded only the 3xTF32 variant.
+Re-measured with fp16x2 Ozaki-2 (m16n8k16, 3 passes, per-product error
+~2^-22): 4.92 TF useful vs 0.95 TF for 3xTF32 at the 16x16-tile shape.
+
+Design (D2=128 gate, d=64 — the perf shape; everything else keeps the
+shipped two-phase flash): 16-row x head blocks, 8 warps, 16-key tiles.
+QK on warps 0-1 (warp = map) via fp16x2 Ozaki-2 mma; online-softmax
+state per (row, map) with quad max exchange (xor1/xor2) and
+quad-summed L staged to smem. PV on ALL 8 warps as fp32 FMA over the
+staged V tile — per-map accumulators kept SEPARATE (the exact epilogue
+needs acc1/L1 − λ·acc2/L2); the full 16-key weight row is staged to
+smem (sP) so every warp sees every weight. Epilogue: exact difference,
+block-wide RMS reduce (8-warp partials + thread-0 fold), eps floor 1e-5.
+
+Accuracy: end-to-end fp64 probe at the spec's ±30 score range measured
+worst err/tol 0.009-0.013 — 75-110x under the 1e-3+1e-3 bar (prior
+session, /tmp/da22). The round-18 "doubled barrier" never materialized:
+TWO maps means TWO independent quad-partial L sums, each with the same
+quad-xor reduction the single-map kernel needed — additive work, not a
+new mechanism.
+
+Integration traps (probe-caught, this path):
+- Divergent full-mask __shfl_xor_sync under a per-lane continue
+  deadlocks the warp on sm_121 — a lane skipping the shuffle while its
+  quad partners execute it hangs (bisection: loop+mma completes,
+  loop+softmax-with-continue hangs). Fix: no continue; dead lanes
+  contribute 0 everywhere instead.
+- r_old (the rescale factor) must be staged EVERY tile, not only when
+  it changes: a stale value double-rescales accumulators. The staged
+  value is 1.0 for never-live rows, 0.0 for first-live tiles.
+- The per-tile weight sum lp is LOCAL — never carried across tiles; the
+  stored sL merge (L = L·r_old + lp) owns the running total.
+- m_run must be updated in ONE place; the pre-update value feeds both
+  r_old and the local-sum rescale (two m_run[half] = mn lines in an
+  earlier draft silently used different values per use).
+
+Bench (S=4096 H=32 d=64, best of 5 under flock):
+
+| variant | time | throughput |
+|---|---|---|
+| two-state two-phase flash (shipped r18) | 147.694 ms | 0.47 TFLOPS |
+| 16-row fp16x2 tensor path | **29.789 ms** | 2.31 TFLOPS |
+
+4.96x (−79.8%). The win is NOT the mma rate (fp32 FMA at 18.3 TF
+useful beats the 4.92 TF mma): it is the 16-row block amortization of
+the KV staging — the shipped kernel re-reads the causal prefix per
+warp-row; the tensor block processes 16 rows per staged tile. PV stays
+fp32 FMA (the exp-weighted V sum) and dominates the remaining ~30 ms
+along with the softmax scan.
+
+Verification at ship: harness 13/13 PASS (all edge cases + perf-shape
+sampled rows); multiarch sm_90a/sm_100a/sm_121 OK (tensor path is
+sm_121-runtime-only — sm_90/sm_100 files still compile the same common
+header, and the D2=128 tensor branch runs wherever mma.m16n8k16.f16 is
+available; the fallback covers everything else); triton/pytorch legs
+PASS (system python; /tmp/p2env still absent — pre-existing platform
+gap; mojo binary absent, fails on the unmodified baseline too).
