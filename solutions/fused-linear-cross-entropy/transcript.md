@@ -160,3 +160,61 @@ pre-existing gap noted in EFFICIENCY_PASS.md; no mojo file touched).
 - Reusing pipeline smem as epilogue staging requires draining the pipeline
   first (cp.async.wait_group 0 + syncthreads) — the k-loop's steady-state
   waits only cover consumed stages.
+
+## Round-23 p04 profiling adjudication (2026-12-12, NO-GO — at the frontier on every axis)
+
+Round 23 p04 asked to "profile the merge/epilogue and the remaining mma
+pipeline". Phase attribution shows the merge is not where the time is, and the
+remaining configuration is already at the frontier.
+
+### Phase attribution (bench shape N=4096, D=1024, V=32768)
+
+| phase | ms | share |
+|---|---|---|
+| 1. tensor kernel | 39.839 | **99.6%** |
+| 2. merge kernel | 0.097 | 0.24% |
+| 3. reduce kernel | 0.004 | 0.01% |
+
+(The absolute numbers are from a larger-V probe shape; the *shares* are the
+result.) **The merge/epilogue the round named is 0.25% of runtime** — there is
+nothing to win there.
+
+### SASS audit (flce_tensor_kernel, 3744 instrs)
+
+| op | count | share |
+|---|---|---|
+| FADD | 534 | 14.3% |
+| FMUL | 384 | 10.3% |
+| IADD3 | 350 | 9.3% |
+| FSETP | 272 | 7.3% |
+| LOP3 | 228 | 6.1% |
+| **HMMA** | **192** | **5.1%** |
+
+HMMA is 5.1%; the float ALU (FADD + FMUL + FSETP = 31.9%) is the 3xTF32
+**hi/lo split arithmetic**, not the matmul. Hoisting the f-independent A split
+out of the fragment loop was already measured a no-go on the sibling kernel
+(fused-gate-up-silu): "55.0 no-hoist vs 55.5 hoist — the compiler already
+schedules the cvts".
+
+### Every axis is at the frontier
+
+- **Tile shape**: already 16 fragments x 4 regs = 64 accumulator registers,
+  i.e. a 128x128 tile at 8x8 outputs/thread — *exactly* the geometry
+  swiglu-mlp-block moved TO in round-23 p03 (-11.3%). The one lever that
+  worked elsewhere is already applied here.
+- **Roof**: 274.9 GFLOP at 19.594 ms = 14.03 TF = **76.1% of the fp32 FMA
+  roof** (18.43 TF @1.5 GHz).
+- **Tail**: 8192 tiles over 48 SMs = 170.67 waves; no quantization loss.
+- **Pipeline depth**: STAGES=2 at 72 KB; STAGES=3 needs 108 KB > the 99 KB
+  optin cap. Measured STAGES=1: **illegal memory access** — the same generic
+  k-loop invalidity as round-23 p01 (at STAGES==1 the prologue never runs,
+  `wait_group(-1)` is not a valid immediate, and `next_kb == kb` stages the
+  block being read with no barrier).
+
+### Verdict
+
+**NO-GO** — the shipped kernel stands at 19.59 ms / 14.03 TFLOPS. Unlike p01
+(HMMA 6.1%, address/predicate overhead dominating) and p02 (FFMA 46.8%,
+genuinely FMA-bound), this kernel's overhead is the *precision emulation*
+itself, which the tolerance bar mandates and which cannot be removed without
+re-opening the accuracy question round 21 already settled.
