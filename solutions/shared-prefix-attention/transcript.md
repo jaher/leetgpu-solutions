@@ -176,7 +176,7 @@ b*H*D + h*D, so head_dim % 4 != 0 misaligns every float4 tile stage and O
 store. The warp-scalar kernel covers head_dim % 4 != 0; the perf shape
 D=128 always takes the float4 path. Harness PASS.
 
-## Round-18 tensorization adjudication (2026-12-07, NO-GO with numbers)
+## Round-18 tensorization adjudication (2026-12-07, NO-GO — RETIRED by round-22 p03 below)
 
 The round-18 campaign (roofline: this problem at 1.1% of FP32 tensor roof,
 162 ms CUDA-core) prompted a full tensorization attempt. Tolerance gate
@@ -212,8 +212,167 @@ tensor path was reverted per this adjudication. sm_90a/sm_100a
 compile-checks pass on the shipped form; the raw-mma variant would have
 needed a WMMA fallback for sm_90 (matrix-multiplication precedent).
 
-Verdict: **NO-GO** — shipped CUDA-core v17 stands as the measured winner.
+Verdict: **NO-GO** (superseded — see the round-22 p03 section below, which ships a
+tensor path at -49.8%). The three designs tabled here are still correctly measured;
+what was wrong was the conclusion that no tensor geometry could win.
 Named next step (documented, not built): a 3 blocks/SM mma design would
 need the Q band out of smem (global A-fragment loads, measured 2.3× slower
 GEMM rate) — no configuration both keeps occupancy and avoids the
 fragment overhead.
+
+## Round-22 p03 tensorization — WIN (2026-12-12, commit TBD)
+
+Round 22 reopened this problem after paged-chunked-prefill-attention (-82.0%)
+and differential-attention (-79.8%) both shipped the fp16x2 Ozaki-2 mma path.
+The round-18 NO-GO above is RETIRED: it adjudicated three tensor designs that
+all paid a fragment→smem handoff at 1-2 blocks/SM. The round-22 geometry does
+not.
+
+### What the shipped kernel was actually bound by (measured, not assumed)
+
+The round-18 verdict blamed "fragment overhead". The real limiter is worse and
+simpler — the shipped v17 kernel is **load-issue bound, not FMA bound**:
+
+| per-thread totals over 136 key tiles | count |
+|---|---|
+| score-phase smem loads | 8,704 |
+| score-phase FMAs | 17,408 |
+| PV smem loads | 174,080 |
+| PV FMAs | 139,264 |
+| **total loads : FMAs** | **182,784 : 156,672 = 1.17 : 1** |
+
+A 1.17:1 load-to-FMA ratio means the FMA pipe is never the constraint. Two
+specific costs:
+- The score phase re-reads **Q from global memory 64× per key tile** (once per
+  16-float k-chunk, `D/KD = 8` chunks × 4 floats) — 1.14 G load instructions
+  per call.
+- The PV phase reloads the weight and V tile for every one of its 8 slices.
+
+Occupancy was also mis-documented: at 128 registers × 256 threads the kernel
+fits **2 blocks/SM**, not the 3 the transcript claims (65536 regs/SM ÷ 32768).
+Probed directly with `__launch_bounds__(256, N)`:
+
+| variant | ms/call |
+|---|---|
+| shipped (no launch_bounds) | 161.2 |
+| `__launch_bounds__(256,2)` | 151.4 |
+| `__launch_bounds__(256,3)` | 183.6 (spills) |
+| `__launch_bounds__(256,4)` | 204.9 (spills) |
+
+Capping registers to buy a 3rd block costs more in spills than the occupancy
+buys — a dead end, recorded so it is not retried.
+
+Two other cheap hypotheses were tested and are recorded as **no-gos**:
+- **Q staged in smem** (kills the global re-read): 186.7 ms — WORSE. The 32 KB
+  Q tile drops occupancy below the value of the saved L1 hits.
+- **Grid-order swap** (`(rowblk, bhh)` instead of `(bhh, rowblk)`, to keep
+  same-head blocks adjacent for L2 prefix reuse): 160.0 vs 159.5 ms — no-op.
+  The 24 MB L2 already absorbs the prefix working set.
+
+### The rate measurement round 22 requires
+
+fp16 `mma.sync.m16n8k16` microbenched on this box (48 SM × 4 blocks × 256
+thr, 8 independent mma per iteration): **123.14 TFLOP/s**. The shipped kernel
+achieves 1.78 TFLOP/s of useful work. The 3-pass Ozaki-2 split costs 3× the
+issue rate, so the QK floor is ~3.6 ms against a 159 ms baseline — the mma
+rate was never the question; **staging traffic** is (below).
+
+### Design
+
+`SPA_TF_BANDS = 8` bands of 16 rows per block (128 rows/block), 256 threads:
+- **QK**: each of the first 8 warps owns one 16-row band and computes that
+  band's 16×16 score tile via fp16x2 Ozaki-2 (`Ah·Bh + Ah·Bl + Al·Bh`,
+  per-product error ~2⁻²² vs tf32's 2⁻¹¹). Bands differ only in their causal
+  bound, so they share ONE staged K/V tile but each writes its own
+  `sRo`/`sL`/`sP` slice — no cross-warp race.
+- **PV**: all 8 warps, fp32 FMA over the staged V tile, warp *w* owning V
+  columns `[w*16, w*16+16)` for **every** band. Band ownership (QK) and column
+  ownership (PV) are deliberately decoupled so all 8 warps stay busy at any
+  band count.
+- Online softmax per (row): quad max exchange (`xor1`,`xor2`), quad-SUMMED
+  row `L` in smem, `r_old` staged every tile.
+
+**Block size is the dominant lever**, because every block re-reads the shared
+prefix once, so KV staging traffic scales as 1/NBANDS:
+
+| NBANDS | rows/block | smem | KV staging | ms/call |
+|---|---|---|---|---|
+| 1 | 16 | 25.1 KB | 38.7 GB | 105.6 |
+| 2 | 32 | 34.2 KB | 20.5 GB | 90.0 |
+| 4 | 64 | 52.5 KB | 11.4 GB | 95.6 |
+| **8** | **128** | **89.0 KB** | **6.8 GB** | **80.1** |
+
+89 KB is under the 99 KB `cudaFuncSetAttribute` ceiling on this part (the
+attribute is *silently* refused above it and the failure surfaces later as a
+sticky illegal-memory-access).
+
+### Bugs the probes caught (each cost a debug cycle; all documented)
+
+1. **`kmax` omitted the prefix offset.** The key index runs over
+   `concat(prefix, suffix)`, so row *i* needs keys `0..P+i`, but the walk was
+   bounded at `i`. This is why the P=0 causal case passed perfectly and every
+   P>0 case failed — a shape-split that localizes the bug to the prefix path.
+2. **The mask compared a concatenated index against a suffix-local position.**
+   Row *r* must satisfy `j <= P + r`, not `j <= r`.
+3. **`m_run` advanced before `r_old_l` was computed**, making
+   `exp(m_run - mn)` identically 1 so the stored row `L` never rescaled across
+   tiles. Symptom was exact: a 17-key trace returned 1/17 instead of 1/14.5.
+   This is the round-22 "m_run updated in one place" trap, re-encountered.
+4. **Two QK warps raced on shared `sRo`/`sL`/`sP`.** Copied from
+   differential-attention, where `warp == map` distinguishes two softmax maps;
+   this problem has ONE map, so the second warp recomputed the same tile and
+   wrote the same cells. Fixed by giving each warp a distinct band.
+5. **Two smem init overruns** (`sL[idx]` written for `idx < 2*R` when `sL`
+   holds `R`) — both found by `compute-sanitizer`, both silent before it.
+
+### Verification
+
+```
+$ bash harness/test.sh shared-prefix-attention
+== shared-prefix-attention
+PASS
+$ bash harness/multiarch.sh shared-prefix-attention
+== shared-prefix-attention: solution_sm90.cu (sm_90a) OK
+== shared-prefix-attention: solution_sm100.cu (sm_100a) OK
+== shared-prefix-attention: solution_sm121.cu (sm_121) OK
+```
+
+- End-to-end through the real `solve()`: **15/15 shapes PASS** (all 10 harness
+  functional cases + 5 D=128 tensor-path shapes incl. the exact perf shape),
+  worst absolute error **1.608e-05** vs the 1e-4 abs+rel bar (~6× margin).
+- Band-count × shape sweep: **12 shapes × 4 band counts = 48 configs, 0 bad**,
+  worst 1.958e-05.
+- `compute-sanitizer --tool memcheck`: 0 errors.
+- Gate: `head_dim == 128 && suffix_len > 16`; every other shape keeps the
+  shipped CUDA-core kernels (D%4!=0 keeps the warp-scalar fallback).
+
+### Benchmark (GB10, sm_121, perf shape B=16 H=32 P=4096 L=256 D=128)
+
+```
+shipped v17 regblock 64x32               159.5 ms/call
+tensor NB=8 fp16x2 Ozaki-2 (shipped)      80.1 ms/call   <- -49.8%
+```
+
+Best of 5 under `flock /workspace/.git/gb10-bench.lock`; 80.06 / 80.79 across
+two independent runs.
+
+### Teaching pass (additions)
+
+- **A 1.17:1 load-to-FMA ratio is the tell.** Before optimizing any FMA-heavy
+  kernel, count loads against FMAs in the inner loop. If loads ≥ FMAs, the
+  FMA pipe is not the constraint and tensorizing the arithmetic will not help
+  — you must remove *loads* (stage once, widen the block).
+- **"At the roof" claims need the right denominator.** The roofline sheet put
+  this problem at 1.1% of the FP32 roof and the round-18 pass concluded the
+  tensor path could not win. Both were true and both were beside the point:
+  the kernel was 10× off the roof because of load issue, and the fix was a
+  bigger block, not a faster pipe.
+- **Occupancy claims must be recomputed, not inherited.** "3 blocks/SM" in the
+  transcript was wrong (128 regs × 256 thr = 32768 = exactly 2 blocks on a
+  65536-reg SM). Recompute from the register count every time.
+- **Split the debug by shape, not by code.** P=0 passing while P>0 failed
+  localized the bug to the prefix path in one step; the `kmax` and mask bugs
+  were both prefix-index errors.
+- **Decouple the two ownership axes.** QK band ownership and PV column
+  ownership are independent; conflating them (as the first draft did) leaves
+  most warps idle and forces a redundant second QK warp that races.
