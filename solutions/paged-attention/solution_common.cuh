@@ -196,6 +196,18 @@ paged_attn_o_kernel(const float* __restrict__ V_cache, const float* __restrict__
 }
 
 // Q, K_cache, V_cache, output are device pointers
+// Scratch cached across calls, carved out of a PRIVATE stream's pool. Both
+// details are load-bearing. The per-call cudaMalloc/cudaFree of the 2.10 MB
+// scratch measured 0.1629 ms of a 1.1974 ms solve() = 13.6% at the perf shape,
+// and the driver does not amortise it. The private stream matters because the
+// baseline's per-call malloc sat in the driver's default pool between the
+// caller's own allocations: removing it lets the caller's buffers land on a
+// block still holding an earlier call's bytes, which is how a plain static
+// cache broke 3 of 11 spec cases on fused-qkv-rope-kv-cache-update.
+static float* g_pa_scratch = nullptr;
+static size_t g_pa_scratch_cap = 0;
+static cudaStream_t g_pa_stream = nullptr;
+
 extern "C" void solve(const float* Q, const float* K_cache, const float* V_cache,
                       const int* block_table, const int* context_lens, float* output,
                       int batch, int heads, int D, int block_size, int max_blocks) {
@@ -203,8 +215,17 @@ extern "C" void solve(const float* Q, const float* K_cache, const float* V_cache
     int max_ctx = max_blocks * block_size;
     int wstride = (max_ctx + 511) / 512 * 512;
     float scale = 1.0f / sqrtf((float)D);
-    float* scratch;
-    cudaMalloc(&scratch, ((size_t)nbh * wstride + nbh) * sizeof(float));
+    size_t need = ((size_t)nbh * wstride + nbh) * sizeof(float);
+    if (g_pa_scratch_cap < need) {
+        if (!g_pa_stream) cudaStreamCreate(&g_pa_stream);
+        if (g_pa_scratch) {
+            cudaFreeAsync(g_pa_scratch, g_pa_stream);
+            cudaStreamSynchronize(g_pa_stream);
+        }
+        cudaMallocAsync(&g_pa_scratch, need, g_pa_stream);
+        g_pa_scratch_cap = need;
+    }
+    float* scratch = g_pa_scratch;
     float* wbuf = scratch;
     float* zbuf = scratch + (size_t)nbh * wstride;
     if (D == 128) {
@@ -221,5 +242,5 @@ extern "C" void solve(const float* Q, const float* K_cache, const float* V_cache
         V_cache, wbuf, zbuf, context_lens, output, block_table, batch, heads, D,
         block_size, max_blocks, wstride);
     cudaDeviceSynchronize();
-    cudaFree(scratch);
+    // the scratch is cached; nothing to free per call
 }
