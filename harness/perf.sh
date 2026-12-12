@@ -18,8 +18,13 @@ if [[ -f "solutions/$slug/bench.cu" ]]; then
     if [[ -f "solutions/$slug/solution_sm121.cu" ]]; then
         sol="solutions/$slug/solution_sm121.cu"
     fi
+    # Some bench.cu files compare against cuBLAS (matrix-multiplication does);
+    # detect the include and add the library rather than hard-coding it, so
+    # benches that do not need cuBLAS do not pay for it.
+    libs=""
+    if grep -q "cublas" "solutions/$slug/bench.cu"; then libs="-lcublas"; fi
     if ! $CUDA -O3 -arch=$ARCH -std=c++17 -Xptxas -O3 \
-        "solutions/$slug/bench.cu" "$sol" harness/util.cu \
+        "solutions/$slug/bench.cu" "$sol" harness/util.cu $libs \
         -o "$BUILD/bench_$slug" 2> "$BUILD/bench_$slug.log"; then
         echo "BENCH BUILD FAILED:"; cat "$BUILD/bench_$slug.log"; exit 1
     fi

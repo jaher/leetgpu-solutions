@@ -18,7 +18,7 @@
 #define TILE 64
 #define RB 4
 
-__global__ void gemm_kernel(const float* __restrict__ A, const float* __restrict__ B,
+__global__ void gemm_kernel_benchv(const float* __restrict__ A, const float* __restrict__ B,
                             float* __restrict__ C, int M, int N, int K, int transA, int transB) {
     __shared__ float As[TILE][TILE];
     __shared__ float Bs[TILE][TILE];
@@ -70,7 +70,7 @@ __global__ void gemm_kernel(const float* __restrict__ A, const float* __restrict
     }
 }
 
-__global__ void scale_softmax_kernel(float* __restrict__ S, int M, int N, float inv_scale) {
+__global__ void scale_softmax_kernel_benchv(float* __restrict__ S, int M, int N, float inv_scale) {
     int i = blockIdx.x;
     float* row = S + (size_t)i * N;
     int tid = threadIdx.x;
@@ -108,7 +108,7 @@ __global__ void scale_softmax_kernel(float* __restrict__ S, int M, int N, float 
     for (int j = tid; j < N; j += blockDim.x) row[j] *= inv;
 }
 
-__global__ void ds_kernel(const float* __restrict__ dP, const float* __restrict__ P,
+__global__ void ds_kernel_benchv(const float* __restrict__ dP, const float* __restrict__ P,
                           float* __restrict__ dS, int M, int N, float inv_scale) {
     int i = blockIdx.x;
     int tid = threadIdx.x;
@@ -136,7 +136,7 @@ static void launch_gemm(const float* A, const float* B, float* C, int M, int N, 
                         int tB) {
     dim3 grid((M + TILE - 1) / TILE, (N + TILE - 1) / TILE);
     dim3 block(TILE / RB, TILE / RB);
-    gemm_kernel<<<grid, block>>>(A, B, C, M, N, K, tA, tB);
+    gemm_kernel_benchv<<<grid, block>>>(A, B, C, M, N, K, tA, tB);
 }
 
 int main() {
@@ -176,16 +176,16 @@ int main() {
     };
     time("full backward (shipped)", [&](int) {
         launch_gemm(dQ_, dK_, dP, M, N, d, 0, 1);
-        scale_softmax_kernel<<<M, 256>>>(dP, M, N, inv_scale);
+        scale_softmax_kernel_benchv<<<M, 256>>>(dP, M, N, inv_scale);
         launch_gemm(dP, dDO, dDV, N, d, M, 1, 0);
         launch_gemm(dDO, dV_, dDP, M, N, d, 0, 1);
-        ds_kernel<<<M, 256>>>(dDP, dP, dDS, M, N, inv_scale);
+        ds_kernel_benchv<<<M, 256>>>(dDP, dP, dDS, M, N, inv_scale);
         launch_gemm(dDS, dK_, dDQ, M, d, N, 0, 0);
         launch_gemm(dDS, dQ_, dDK, N, d, M, 1, 0);
     });
     time("softmax P only (gemm+rowwise)", [&](int) {
         launch_gemm(dQ_, dK_, dP, M, N, d, 0, 1);
-        scale_softmax_kernel<<<M, 256>>>(dP, M, N, inv_scale);
+        scale_softmax_kernel_benchv<<<M, 256>>>(dP, M, N, inv_scale);
     });
     time("dV gemm only (P^T.dO)", [&](int) {
         launch_gemm(dP, dDO, dDV, N, d, M, 1, 0);

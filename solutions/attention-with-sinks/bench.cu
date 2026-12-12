@@ -97,7 +97,7 @@ __device__ __forceinline__ void aws_mma_tf32(float* d, const float* a, const flo
 
 // grid (ceil(M/64),), 512 threads.
 __global__ void __launch_bounds__(512)
-aws_tensor_kernel(const float* __restrict__ Q, const float* __restrict__ K,
+aws_tensor_kernel_benchv(const float* __restrict__ Q, const float* __restrict__ K,
                   const float* __restrict__ V, float* __restrict__ out, int M,
                   int ns, int ws, float scale) {
     extern __shared__ float smem[];
@@ -356,14 +356,14 @@ int main() {
         const size_t smem_bytes = (size_t)(AWS_QROWS * AWS_D + AWS_KTILE * AWS_D +
                                           AWS_QROWS * AWS_KTILE + 3 * AWS_QROWS) * 4;
         if (!done) {
-            cudaFuncSetAttribute(aws_tensor_kernel,
+            cudaFuncSetAttribute(aws_tensor_kernel_benchv,
                                 cudaFuncAttributeMaxDynamicSharedMemorySize,
                                 (int)smem_bytes);
             done = true;
         }
         float scale = rsqrtf((float)AWS_D);
         dim3 grid((M + AWS_QROWS - 1) / AWS_QROWS);
-        aws_tensor_kernel<<<grid, 512, smem_bytes>>>(dQ, dK, dV, dO, M, ns, ws, scale);
+        aws_tensor_kernel_benchv<<<grid, 512, smem_bytes>>>(dQ, dK, dV, dO, M, ns, ws, scale);
     });
     {
         std::vector<float> o0(n), oT(n);
@@ -372,12 +372,12 @@ int main() {
         cudaMemcpy(o0.data(), dO, n * 4, cudaMemcpyDeviceToHost);
         const size_t smem_bytes = (size_t)(AWS_QROWS * AWS_D + AWS_KTILE * AWS_D +
                                           AWS_QROWS * AWS_KTILE + 3 * AWS_QROWS) * 4;
-        cudaFuncSetAttribute(aws_tensor_kernel,
+        cudaFuncSetAttribute(aws_tensor_kernel_benchv,
                             cudaFuncAttributeMaxDynamicSharedMemorySize,
                             (int)smem_bytes);
         float scale = rsqrtf((float)AWS_D);
         dim3 grid((M + AWS_QROWS - 1) / AWS_QROWS);
-        aws_tensor_kernel<<<grid, 512, smem_bytes>>>(dQ, dK, dV, dO, M, ns, ws, scale);
+        aws_tensor_kernel_benchv<<<grid, 512, smem_bytes>>>(dQ, dK, dV, dO, M, ns, ws, scale);
         cudaDeviceSynchronize();
         cudaMemcpy(oT.data(), dO, n * 4, cudaMemcpyDeviceToHost);
         double maxd = 0; long bad = 0; double worstRatio = 0;

@@ -14,7 +14,7 @@
 #define TILE 64
 #define RB 4
 
-__global__ void gemm_kernel(const float* __restrict__ A, const float* __restrict__ B,
+__global__ void gemm_kernel_benchv(const float* __restrict__ A, const float* __restrict__ B,
                             float* __restrict__ C, int M, int N, int K) {
     __shared__ float As[TILE][TILE];
     __shared__ float Bs[TILE][TILE];
@@ -61,7 +61,7 @@ __global__ void gemm_kernel(const float* __restrict__ A, const float* __restrict
     }
 }
 
-__global__ void rope_scatter_kernel(const float* __restrict__ qkv,
+__global__ void rope_scatter_kernel_benchv(const float* __restrict__ qkv,
                                     const float* __restrict__ cos_sin,
                                     const int* __restrict__ positions, float* __restrict__ Q_out,
                                     float* __restrict__ K_cache, float* __restrict__ V_cache,
@@ -189,8 +189,8 @@ int main() {
     auto full = [&](int nt) {
         dim3 grid((B + TILE - 1) / TILE, (N + TILE - 1) / TILE);
         dim3 block(TILE / RB, TILE / RB);
-        gemm_kernel<<<grid, block>>>(dX, dW, dQKV, B, N, dm);
-        rope_scatter_kernel<<<B, nt>>>(dQKV, dCS, dP, dQO, dKC, dVC, dm, Hq, Hkv, D, Smax);
+        gemm_kernel_benchv<<<grid, block>>>(dX, dW, dQKV, B, N, dm);
+        rope_scatter_kernel_benchv<<<B, nt>>>(dQKV, dCS, dP, dQO, dKC, dVC, dm, Hq, Hkv, D, Smax);
     };
     time("v1 gemm + fused rope/scatter 256 (shipped)", [&](int) {
         full(256);
@@ -201,7 +201,7 @@ int main() {
     time("v3 separate rope kernels", [&](int) {
         dim3 grid((B + TILE - 1) / TILE, (N + TILE - 1) / TILE);
         dim3 block(TILE / RB, TILE / RB);
-        gemm_kernel<<<grid, block>>>(dX, dW, dQKV, B, N, dm);
+        gemm_kernel_benchv<<<grid, block>>>(dX, dW, dQKV, B, N, dm);
         rope_q_kernel<<<dim3(B, (Hq * (D / 2) + 255) / 256), 256>>>(dQKV, dCS, dP, dQO, Hq, Hkv, D,
                                                                     Smax);
         rope_k_v_kernel<<<dim3(B, (Hkv * (D / 2) + 255) / 256), 256>>>(dQKV, dCS, dP, dKC, dVC,

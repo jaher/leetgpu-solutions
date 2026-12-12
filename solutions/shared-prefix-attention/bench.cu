@@ -725,7 +725,7 @@ __global__ void spa_v8_kernel(const float* Q, const float* K_prefix, const float
 #define CKB 32
 #define KDB 16
 
-__global__ void spa_rb_kernel(const float* Q, const float* K_prefix, const float* V_prefix,
+__global__ void spa_bench_rb_kernel(const float* Q, const float* K_prefix, const float* V_prefix,
                               const float* K_suffix, const float* V_suffix, float* output,
                               int B, int H, int P, int L, int D) {
     extern __shared__ float dyn[];
@@ -956,11 +956,11 @@ int main() {
     {
         size_t smem = (size_t)CKB * KDB * 4 + (size_t)CKB * D * 4 +
                       (size_t)2 * RRB * CKB * 4 + (size_t)3 * RRB * 4;
-        cudaFuncSetAttribute(spa_rb_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize,
+        cudaFuncSetAttribute(spa_bench_rb_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize,
                              (int)smem);
         dim3 grid(B * H, (L + RRB - 1) / RRB);
         time("v17 regblock 64x32 (shipped)", [&](int) {
-            spa_rb_kernel<<<grid, 256, smem>>>(dQ, dKp, dVp, dKs, dVs, dOut, B, H, P, L, D);
+            spa_bench_rb_kernel<<<grid, 256, smem>>>(dQ, dKp, dVp, dKs, dVs, dOut, B, H, P, L, D);
         });
     }
     return 0;

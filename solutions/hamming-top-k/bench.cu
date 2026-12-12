@@ -8,7 +8,7 @@
 #define NBINS 257
 #define CPB 256
 __global__ void __launch_bounds__(256)
-hist_kernel(const int* __restrict__ codes, const int* __restrict__ query,
+hist_kernel_benchv(const int* __restrict__ codes, const int* __restrict__ query,
             int* __restrict__ block_hist, int N) {
     __shared__ int s_cnt[NBINS];
     for (int b = threadIdx.x; b < NBINS; b += blockDim.x) s_cnt[b] = 0;
@@ -27,7 +27,7 @@ hist_kernel(const int* __restrict__ codes, const int* __restrict__ query,
     for (int b = threadIdx.x; b < NBINS; b += blockDim.x) out[b] = s_cnt[b];
 }
 __global__ void __launch_bounds__(257)
-scan_kernel(const int* __restrict__ block_hist, int* __restrict__ place_start,
+scan_kernel_benchv(const int* __restrict__ block_hist, int* __restrict__ place_start,
             int num_blocks, int N) {
     __shared__ int s_tot[NBINS];
     __shared__ int s_start[NBINS];
@@ -52,7 +52,7 @@ scan_kernel(const int* __restrict__ block_hist, int* __restrict__ place_start,
     }
 }
 __global__ void __launch_bounds__(256)
-place_kernel(const int* __restrict__ codes, const int* __restrict__ query,
+place_kernel_benchv(const int* __restrict__ codes, const int* __restrict__ query,
              const int* __restrict__ place_start, int* __restrict__ output,
              int N, int k) {
     __shared__ int s_wc[CPB / 32][NBINS];
@@ -95,20 +95,20 @@ int main() {
     int* block_hist;  cudaMalloc(&block_hist,  (size_t)blocks * NBINS * 4);
     int* place_start; cudaMalloc(&place_start, (size_t)blocks * NBINS * 4);
     // warmup
-    hist_kernel<<<blocks, 256>>>(dc, dq, block_hist, N);
-    scan_kernel<<<1, 257>>>(block_hist, place_start, blocks, N);
-    place_kernel<<<blocks, CPB>>>(dc, dq, place_start, dout, N, k);
+    hist_kernel_benchv<<<blocks, 256>>>(dc, dq, block_hist, N);
+    scan_kernel_benchv<<<1, 257>>>(block_hist, place_start, blocks, N);
+    place_kernel_benchv<<<blocks, CPB>>>(dc, dq, place_start, dout, N, k);
     cudaDeviceSynchronize();
     cudaEvent_t t0, t1, th, ts;
     cudaEventCreate(&t0); cudaEventCreate(&t1); cudaEventCreate(&th); cudaEventCreate(&ts);
     float best = 1e9f;
     for (int r = 0; r < 5; r++) {
         cudaEventRecord(t0);
-        hist_kernel<<<blocks, 256>>>(dc, dq, block_hist, N);
+        hist_kernel_benchv<<<blocks, 256>>>(dc, dq, block_hist, N);
         cudaEventRecord(th);
-        scan_kernel<<<1, 257>>>(block_hist, place_start, blocks, N);
+        scan_kernel_benchv<<<1, 257>>>(block_hist, place_start, blocks, N);
         cudaEventRecord(ts);
-        place_kernel<<<blocks, CPB>>>(dc, dq, place_start, dout, N, k);
+        place_kernel_benchv<<<blocks, CPB>>>(dc, dq, place_start, dout, N, k);
         cudaEventRecord(t1);
         cudaEventSynchronize(t1);
         float ms, mh, msh, mshp;

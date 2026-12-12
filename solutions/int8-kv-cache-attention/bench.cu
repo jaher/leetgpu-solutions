@@ -15,7 +15,7 @@
 #include <random>
 #include <vector>
 
-__global__ void scores_kernel(const float* __restrict__ Q, const signed char* __restrict__ K8,
+__global__ void scores_kernel_benchv(const float* __restrict__ Q, const signed char* __restrict__ K8,
                               const float* __restrict__ k_scale, float* __restrict__ scores,
                               float* __restrict__ maxout, int H, int S, int D) {
     int h = blockIdx.x;
@@ -139,7 +139,7 @@ __global__ void scores_u4_kernel(const float* __restrict__ Q, const signed char*
 // partial Z per chunk into global buffers; small finalize kernel combines.
 #define CH 8
 
-__global__ void pv_chunk_kernel(const float* __restrict__ scores, const float* __restrict__ maxout,
+__global__ void pv_chunk_kernel_benchv(const float* __restrict__ scores, const float* __restrict__ maxout,
                                 const signed char* __restrict__ V8,
                                 const float* __restrict__ v_scale, float* __restrict__ part_acc,
                                 float* __restrict__ part_z, int H, int S, int D) {
@@ -165,7 +165,7 @@ __global__ void pv_chunk_kernel(const float* __restrict__ scores, const float* _
     if (d == 0) part_z[(long long)h * gridDim.y + chunk] = z;
 }
 
-__global__ void pv_finalize_kernel(const float* __restrict__ part_acc,
+__global__ void pv_finalize_kernel_benchv(const float* __restrict__ part_acc,
                                    const float* __restrict__ part_z, float* __restrict__ output,
                                    int H, int D, int nchunks) {
     int h = blockIdx.x;
@@ -273,7 +273,7 @@ int main() {
         printf("%-40s %.4f ms\n", name, ms / iters);
     };
     time("v1 two-kernel", [&](int) {
-        scores_kernel<<<H, 256>>>(dQ, dK8, dKS, dSC, dMO, H, S, D);
+        scores_kernel_benchv<<<H, 256>>>(dQ, dK8, dKS, dSC, dMO, H, S, D);
         pv_kernel<<<H, D>>>(dSC, dMO, dV8, dVS, dO, H, S, D);
     });
     time("v2 scores unroll4 + pv", [&](int) {
@@ -281,7 +281,7 @@ int main() {
         pv_kernel<<<H, D>>>(dSC, dMO, dV8, dVS, dO, H, S, D);
     });
     time("v3 pv + __ldg", [&](int) {
-        scores_kernel<<<H, 256>>>(dQ, dK8, dKS, dSC, dMO, H, S, D);
+        scores_kernel_benchv<<<H, 256>>>(dQ, dK8, dKS, dSC, dMO, H, S, D);
         pv_ldg_kernel<<<H, D>>>(dSC, dMO, dV8, dVS, dO, H, S, D);
     });
     {
@@ -289,8 +289,8 @@ int main() {
         auto chunked = [&](int ch) {
             int nchunks = (S + ch - 1) / ch;
             dim3 grid(H, nchunks);
-            pv_chunk_kernel<<<grid, D>>>(dSC, dMO, dV8, dVS, dPA, dPZ, H, S, D);
-            pv_finalize_kernel<<<H, D>>>(dPA, dPZ, dO, H, D, nchunks);
+            pv_chunk_kernel_benchv<<<grid, D>>>(dSC, dMO, dV8, dVS, dPA, dPZ, H, S, D);
+            pv_finalize_kernel_benchv<<<H, D>>>(dPA, dPZ, dO, H, D, nchunks);
         };
         auto chunked_full = [&](int schunk) {
             int nsc = (S + schunk - 1) / schunk;
@@ -299,8 +299,8 @@ int main() {
             max_finalize_kernel<<<H, 1>>>(dBMAX, dMO, H, nsc);
             int nchunks = (S + ch_pv - 1) / ch_pv;
             dim3 grid(H, nchunks);
-            pv_chunk_kernel<<<grid, D>>>(dSC, dMO, dV8, dVS, dPA, dPZ, H, S, D);
-            pv_finalize_kernel<<<H, D>>>(dPA, dPZ, dO, H, D, nchunks);
+            pv_chunk_kernel_benchv<<<grid, D>>>(dSC, dMO, dV8, dVS, dPA, dPZ, H, S, D);
+            pv_finalize_kernel_benchv<<<H, D>>>(dPA, dPZ, dO, H, D, nchunks);
         };
         float ms6;
         for (int w = 0; w < 3; w++) chunked_full(256);
@@ -341,7 +341,7 @@ int main() {
     // cross-check
     {
         std::vector<float> o1(nq), o2(nq);
-        scores_kernel<<<H, 256>>>(dQ, dK8, dKS, dSC, dMO, H, S, D);
+        scores_kernel_benchv<<<H, 256>>>(dQ, dK8, dKS, dSC, dMO, H, S, D);
         pv_kernel<<<H, D>>>(dSC, dMO, dV8, dVS, dO, H, S, D);
         cudaDeviceSynchronize();
         cudaMemcpy(o1.data(), dO, nq * 4, cudaMemcpyDeviceToHost);

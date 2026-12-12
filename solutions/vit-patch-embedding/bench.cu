@@ -13,7 +13,7 @@
 #define TILE 64
 #define RB 4
 
-__global__ void extract_patches_kernel(const float* __restrict__ images,
+__global__ void extract_patches_kernel_benchv(const float* __restrict__ images,
                                        float* __restrict__ patches, int B, int C, int H, int Wi,
                                        int P, int gh, int gw) {
     long long K = (long long)C * P * P;
@@ -34,7 +34,7 @@ __global__ void extract_patches_kernel(const float* __restrict__ images,
     }
 }
 
-__global__ void gemm_bias_kernel(const float* __restrict__ A, const float* __restrict__ Wt,
+__global__ void gemm_bias_kernel_benchv(const float* __restrict__ A, const float* __restrict__ Wt,
                                  const float* __restrict__ bias, float* __restrict__ Cbuf, int M,
                                  int N, int K) {
     __shared__ float As[TILE][TILE];
@@ -147,7 +147,7 @@ __global__ void gemm_fused_kernel(const float* __restrict__ images, const float*
     }
 }
 
-__global__ void finalize_kernel(const float* __restrict__ tokens, const float* __restrict__ cls,
+__global__ void finalize_kernel_benchv(const float* __restrict__ tokens, const float* __restrict__ cls,
                                 const float* __restrict__ pos, float* __restrict__ output, int B,
                                 int N, int D) {
     long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
@@ -200,29 +200,29 @@ int main() {
         printf("%-40s %.4f ms\n", name, ms / iters);
     };
     time("v1 extract + gemm + finalize (shipped)", [&](int) {
-        extract_patches_kernel<<<65535, 256>>>(dIM, dPATCH, B, C, H, Wi, P, gh, gw);
+        extract_patches_kernel_benchv<<<65535, 256>>>(dIM, dPATCH, B, C, H, Wi, P, gh, gw);
         dim3 grid((unsigned)((B * N + TILE - 1) / TILE), (unsigned)((D + TILE - 1) / TILE));
         dim3 block(TILE / RB, TILE / RB);
-        gemm_bias_kernel<<<grid, block>>>(dPATCH, dW, dB, dTOK, (int)(B * N), D, (int)K);
-        finalize_kernel<<<(unsigned)((no + 255) / 256), 256>>>(dTOK, dC, dP, dO, B, (int)N, D);
+        gemm_bias_kernel_benchv<<<grid, block>>>(dPATCH, dW, dB, dTOK, (int)(B * N), D, (int)K);
+        finalize_kernel_benchv<<<(unsigned)((no + 255) / 256), 256>>>(dTOK, dC, dP, dO, B, (int)N, D);
     });
     time("v2 fused-extract gemm + finalize", [&](int) {
         dim3 grid((unsigned)((B * N + TILE - 1) / TILE), (unsigned)((D + TILE - 1) / TILE));
         dim3 block(TILE / RB, TILE / RB);
         gemm_fused_kernel<<<grid, block>>>(dIM, dW, dB, dTOK, B, C, H, Wi, P, gh, gw, (int)N, D);
-        finalize_kernel<<<(unsigned)((no + 255) / 256), 256>>>(dTOK, dC, dP, dO, B, (int)N, D);
+        finalize_kernel_benchv<<<(unsigned)((no + 255) / 256), 256>>>(dTOK, dC, dP, dO, B, (int)N, D);
     });
     // cross-check
     {
         std::vector<float> o1(no), o2(no);
-        extract_patches_kernel<<<65535, 256>>>(dIM, dPATCH, B, C, H, Wi, P, gh, gw);
+        extract_patches_kernel_benchv<<<65535, 256>>>(dIM, dPATCH, B, C, H, Wi, P, gh, gw);
         dim3 grid((unsigned)((B * N + TILE - 1) / TILE), (unsigned)((D + TILE - 1) / TILE));
         dim3 block(TILE / RB, TILE / RB);
-        gemm_bias_kernel<<<grid, block>>>(dPATCH, dW, dB, dTOK, (int)(B * N), D, (int)K);
-        finalize_kernel<<<(unsigned)((no + 255) / 256), 256>>>(dTOK, dC, dP, dO, B, (int)N, D);
+        gemm_bias_kernel_benchv<<<grid, block>>>(dPATCH, dW, dB, dTOK, (int)(B * N), D, (int)K);
+        finalize_kernel_benchv<<<(unsigned)((no + 255) / 256), 256>>>(dTOK, dC, dP, dO, B, (int)N, D);
         cudaMemcpy(o1.data(), dO, no * 4, cudaMemcpyDeviceToHost);
         gemm_fused_kernel<<<grid, block>>>(dIM, dW, dB, dTOK, B, C, H, Wi, P, gh, gw, (int)N, D);
-        finalize_kernel<<<(unsigned)((no + 255) / 256), 256>>>(dTOK, dC, dP, dO, B, (int)N, D);
+        finalize_kernel_benchv<<<(unsigned)((no + 255) / 256), 256>>>(dTOK, dC, dP, dO, B, (int)N, D);
         cudaMemcpy(o2.data(), dO, no * 4, cudaMemcpyDeviceToHost);
         float maxd = 0;
         for (size_t j = 0; j < no; j++) maxd = fmaxf(maxd, fabsf(o1[j] - o2[j]));
