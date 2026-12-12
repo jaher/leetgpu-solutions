@@ -112,3 +112,63 @@ per-block-histogram buffers). Fixed with the cached-workspace pattern
 (static pair grown on demand). Re-probe: **1.9816 ms (1.75x)** — the
 cudaMalloc/Free of large buffers synchronizes and dominated. CUDA
 harness bar PASS.
+
+## Round-26 (2026-12-12, two-level scan: 1.942 -> 1.472 ms, -24.2%)
+
+**Phase attribution found the lever.** The bench splits the three passes:
+`hist 0.598 | scan 0.911 | place 0.527` of a 2.037 ms total. The scan is
+**44.7% of wall** and runs as `scan_kernel<<<1, 257>>>` — ONE block on a
+48-SM part.
+
+**Why one block is the problem.** Each of the 257 threads walks
+`num_blocks` = 15625 DEPENDENT loads. The scan moves 32.1 MB (16 read + 16
+write) in 1.0 ms = **32 GB/s = 13% of the ~250 GB/s wall**. That is the
+latency-bound signature, not a bandwidth bound: the chain is 15625 long and
+nothing else is in flight.
+
+**The fix: split the BLOCK axis into SEG segments.** Each bin's walk becomes
+`num_blocks/SEG` long and `SEG * ceil(NBINS/8)` blocks run instead of one.
+Five kernels replace the single-block fold:
+
+| kernel | does | chain length |
+|---|---|---|
+| `htk_segTot_kernel` | within-segment running sum + segment totals | nb/SEG |
+| `htk_binGrand_kernel` | per-bin grand total over segments | SEG |
+| `htk_bucketPrefix_kernel` | the NBINS-wide prefix over bins (1 block, 257 adds) | 257 |
+| `htk_segBase_kernel` | `bucket_start[b] + sum_{seg'<seg}` | SEG |
+| `htk_emit_kernel` | `place_start = seg_local + seg_base` | nb/SEG |
+
+Traffic rises from 32 MB to ~96 MB and it **still wins by 43%** on the scan
+phase, because the single-level form was nowhere near the bandwidth bound.
+`SEG=8` measured best (-43.1%); 4/16/32 gave -40.1%/-43.2%/-39.8%, so the
+choice is not sharp.
+
+**Measured on `solve()` directly** (best-of, 3 runs each):
+
+| | ms |
+|---|---|
+| single-block scan | 1.9377 / 1.9460 / 1.9417 |
+| two-level scan | 1.4871 / 1.4756 / 1.4535 |
+
+**-24.2%** on the mean. The bench's own variant line still reads 1.95 ms
+because it times `scan_kernel_benchv`, a frozen copy of the OLD design — the
+same trap as round-24 p09 on grouped-gemm. `bench.cu` now prints a
+`solve() (shipped path)` line alongside it (1.501 ms).
+
+**Correctness.** Bit-identical to the single-block scan on the N=4M table
+(0 mismatches over 4.0M entries), and an exact match against a CPU
+`partial_sort` reference on 30 cases: N in {1,2,3,255,256,257,1000,4096,
+65536,1000000} x 3 distance distributions (uniform random, all-ones/all-zeros
+extremes, and all-distances-zero). The degenerate case matters because it
+exercises `seg_len` clamping at small `num_blocks`.
+
+**The bug this cost, recorded because it is a class.** The first version
+guarded the segment-total store with `if (threadIdx.x == 0)`, copied from the
+single-block kernel where thread index IS the bin. Here `threadIdx.x` indexes
+a bin *within a block of HTK_BPB=8*, so the guard silently dropped bins
+1..7 of every block — 3,998,046 mismatches, first at `c=0 b=2`, with the
+diff a clean constant offset. **A guard that was correct at BPB=1 is wrong at
+BPB=8.** Each thread owns a distinct bin, so no guard is needed.
+
+Harness PASS (cuda leg). Phase-2 legs fail on the unmodified baseline
+identically (`/tmp/p2env` absent after the Dec 10 outage) — pre-existing.

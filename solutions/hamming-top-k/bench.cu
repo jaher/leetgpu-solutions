@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <vector>
 #include <cstdlib>
+extern "C" void solve(const int* codes, const int* query, int* output, int N, int k);
 #define W_WORDS 8
 #define NBINS 257
 #define CPB 256
@@ -121,6 +122,29 @@ int main() {
     }
     printf("BEST: %.3f ms  (codes 128.0 MB read twice + 16 MB hist table x3 = ~304 MB -> %.0f GB/s effective)\n",
            best, 304.0/ (best/1000.0) / 1000.0);
+
+    // ---- solve()-direct timing (round 26) ----
+    // The block above times THIS FILE'S kernels, which are a frozen copy of an
+    // older design. Round 24 p09 found the same trap on grouped-gemm, where the
+    // queued baseline predated the shipped tensor path by 1.8x. Time solve()
+    // too, so the shipped path has a number of its own.
+    {
+        cudaEvent_t a, b2;
+        cudaEventCreate(&a); cudaEventCreate(&b2);
+        for (int w = 0; w < 3; w++) solve(dc, dq, dout, N, k);
+        cudaDeviceSynchronize();
+        float sb = 1e9f;
+        for (int r = 0; r < 10; r++) {
+            cudaEventRecord(a);
+            solve(dc, dq, dout, N, k);
+            cudaEventRecord(b2);
+            cudaDeviceSynchronize();
+            float ms; cudaEventElapsedTime(&ms, a, b2);
+            if (ms < sb) sb = ms;
+        }
+        printf("solve() (shipped path): %.3f ms  -> %.0f GB/s effective\n",
+               sb, 304.0 / (sb / 1000.0) / 1000.0);
+    }
     cudaFree(dc); cudaFree(dq); cudaFree(dout);
     return 0;
 }

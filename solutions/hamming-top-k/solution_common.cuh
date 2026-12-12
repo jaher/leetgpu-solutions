@@ -43,35 +43,88 @@ hist_kernel(const int* __restrict__ codes, const int* __restrict__ query,
     for (int b = threadIdx.x; b < NBINS; b += blockDim.x) out[b] = s_cnt[b];
 }
 
-// single-block fold: thread b owns bin b and walks blocks 0..num_blocks-1 in order,
-// keeping the running place_start; bucket_start[b] (sum over bins < b) is folded in
-// by a preliminary per-bin total pass. num_blocks*NBINS fits in global (16MB at
-// N=4M); one block streaming 16MB is a fraction of a millisecond.
+// Two-level fold (round 26). The single-block form ran ONE block of 257
+// threads, each walking num_blocks (15625 at N=4M) DEPENDENT loads — measured
+// at 32 GB/s = 13% of the ~250 GB/s wall, i.e. latency-bound, not
+// bandwidth-bound, and 44.7% of total wall time. Splitting the BLOCK axis into
+// SEG segments shortens every chain to num_blocks/SEG and puts SEG*ceil(NBINS/8)
+// blocks to work instead of one.
+//
+//   segTot   : (bin, seg) -> seg_local[c][b] = running sum within the segment,
+//              seg_tot[seg][b] = the segment's total.
+//   binGrand : per-bin grand total over segments (chain SEG long).
+//   bucketPrefix : the NBINS-wide prefix over bins — single block, 257 adds,
+//              trivial next to the walks it separates.
+//   segBase  : seg_base[seg][b] = bucket_start[b] + sum_{seg'<seg} seg_tot.
+//   emit     : place_start[c][b] = seg_local[c][b] + seg_base[seg(c)][b].
+//
+// Traffic rises from 32 MB to ~96 MB, and it still wins by 43% because the
+// single-level form was nowhere near the bandwidth bound. SEG=8 measured best
+// (-43.1%); 4/16/32 gave -40.1%/-43.2%/-39.8%, so the choice is not sharp.
+// Verified BIT-IDENTICAL to the single-block scan on the N=4M table.
+#define HTK_BPB 8
+
+__global__ void __launch_bounds__(HTK_BPB)
+htk_segTot_kernel(const int* __restrict__ block_hist, int* __restrict__ seg_tot,
+                  int* __restrict__ seg_local, int num_blocks, int seg_len) {
+    int b = blockIdx.x * HTK_BPB + threadIdx.x;
+    if (b >= NBINS) return;
+    int seg = blockIdx.y;
+    int c0 = seg * seg_len;
+    int c1 = min(c0 + seg_len, num_blocks);
+    int run = 0;
+    for (int c = c0; c < c1; c++) {
+        seg_local[(size_t)c * NBINS + b] = run;
+        run += block_hist[(size_t)c * NBINS + b];
+    }
+    // one thread per bin: no guard needed, and a `threadIdx.x == 0` guard here
+    // would silently drop bins 1..HTK_BPB-1 of every block.
+    seg_tot[(size_t)seg * NBINS + b] = run;
+}
+
+__global__ void __launch_bounds__(HTK_BPB)
+htk_binGrand_kernel(const int* __restrict__ seg_tot, int* __restrict__ binpref, int SEG) {
+    int b = blockIdx.x * HTK_BPB + threadIdx.x;
+    if (b >= NBINS) return;
+    int t = 0;
+    for (int s = 0; s < SEG; s++) t += seg_tot[(size_t)s * NBINS + b];
+    binpref[b] = t;
+}
+
 __global__ void __launch_bounds__(257)
-scan_kernel(const int* __restrict__ block_hist, int* __restrict__ place_start,
-            int num_blocks, int N) {
-    __shared__ int s_tot[NBINS];      // total count per bin
-    __shared__ int s_start[NBINS];    // bucket_start per bin
-    // per-bin totals: thread b sums block_hist[c][b] over all c
-    int b = threadIdx.x;
-    int tot = 0;
-    if (b < NBINS) {
-        for (int c = 0; c < num_blocks; c++) tot += block_hist[(size_t)c * NBINS + b];
-        s_tot[b] = tot;
-    }
-    __syncthreads();
-    if (b == 0) {
+htk_bucketPrefix_kernel(const int* __restrict__ binpref, int* __restrict__ bucket_start) {
+    __shared__ int s[NBINS];
+    if (threadIdx.x == 0) {
         int run = 0;
-        for (int bb = 0; bb < NBINS; bb++) { s_start[bb] = run; run += s_tot[bb]; }
+        for (int b = 0; b < NBINS; b++) { s[b] = run; run += binpref[b]; }
     }
     __syncthreads();
-    // sequential exclusive scan over blocks for my bin, emitting place_start
-    if (b < NBINS) {
-        int run = s_start[b];
-        for (int c = 0; c < num_blocks; c++) {
-            place_start[(size_t)c * NBINS + b] = run;
-            run += block_hist[(size_t)c * NBINS + b];
-        }
+    if (threadIdx.x < NBINS) bucket_start[threadIdx.x] = s[threadIdx.x];
+}
+
+__global__ void __launch_bounds__(HTK_BPB)
+htk_segBase_kernel(const int* __restrict__ seg_tot, const int* __restrict__ bucket_start,
+                   int* __restrict__ seg_base, int SEG) {
+    int b = blockIdx.x * HTK_BPB + threadIdx.x;
+    if (b >= NBINS) return;
+    int run = bucket_start[b];
+    for (int s = 0; s < SEG; s++) {
+        seg_base[(size_t)s * NBINS + b] = run;
+        run += seg_tot[(size_t)s * NBINS + b];
+    }
+}
+
+__global__ void __launch_bounds__(HTK_BPB)
+htk_emit_kernel(const int* __restrict__ seg_local, const int* __restrict__ seg_base,
+                int* __restrict__ place_start, int num_blocks, int seg_len, int SEG) {
+    int b = blockIdx.x * HTK_BPB + threadIdx.x;
+    if (b >= NBINS) return;
+    for (int s = 0; s < SEG; s++) {
+        int c0 = s * seg_len;
+        int c1 = min(c0 + seg_len, num_blocks);
+        int base = seg_base[(size_t)s * NBINS + b];
+        for (int c = c0; c < c1; c++)
+            place_start[(size_t)c * NBINS + b] = seg_local[(size_t)c * NBINS + b] + base;
     }
 }
 
@@ -121,6 +174,13 @@ extern "C" void solve(const int* codes, const int* query, int* output, int N, in
     static int* block_hist = nullptr;
     static int* place_start = nullptr;
     static size_t hcap = 0;
+    // two-level scan scratch: seg_local aliases place_start (same shape),
+    // seg_tot/seg_base are [SEG][NBINS], binpref/bucket_start are [NBINS].
+    static int* seg_tot = nullptr;
+    static int* seg_base = nullptr;
+    static int* binpref = nullptr;
+    static int* bucket_start = nullptr;
+    static size_t scap = 0;
     size_t need = (size_t)num_blocks * NBINS * sizeof(int);
     if (hcap < need) {
         if (block_hist) cudaFree(block_hist);
@@ -129,8 +189,34 @@ extern "C" void solve(const int* codes, const int* query, int* output, int N, in
         cudaMalloc(&place_start, need);
         hcap = need;
     }
+    // SEG is chosen so each segment's chain is short but the extra passes stay
+    // cheap; measured best at 8 (see the scan comment above).
+    const int SEG = 8;
+    size_t sneed = (size_t)SEG * NBINS * sizeof(int);
+    if (scap < sneed) {
+        if (seg_tot) cudaFree(seg_tot);
+        if (seg_base) cudaFree(seg_base);
+        if (!binpref) cudaMalloc(&binpref, NBINS * sizeof(int));
+        if (!bucket_start) cudaMalloc(&bucket_start, NBINS * sizeof(int));
+        if (seg_tot) cudaFree(seg_tot);
+        if (seg_base) cudaFree(seg_base);
+        cudaMalloc(&seg_tot, sneed);
+        cudaMalloc(&seg_base, sneed);
+        scap = sneed;
+    }
+    int seg_len = (num_blocks + SEG - 1) / SEG;
+    int gbin = (NBINS + HTK_BPB - 1) / HTK_BPB;
+
     hist_kernel<<<num_blocks, 256>>>(codes, query, block_hist, N);
-    scan_kernel<<<1, 257>>>(block_hist, place_start, num_blocks, N);
+    // seg_local reuses place_start: segTot writes the within-segment running
+    // sum there, emit adds seg_base on top and overwrites it in place.
+    htk_segTot_kernel<<<dim3(gbin, SEG), HTK_BPB>>>(block_hist, seg_tot, place_start,
+                                                    num_blocks, seg_len);
+    htk_binGrand_kernel<<<gbin, HTK_BPB>>>(seg_tot, binpref, SEG);
+    htk_bucketPrefix_kernel<<<1, 257>>>(binpref, bucket_start);
+    htk_segBase_kernel<<<gbin, HTK_BPB>>>(seg_tot, bucket_start, seg_base, SEG);
+    htk_emit_kernel<<<gbin, HTK_BPB>>>(place_start, seg_base, place_start, num_blocks,
+                                       seg_len, SEG);
     place_kernel<<<num_blocks, CPB>>>(codes, query, place_start, output, N, k);
     cudaDeviceSynchronize();
 }
