@@ -103,3 +103,95 @@ measured win.
   memory stream dominates and launch overhead is absorbed. Tiling schemes
   that batch multiple k-steps per launch pay off only when steps are
   compute-bound or the matrix exceeds DRAM residency.
+
+## Round-23 p06 — 64x64 tile with smem-staged broadcasts (2026-12-12, WIN -41.6%)
+
+Round 23 p06 predicted "already adjudicated near-envelope — expect single
+digits, honest no-go fine". That prediction was wrong by a wide margin: this is
+the largest win of the round.
+
+### The envelope claim was measuring the wrong thing
+
+The kernel runs at 124.56 Gops/s, which *looks* like it is near some limit.
+Against the actual issue roof it is at **1-2.7%**:
+
+| quantity | value |
+|---|---|
+| total min-plus ops (N=2048) | 8.59 G |
+| measured rate | 124.56 Gops/s |
+| 1 op/lane/cycle roof @1.5 GHz | 9216 Gops/s → **1.4%** |
+| 2 ops/element roof @2.0 GHz | 6144 Gops/s → **2.0%** |
+
+So there was enormous headroom; the "near-envelope" reading came from comparing
+against a memory-traffic estimate (34.4 GB of logical re-reads ≈ 126 ms) rather
+than the issue roof. The 16.8 MB matrix fits in the 24 MB L2, so those re-reads
+mostly hit cache and the real cost was elsewhere.
+
+### The actual limiter
+
+At `APSP_TILE 16`, each 256-thread block covered 16x16 = 256 cells — **one cell
+per thread**. Every `d[i][k]` and `d[k][j]` broadcast load therefore served a
+single output element. The two broadcasts are the same values for every cell in
+the tile's row/column, so they were being re-fetched T times more often than
+necessary.
+
+### The change
+
+Stage the tile's k-row and k-column slices into shared memory **once per
+block**, then read them from smem for all T*T outputs. Out-of-range lanes get
+`+inf` so a padded slice can never win a min against a real cell.
+
+Tile sweep at N=2048:
+
+| TILE | ms | Gops/s |
+|---|---|---|
+| 16 (shipped) | 68.68 | 125.1 |
+| 32 | 44.82 | 191.7 |
+| **64** | **36.49** | **235.4** |
+| 128 | 37.86 | 226.9 |
+
+64 is the optimum; 128 starts losing (fewer blocks than the 48 SMs can fill
+comfortably at 32x32 = 1024 blocks).
+
+End to end through `solve()`: **68.97 -> 40.26 ms (-41.6%)**,
+124.56 -> 213.39 Gops/s.
+
+### Verification
+
+```
+$ bash harness/test.sh all-pairs-shortest-paths
+single       N=1: ok
+neg-dag      N=64: ok
+dense-nonneg N=64: ok
+sparse-chain N=128: ok
+moderate     N=256: ok
+perf-shape   N=2048 (rows/37, 114688 cells): ok
+all-pairs-shortest-paths: all ok
+PASS
+$ bash harness/multiarch.sh all-pairs-shortest-paths
+== all-pairs-shortest-paths: solution_sm90.cu (sm_90a) OK
+== all-pairs-shortest-paths: solution_sm100.cu (sm_100a) OK
+== all-pairs-shortest-paths: solution_sm121.cu (sm_121) OK
+```
+
+- Standalone TILE=64 vs a CPU Floyd-Warshall reference: **9/9 shapes exact
+  (worst = 0)**, including N=3, 5, 19, 33, 100 — every non-multiple of the tile
+  exercises the tail guards, and the +inf padding is checked against the
+  reference's inf handling.
+- Phase-2 legs (triton/pytorch/mojo) fail on the **unmodified baseline too** —
+  `/tmp/p2env` is absent after the Dec 10 outage, a platform gap not a code
+  change.
+
+### Teaching pass (addition)
+
+- **"Near-envelope" is a claim about a specific denominator.** This kernel was
+  adjudicated near-envelope against a *memory-traffic* estimate; against the
+  *issue* roof it was at 1.4%. Recompute the roof for the operation actually
+  being done (min-plus = add + select, not a GEMM) before accepting a
+  no-headroom verdict.
+- **One cell per thread is a smell in a broadcast-bound kernel.** When every
+  thread in a tile reads the same few values, those values belong in shared
+  memory and the tile should be big enough to amortize them. Growing the tile
+  4x on each axis cut the runtime by more than half.
+- **The round's own expectation is not evidence.** p06 was pre-judged as
+  "expect single digits"; it delivered -41.6%. Measure, then conclude.
