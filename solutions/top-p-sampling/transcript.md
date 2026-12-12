@@ -167,3 +167,55 @@ exact-order semantics (231 sync rounds are inherent to block-wide
 bitonic over 65536; smem cannot hold 256 KB; a parallel scan for the
 cumsum or a partial-sort/pivot cutoff would reassociate fp32 or break
 tie-stability, so both were rejected on semantics, not perf).
+
+## Round-24 p01 launch-overhead adjudication (2026-12-12, VERIFIED — launch share 0.075%)
+
+Round 24 family A targets launch-bound kernels with CUDA graphs / PDL /
+persistent kernels. Its rule 1 is explicit: *"Measure the launch-overhead share
+FIRST ... Only pursue a technique if launch/serialization overhead is > 20% of
+wall — otherwise verdict VERIFIED with the measurement (that IS the outcome)."*
+
+### The measurement
+
+| quantity | value |
+|---|---|
+| `solve()` wall | **3.3362 ms/call** |
+| null kernel, 1 block x 1024 threads (pure launch floor) | **0.0025 ms/call** |
+| **launch share** | **0.075%** |
+
+0.075% is three orders of magnitude below the 20% threshold. **VERIFIED** —
+there is nothing for a graph or a PDL chain to collapse.
+
+### Why the round's hint does not match the shipped structure
+
+The round described this as a "softmax+sort+cumsum+race **multi-kernel**
+pipeline — graph capture or PDL chain". The shipped kernel is **one launch**:
+
+```
+top_p_kernel<<<1, 1024>>>(logits, p, seed, sampled_token, vocab_size, n2, key, idx, cum);
+```
+
+with softmax, the bitonic sort, the cumsum and the race all *inside* that
+single kernel. There is no launch sequence to capture and no inter-kernel gap to
+overlap, so both family-A techniques are inapplicable by construction.
+
+### Where the 3.34 ms actually goes
+
+A **single CTA** (1 block, 1024 threads) on a 48-SM part. The dominant cost is
+the bitonic sort over the pow2-padded vocabulary: n2 = 65536 for V = 50257, so
+the sort is O(n2 log^2 n2) ~ 65536 x 17^2 ~ 1.9e7 compare-swaps executed by one
+1024-thread CTA, with a `__syncthreads()` per bitonic stage.
+
+That single-CTA structure is **inherent to the semantics**, not an oversight:
+top-p sampling needs a *stable* descending sort of the whole probability vector
+followed by a cumulative sum whose cutoff must match `torch.searchsorted`
+exactly. A stable global sort plus an exact-order `torch.cumsum` match cannot be
+split across CTAs without changing the tie/order semantics the harness checks.
+(The workspace-caching note in the source already records that the sort+cumsum
+dominate and that removing the per-call malloc was flat at V=50000.)
+
+### Verdict
+
+**VERIFIED with the measurement** — the launch-overhead share is 0.075%, far
+below the round's 20% gate, so no family-A technique applies. No solution
+change; harness still PASS.
