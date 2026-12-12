@@ -113,3 +113,39 @@ of ceiling) is at the wall; extra ILP does not add read streams the DRAM
 isn't already serving, and persistent grids lose 5%. The 1023x1023 bench
 row (725 GB/s) is L2-resident (4 MB) and confirms the ceiling is DRAM,
 not execution. Shipped kernel unchanged.
+
+## Round-26 (2026-12-12, launch-bound: the tail launch removed)
+
+The T59 bulk+tail form launches a separate 1x4 `invert_tail_kernel` whenever
+`npix % 4 != 0`. At 1023x1023 (`npix = 1046529`, `rem = 1`) that second launch
+is a large fraction of a 0.0116 ms kernel. Folding the <=3 leftover pixels
+into block 0's first 4 threads removes it outright:
+
+| shape | shipped (bulk+tail) | fused (1 launch) | delta |
+|---|---|---|---|
+| 4096x5120 (even, tail never fires) | 0.6318 ms | 0.6280-0.6412 ms | neutral |
+| 1023x1023 (odd, tail fires) | **0.0116 ms** | **0.0099 ms** | **-14.7%** |
+
+Baseline re-measured 3x under the bench lock (0.0116 / 0.0116 / 0.0116 —
+remarkably stable); fused 3x (0.0100 / 0.0100 / 0.0097). A same-process A/B
+with min-of-50 on both forms gave -13.3% / -13.5% / -14.4% / -15.2% across
+four runs.
+
+**Correctness: 0 mismatches on all 20,971,520 and 1,046,529 pixels** against a
+pristine copy (RGB inverted, alpha untouched). The grid guard is
+load-bearing: `(n4 + 255) / 256` is **0** when `npix < 4`, so without
+`if (blocks == 0) blocks = 1;` the tail never runs.
+
+**Why not a CUDA graph** (the technique round 24 was scoped around): a
+captured single-kernel replay measures 0.00177 ms against 0.00166 ms for the
+raw launch it replaces — replay is 6.6% SLOWER. A graph collapses MANY
+launches into one submission; with one launch there is nothing to collapse.
+
+**Scope note.** This is the third problem where the T59 tail launch was the
+real overhead (after silu and value-clipping in round 24 p05/p06). It is
+size-dependent: at 4096x5120 the kernel is 0.63 ms and the launch is 0.3%, so
+the fused form is neutral there. The fix pays only where the kernel is
+smaller than the launch cost.
+
+Harness PASS (cuda leg). Phase-2 legs fail on the unmodified baseline
+identically (`/tmp/p2env` absent after the Dec 10 outage) — pre-existing.

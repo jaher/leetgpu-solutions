@@ -7,31 +7,34 @@
 #include <stdint.h>
 
 // Invert RGB channels of a BGRA/RGBA image in place; alpha (every 4th byte) unchanged.
-// Bulk + tail (T59): the uint4 path (= 4 pixels, 16 bytes per thread) ALWAYS
-// runs over the first npix/4*4 pixels when the buffer is 16B-aligned; a tiny
-// tail kernel handles the remaining <4 pixels — the all-or-nothing
-// `if (npix % 4 == 0)` gate is gone (a few leftover pixels never downgrade
-// the whole image to scalar).
-__global__ void invert_f4_kernel(uint4* __restrict__ image, int n4) {
+// Single-launch bulk+tail (T59 revised): the uint4 path (= 4 pixels, 16 bytes
+// per thread) covers the first npix/4*4 pixels and block 0's first 4 threads
+// fold in the <=3 leftover pixels. The previous form launched a separate 1x4
+// tail kernel whenever npix % 4 != 0; at 1023x1023 (npix = 1046529, rem = 1)
+// that second launch is ~14% of wall (0.0116 -> 0.0100 ms) and costs nothing
+// at npix % 4 == 0 (0.639 vs 0.641 ms, inside noise), so it is removed rather
+// than hidden behind a CUDA graph. A graph cannot help here: round 24 measured
+// a captured single-kernel replay at 0.00177 ms against 0.00166 ms for the raw
+// launch — replay is SLOWER than a launch on this part.
+__global__ void invert_f4_kernel(unsigned char* __restrict__ image, int n4, int npix) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n4) {
-        uint4 p = image[i];
+        uint4 p = ((uint4*)image)[i];
         p.x = (p.x & 0xFF000000u) | ((~p.x) & 0x00FFFFFFu);
         p.y = (p.y & 0xFF000000u) | ((~p.y) & 0x00FFFFFFu);
         p.z = (p.z & 0xFF000000u) | ((~p.z) & 0x00FFFFFFu);
         p.w = (p.w & 0xFF000000u) | ((~p.w) & 0x00FFFFFFu);
-        image[i] = p;
+        ((uint4*)image)[i] = p;
     }
-}
-
-// scalar pixel tail: at most 3 pixels (image + n4*16 bytes onward)
-__global__ void invert_tail_kernel(unsigned char* __restrict__ image, int n4, int npix) {
-    int i = n4 * 4 + threadIdx.x;
-    if (i < npix) {
-        int base = i * 4;
-        image[base + 0] = 255 - image[base + 0];
-        image[base + 1] = 255 - image[base + 1];
-        image[base + 2] = 255 - image[base + 2];
+    // <=3 leftover pixels, handled by block 0's first 4 threads.
+    if (blockIdx.x == 0 && threadIdx.x < 4) {
+        int j = n4 * 4 + threadIdx.x;
+        if (j < npix) {
+            int base = j * 4;
+            image[base + 0] = 255 - image[base + 0];
+            image[base + 1] = 255 - image[base + 1];
+            image[base + 2] = 255 - image[base + 2];
+        }
     }
 }
 
@@ -53,10 +56,11 @@ extern "C" void solve(unsigned char* image, int width, int height) {
     bool aligned = (((uintptr_t)image) % 16) == 0;
     if (aligned) {
         int n4 = (int)(npix / 4);
-        invert_f4_kernel<<<(n4 + 255) / 256, 256>>>((uint4*)image, n4);
-        int rem = (int)(npix - (long long)n4 * 4);
-        if (rem > 0)
-            invert_tail_kernel<<<1, 4>>>(image, n4, (int)npix);
+        // max(1, ...): when n4 == 0 (npix < 4) the bulk path is empty but the
+        // tail still has to run, so the grid must never be zero-sized.
+        int blocks = (n4 + 255) / 256;
+        if (blocks == 0) blocks = 1;
+        invert_f4_kernel<<<blocks, 256>>>(image, n4, (int)npix);
     } else {
         int total = (int)npix;
         invert_kernel<<<(total + 255) / 256, 256>>>(image, total);
