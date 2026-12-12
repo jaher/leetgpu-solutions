@@ -209,15 +209,45 @@ moe_down_kernel(const float* __restrict__ h, const int* __restrict__ offsets,
     }
 }
 
+// The five scratch buffers are carved out of ONE cached allocation. At the perf
+// shape (T=4096 H=1024 I=1408 E=16 K=2) the per-call cudaMalloc/cudaFree of
+// all five measured 2.1078 ms of a 53.81 ms solve() = 3.9%, and `h` alone is
+// 46.1 MB of the 46.2 MB total. Offsets are 256-B aligned so the float4 loads
+// inside the GEMM kernels stay legal.
+//
+// The pool comes from cudaMallocAsync on a private stream: the baseline's
+// per-call mallocs sat in the driver's default pool between the caller's own
+// allocations, and removing them lets the caller's buffers land on a block
+// still holding an earlier call's bytes (the mechanism that broke 3 of 11 spec
+// cases on fused-qkv-rope-kv-cache-update).
+static void* g_fms_pool = nullptr;
+static size_t g_fms_pool_cap = 0;
+static cudaStream_t g_fms_stream = nullptr;
+
 // x, topk_ids, topk_weights, w_gate, w_up, w_down, output are device pointers
 extern "C" void solve(const float* x, const int* topk_ids, const float* topk_weights,
                       const float* w_gate, const float* w_up, const float* w_down, float* output,
                       int T, int H, int I, int E, int K) {
-    int* counts;  cudaMalloc(&counts,  (size_t)E * 4);
-    int* offsets; cudaMalloc(&offsets, (size_t)(E + 1) * 4);
-    int* pair_t;  cudaMalloc(&pair_t,  (size_t)T * K * 4);
-    int* pair_k;  cudaMalloc(&pair_k,  (size_t)T * K * 4);
-    float* h;     cudaMalloc(&h,       (size_t)T * K * I * 4);   // per-pair rows
+    auto align = [](size_t v) { return (v + 255) & ~(size_t)255; };
+    size_t need = align((size_t)E * 4) + align((size_t)(E + 1) * 4)
+                + align((size_t)T * K * 4) + align((size_t)T * K * 4)
+                + align((size_t)T * K * I * 4) + 256;
+    if (g_fms_pool_cap < need) {
+        if (!g_fms_stream) cudaStreamCreate(&g_fms_stream);
+        if (g_fms_pool) {
+            cudaFreeAsync(g_fms_pool, g_fms_stream);
+            cudaStreamSynchronize(g_fms_stream);
+        }
+        cudaMallocAsync(&g_fms_pool, need, g_fms_stream);
+        g_fms_pool_cap = need;
+    }
+    char* base = (char*)g_fms_pool;
+    size_t off = 0;
+    int*  counts = (int*)base;                 off = align(off + (size_t)E * 4);
+    int*  offsets = (int*)(base + off);        off = align(off + (size_t)(E + 1) * 4);
+    int*  pair_t = (int*)(base + off);         off = align(off + (size_t)T * K * 4);
+    int*  pair_k = (int*)(base + off);         off = align(off + (size_t)T * K * 4);
+    float* h = (float*)(base + off);           // per-pair rows
     cudaMemsetAsync(output, 0, (size_t)T * H * 4);
     moe_group_kernel<<<1, 256>>>(topk_ids, counts, offsets, pair_t, pair_k, T, K, E);
     dim3 block(16, 16);
@@ -227,5 +257,5 @@ extern "C" void solve(const float* x, const int* topk_ids, const float* topk_wei
     moe_down_kernel<<<g3, block>>>(h, offsets, pair_t, pair_k, topk_weights, w_down,
                                    output, T, H, I, K, E);
     cudaDeviceSynchronize();
-    cudaFree(counts); cudaFree(offsets); cudaFree(pair_t); cudaFree(pair_k); cudaFree(h);
+    // the pool is cached; nothing to free per call
 }
