@@ -180,3 +180,26 @@ identified next lever, not taken).
   was under the bar. The 6-call variant (split the lows too) recovers
   ~2^-33-class residual for 2x the mma calls — cheaper than falling back
   to CUDA cores when the tensor speedup is 10x.
+
+## Round-24 p04 launch-overhead adjudication (2026-12-12, VERIFIED — launch share 12.9%)
+
+Round 24 family A rule 1: measure the launch-overhead share first, and only
+pursue a technique if it exceeds 20% of wall.
+
+| quantity | value |
+|---|---|
+| `solve()` wall (6 launches) | **0.1253 ms/call** |
+| null kernel launch floor | **0.0027 ms/call** |
+| 6 x floor / wall | **12.9%** |
+
+12.9% is below the 20% gate, so **VERIFIED** — no graph/PDL technique pursued.
+This is the closest of the round's family-A problems to the gate, and it is
+still under it: the six-kernel pipeline (qtilde2, maxL, reduce2, weights,
+latent, proj) spends ~16 us of its 125 us on launch overhead, leaving ~109 us of
+real work. A graph capture could in principle recover part of that 16 us, but
+the round's own threshold puts it out of scope, and the pointer-stability cost
+of graph replay (the platform passes different buffers per call, so either
+`cudaGraphExecKernelNodeSetParams` updates or a copy-in to fixed buffers) would
+add traffic against a 16 us prize.
+
+No solution change; harness still PASS.

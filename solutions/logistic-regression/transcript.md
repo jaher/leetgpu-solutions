@@ -89,3 +89,24 @@ is inside family range for fp64 on GB10.
   labels (y = 1 iff z > 0) make the MLE nonexistent — the reference itself
   diverges. Probabilistic labels with noise keep both implementations inside
   their convergence basins.
+
+## Round-24 p07 launch-overhead adjudication (2026-12-12, VERIFIED — launch share 1.1%)
+
+Round 24 family A rule 1: measure the launch-overhead share first, and only
+pursue a technique if it exceeds 20% of wall.
+
+| shape | launches | wall | 7 x floor / wall |
+|---|---|---|---|
+| **scored n=16 F=8** | 7 | **1.7486 ms** | **1.12%** |
+| stress n=4096 F=128 | 7 | 16.1915 ms | 0.12% |
+| null kernel launch floor | — | 0.0028 ms | — |
+
+The seven-kernel pipeline (proba, grad, hess, cholesky, update, norm, f32) costs
+~20 us of launch overhead against 1.75 ms on the scored shape — **1.12%**, far
+below the 20% gate. **VERIFIED**; no graph/PDL technique pursued.
+
+Note the scored shape is tiny (n=16, F=8) while the stress shape is 10x the
+wall time; the launch share is *smaller* at the larger shape, so the verdict
+holds a fortiori for both.
+
+No solution change; harness still PASS.
