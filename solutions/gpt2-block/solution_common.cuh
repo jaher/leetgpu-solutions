@@ -305,6 +305,12 @@ __global__ void gpt2_add_kernel(const float* __restrict__ a, const float* __rest
     if (i < n) c[i] = a[i] + b[i];
 }
 
+// ROUND-27: cached scratch pool for the seven intermediate buffers (see
+// gpt2_cuda_core_solve). Private-stream cudaMallocAsync, grow-only.
+static void* g_gpt2_pool = nullptr;
+static size_t g_gpt2_pool_cap = 0;
+static cudaStream_t g_gpt2_stream = nullptr;
+
 // x, weights, output are device pointers.
 // attn_hook != NULL replaces the 12-launch CUDA-core flash (step 3) with the
 // caller's tensor path for its gated shapes (the hook owns the whole
@@ -314,14 +320,36 @@ static void gpt2_cuda_core_solve(const float* x, const float* weights,
                                  void (*attn_hook)(const float*, float*, int, float)) {
     const int T = seq_len, C = 768, DK = 64, F = 3072;
     const size_t Ts = (size_t)T;
-    float *xhat, *qkv, *attn, *x1, *xhat2, *ffn, *proj;
-    cudaMalloc(&xhat, Ts * C * 4);
-    cudaMalloc(&qkv, Ts * 2304 * 4);
-    cudaMalloc(&attn, Ts * C * 4);
-    cudaMalloc(&x1, Ts * C * 4);
-    cudaMalloc(&xhat2, Ts * C * 4);
-    cudaMalloc(&ffn, Ts * F * 4);
-    cudaMalloc(&proj, Ts * C * 4);
+    // ROUND-27: the seven per-call cudaMalloc/cudaFree (37.7 MB of scratch at
+    // the perf shape T=1024: ffn 12.6 MB, qkv 9.4 MB, xhat/attn/x1/xhat2/proj
+    // 3.15 MB each) are carved out of ONE cached grow-only pool on a private
+    // stream (the round-26 pattern). 256-B-aligned offsets.
+    auto align = [](size_t v) { return (v + 255) & ~(size_t)255; };
+    size_t o_xhat  = 0;
+    size_t o_qkv   = align(o_xhat  + Ts * C * 4);
+    size_t o_attn  = align(o_qkv   + Ts * 2304 * 4);
+    size_t o_x1    = align(o_attn  + Ts * C * 4);
+    size_t o_xhat2 = align(o_x1    + Ts * C * 4);
+    size_t o_ffn   = align(o_xhat2 + Ts * C * 4);
+    size_t o_proj  = align(o_ffn   + Ts * F * 4);
+    size_t need    = align(o_proj  + Ts * C * 4) + 256;
+    if (g_gpt2_pool_cap < need) {
+        if (!g_gpt2_stream) cudaStreamCreate(&g_gpt2_stream);
+        if (g_gpt2_pool) {
+            cudaFreeAsync(g_gpt2_pool, g_gpt2_stream);
+            cudaStreamSynchronize(g_gpt2_stream);
+        }
+        cudaMallocAsync((void**)&g_gpt2_pool, need, g_gpt2_stream);
+        g_gpt2_pool_cap = need;
+    }
+    char* base = (char*)g_gpt2_pool;
+    float *xhat  = (float*)(base + o_xhat);
+    float *qkv   = (float*)(base + o_qkv);
+    float *attn  = (float*)(base + o_attn);
+    float *x1    = (float*)(base + o_x1);
+    float *xhat2 = (float*)(base + o_xhat2);
+    float *ffn   = (float*)(base + o_ffn);
+    float *proj  = (float*)(base + o_proj);
 
     const float* g1 = weights + W_G1;
     const float* b1 = weights + W_B1;
@@ -372,6 +400,5 @@ static void gpt2_cuda_core_solve(const float* x, const float* weights,
     // 9. residual: output = x1 + proj
     gpt2_add_kernel<<<(n + 255) / 256, 256>>>(x1, proj, output, n);
     cudaDeviceSynchronize();
-    cudaFree(xhat); cudaFree(qkv); cudaFree(attn); cudaFree(x1);
-    cudaFree(xhat2); cudaFree(ffn); cudaFree(proj);
+    // the pool is cached; nothing to free per call
 }
