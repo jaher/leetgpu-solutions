@@ -262,6 +262,12 @@ __global__ void llama_add_kernel(const float* __restrict__ a, const float* __res
     if (i < n) c[i] = a[i] + b[i];
 }
 
+// ROUND-27: cached scratch pool for the eleven intermediate buffers (see
+// llama_cuda_core_solve). Private-stream cudaMallocAsync, grow-only.
+static void* g_llama_pool = nullptr;
+static size_t g_llama_pool_cap = 0;
+static cudaStream_t g_llama_stream = nullptr;
+
 // x, weights, cos, sin, output are device pointers.
 // attn_hook != NULL replaces the 8-launch CUDA-core flash (step 4) with
 // the caller's tensor path (the hook owns the whole (q, k, v, attn)
@@ -273,18 +279,44 @@ void llama_cuda_core_solve(const float* x, const float* weights, const float* co
                                              float*, int)) {
     const int T = seq_len, C = 512, DK = 64, NQ = 8, NKV = 2, F = 1408;
     const size_t Ts = (size_t)T;
-    float *xhat, *q, *k, *v, *attn, *x1, *xhat2, *gate, *up, *h, *proj;
-    cudaMalloc(&xhat, Ts * C * 4);
-    cudaMalloc(&q, Ts * NQ * DK * 4);
-    cudaMalloc(&k, Ts * NKV * DK * 4);
-    cudaMalloc(&v, Ts * NKV * DK * 4);
-    cudaMalloc(&attn, Ts * C * 4);
-    cudaMalloc(&x1, Ts * C * 4);
-    cudaMalloc(&xhat2, Ts * C * 4);
-    cudaMalloc(&gate, Ts * F * 4);
-    cudaMalloc(&up, Ts * F * 4);
-    cudaMalloc(&h, Ts * F * 4);
-    cudaMalloc(&proj, Ts * C * 4);
+    // ROUND-27: the eleven per-call cudaMalloc/cudaFree (61.9 MB of scratch at
+    // the perf shape T=2048: gate/up/h 11.5 MB each, xhat/q/attn/x1/xhat2/proj
+    // 4.2 MB each, k/v 1.05 MB each) are carved out of ONE cached grow-only
+    // pool on a private stream (the round-26 pattern). 256-B-aligned offsets.
+    auto align = [](size_t v) { return (v + 255) & ~(size_t)255; };
+    size_t o_xhat  = 0;
+    size_t o_q     = align(o_xhat  + Ts * C * 4);
+    size_t o_k     = align(o_q     + Ts * NQ * DK * 4);
+    size_t o_v     = align(o_k     + Ts * NKV * DK * 4);
+    size_t o_attn  = align(o_v     + Ts * NKV * DK * 4);
+    size_t o_x1    = align(o_attn  + Ts * C * 4);
+    size_t o_xhat2 = align(o_x1    + Ts * C * 4);
+    size_t o_gate  = align(o_xhat2 + Ts * C * 4);
+    size_t o_up    = align(o_gate  + Ts * F * 4);
+    size_t o_h     = align(o_up    + Ts * F * 4);
+    size_t o_proj  = align(o_h     + Ts * F * 4);
+    size_t need    = align(o_proj  + Ts * C * 4) + 256;
+    if (g_llama_pool_cap < need) {
+        if (!g_llama_stream) cudaStreamCreate(&g_llama_stream);
+        if (g_llama_pool) {
+            cudaFreeAsync(g_llama_pool, g_llama_stream);
+            cudaStreamSynchronize(g_llama_stream);
+        }
+        cudaMallocAsync((void**)&g_llama_pool, need, g_llama_stream);
+        g_llama_pool_cap = need;
+    }
+    char* base = (char*)g_llama_pool;
+    float *xhat  = (float*)(base + o_xhat);
+    float *q     = (float*)(base + o_q);
+    float *k     = (float*)(base + o_k);
+    float *v     = (float*)(base + o_v);
+    float *attn  = (float*)(base + o_attn);
+    float *x1    = (float*)(base + o_x1);
+    float *xhat2 = (float*)(base + o_xhat2);
+    float *gate  = (float*)(base + o_gate);
+    float *up    = (float*)(base + o_up);
+    float *h     = (float*)(base + o_h);
+    float *proj  = (float*)(base + o_proj);
 
     const float* w1 = weights + L_W1;
     const float* wq = weights + L_WQ;     // (512, 512) row-major
@@ -348,7 +380,5 @@ void llama_cuda_core_solve(const float* x, const float* weights, const float* co
     // 11. output = x1 + proj
     llama_add_kernel<<<(int)((Ts * C + 255) / 256), 256>>>(x1, proj, output, T * C);
     cudaDeviceSynchronize();
-    cudaFree(xhat); cudaFree(q); cudaFree(k); cudaFree(v); cudaFree(attn);
-    cudaFree(x1); cudaFree(xhat2); cudaFree(gate); cudaFree(up); cudaFree(h);
-    cudaFree(proj);
+    // the pool is cached; nothing to free per call
 }
