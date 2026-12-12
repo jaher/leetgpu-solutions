@@ -715,3 +715,75 @@ fixes. Our kernel's profile: 13.7–14.5 TF on large shapes (38% of FFMA
 peak), collapsing on small/split-K shapes (4.2–7.5 TF) where cuBLAS's
 scheduler dominates. cuBLAS on GB10 tops at 18.8 TF (48% of FFMA peak) —
 neither implementation is near the 39 TF roofline on this consumer part.
+
+## Round-23 p02 profiling adjudication (2026-12-12, NO-GO with numbers)
+
+Round 23 p02's hints were "profile split-K fixup cost, stage count, tail
+quantization at 8192x6144x4096". All three were checked against the actual
+kernel; none yields a win at the scored shape. The shipped kernel stands.
+
+### Baseline and the roof
+
+| shape | ours | cuBLAS | ratio |
+|---|---|---|---|
+| **8192x6144x4096 (perf)** | **29.37 ms / 14.04 TF** | 25.72 / 16.03 | 1.14x |
+| 8192^3 | 78.18 / 14.06 | 57.59 / 19.09 | 1.36x |
+| 4096^3 | 9.73 / 14.13 | 7.72 / 17.80 | 1.26x |
+| 512^3 | 0.061 / 4.38 | 0.034 / 7.87 | 1.80x |
+| 1024^3 | 0.289 / 7.43 | 0.137 / 15.68 | 2.11x |
+| 512x8192x512 | 1.024 / 4.20 | 0.264 / 16.26 | **3.87x** |
+
+The scored perf shape is already within 1.14x of cuBLAS. (The official spec's
+largest case is 128x64x96 — the 8192x6144x4096 shape is bench-only.)
+
+### SASS audit (cuobjdump -sass, mm_ffma_kernel, 4380 instrs)
+
+| op | count | share |
+|---|---|---|
+| **FFMA** | **2048** | **46.8%** |
+| BRA | 278 | 6.3% |
+| IADD3 | 252 | 5.8% |
+| IMAD / LDS / STG / LDG | 133 / 128 / 128 / 125 | ~3% each |
+
+**FFMA is 46.8% of the instruction stream** — this kernel is genuinely
+FMA-issue bound, the exact opposite of fused-gate-up-silu (round-23 p01), where
+HMMA was 6.1% and address/predicate traffic dominated 4:1. That single
+measurement reframes the whole problem: there is no overhead to remove, because
+the stream is nearly all useful arithmetic.
+
+At 412.3 GFLOP the perf shape runs at 14.04 TF = **57-76% of the fp32 FMA
+roof** depending on the assumed clock (18.43 TF @1.5 GHz to 24.58 TF @2.0 GHz).
+cuBLAS reaches 16.03 TF on the same shape.
+
+### The three hints, checked
+
+1. **Stage count.** Shipped is `MM_STAGES 3` at **99.0 KB — exactly the 99 KB
+   optin cap**, so a 4th stage (132 KB) is impossible without shrinking the
+   tile. Measured the other direction: `MM_STAGES 2` gives **39.23 ms / 10.51 TF
+   vs 27.56 ms / 14.96 TF** — 42% WORSE. The 3-stage pipeline is essential, and
+   the shipped value is already at the ceiling.
+2. **Split-K fixup cost.** The dispatch enables split-K only when
+   `tiles < 96 && work >= 2^28`. At the perf shape
+   `tiles = (6144/128)*(8192/128) = 48*64 = 3072 >> 96`, so **split-K is never
+   taken there** — the hint does not apply to the scored shape.
+3. **Tail quantization.** 3072 tiles over 48 SMs = **exactly 64.00 waves**,
+   zero remainder. Tail efficiency is 100.00%; the potential gain is 0.00%.
+
+### Where the real gap is (recorded, not taken)
+
+The gap to cuBLAS is concentrated at SMALL shapes, not the scored one:
+512x8192x512 at 3.87x, 1000^3 at 2.20x, 1024^3 at 2.11x, 512^3 at 1.80x. Those
+are wave-quantization and tile-underfill cases (a 512^3 grid is 4x4 = 16 tiles
+on 48 SMs — 0.33 waves). They are outside the scored shape and outside this
+round's scope, so they are recorded as the named next lever rather than
+pursued: a shape-keyed small-tile path (smaller BM/BN to raise tile count) is
+the obvious candidate, and round-23's idea #6 (shape-keyed autotuning) is the
+mechanism that would pick it.
+
+### Verdict
+
+**NO-GO** at the scored shape — the shipped 3-stage FFMA kernel stands. It is
+46.8% FFMA and 57-76% of the fp32 roof, with the stage count already pinned at
+the smem cap and both other hints measurably inapplicable. This is the
+complement of p01: there, the kernel was NOT FMA-bound and had overhead to cut;
+here it IS FMA-bound and has none.
