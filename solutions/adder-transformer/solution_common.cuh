@@ -40,9 +40,14 @@ __global__ void adder_decode_kernel(const int* __restrict__ prompts, float* __re
     const float S2 = logf(10.0f) / (sqrtf(2.0f) * (cosf(0.3f * om) - cosf(0.7f * om)));
     const float scale = (float)(1.0 / sqrt(2.0)) * S2;
 
-    // hidden stream h[42][2]; KV cache: post-QK-norm+RoPE K (2 floats) and V (2) per pos
-    float h[42][2];
+    // KV cache: post-QK-norm+RoPE K (2 floats) and V (2) per pos. The hidden
+    // stream h is NOT stored per position — only h[pos-1] (the previous
+    // iteration's value) is ever read (the decode step reads h[pos-1], and the
+    // loops are sequential), so it lives in a 2-float register pair instead of
+    // a 42x2 local-memory array. ROUND-27: drops 84 floats (336 B) of the stack
+    // frame's local-memory traffic.
     float Kc[42][2], Vc[42][2];
+    float h_prev0 = 0.0f, h_prev1 = 0.0f;
 
     // ---- prompt forward: 31 positions ----
     for (int pos = 0; pos < 31; pos++) {
@@ -65,20 +70,23 @@ __global__ void adder_decode_kernel(const int* __restrict__ prompts, float* __re
         float K0 = k0r * cs - k1r * sn, K1 = k0r * sn + k1r * cs;
         Kc[pos][0] = K0; Kc[pos][1] = K1;
         Vc[pos][0] = vr0; Vc[pos][1] = vr1;
-        // causal attention over 0..pos
-        float mx = -INFINITY;
-        // scores
-        float sc[42];
+        // causal attention over 0..pos — ONLINE softmax (single pass): the
+        // two-pass form stored all scores in sc[42] (local memory) and read
+        // Kc/Vc twice; this reads each Kc[t]/Vc[t] once and keeps no score
+        // array. ROUND-27: the kernel is 75% attention (phase probe: 5.479 ->
+        // 1.365 ms with the attention replaced by a constant) and the SASS shows
+        // 135 LDL + 56 STL — the per-thread 42-pos cache lives in local memory
+        // because pos/t are runtime loop bounds. Halving the Kc/Vc reads and
+        // dropping sc[42] cuts the local-memory traffic in the hot loop.
+        float mx = -INFINITY, denom = 0.0f, at0 = 0.0f;
         for (int t = 0; t <= pos; t++) {
             float s = (Q0 * Kc[t][0] + Q1 * Kc[t][1]) * scale;
-            sc[t] = s;
-            if (s > mx) mx = s;
-        }
-        float denom = 0.0f, at0 = 0.0f;
-        for (int t = 0; t <= pos; t++) {
-            float e = __expf(sc[t] - mx);
-            denom += e;
-            at0 += e * Vc[t][0];
+            float mn = fmaxf(mx, s);
+            float r = (mx == -INFINITY) ? 0.0f : __expf(mx - mn);
+            float e = __expf(s - mn);
+            denom = denom * r + e;
+            at0 = at0 * r + e * Vc[t][0];
+            mx = mn;
         }
         at0 /= denom;                                // attn1 = 0 by construction
         // pre-norm residual: h = h_in + [0, attn0], h_in = RAW embedding (step 2's
@@ -93,13 +101,13 @@ __global__ void adder_decode_kernel(const int* __restrict__ prompts, float* __re
         float mix0 = silu(g0) * mh0;     // up = [base, base], base = mh0
         float mix1 = silu(g1) * mh0;
         f1 += carry * (mix1 - mix0);     // MLP(h) = [0, carry*(mix1-mix0)]
-        h[pos][0] = f0; h[pos][1] = f1;
+        h_prev0 = f0; h_prev1 = f1;
     }
     // ---- 11 decode steps ----
     for (int step = 0; step < 11; step++) {
         int pos = 31 + step;
         // last hidden -> logits (final RMSNorm with weight)
-        float f0 = h[pos - 1][0], f1 = h[pos - 1][1];
+        float f0 = h_prev0, f1 = h_prev1;
         float inv = unit_rms(f0, f1);
         float o0 = f0 * inv * n0w, o1 = f1 * inv * n1w;
         // logits over 10 digits + argmax
@@ -126,18 +134,15 @@ __global__ void adder_decode_kernel(const int* __restrict__ prompts, float* __re
         float K0 = k0r * cs - k1r * sn, K1 = k0r * sn + k1r * cs;
         Kc[pos][0] = K0; Kc[pos][1] = K1;
         Vc[pos][0] = vr0; Vc[pos][1] = vr1;
-        float mx = -INFINITY;
-        float sc[42];
+        float mx = -INFINITY, denom = 0.0f, at0 = 0.0f;
         for (int t = 0; t <= pos; t++) {
             float s = (Q0 * Kc[t][0] + Q1 * Kc[t][1]) * scale;
-            sc[t] = s;
-            if (s > mx) mx = s;
-        }
-        float denom = 0.0f, at0 = 0.0f;
-        for (int t = 0; t <= pos; t++) {
-            float e = __expf(sc[t] - mx);
-            denom += e;
-            at0 += e * Vc[t][0];
+            float mn = fmaxf(mx, s);
+            float r = (mx == -INFINITY) ? 0.0f : __expf(mx - mn);
+            float e = __expf(s - mn);
+            denom = denom * r + e;
+            at0 = at0 * r + e * Vc[t][0];
+            mx = mn;
         }
         at0 /= denom;
         float f0n = e0, f1n = e1;
@@ -149,7 +154,7 @@ __global__ void adder_decode_kernel(const int* __restrict__ prompts, float* __re
         float mix0 = silu(g0) * mh0;
         float mix1 = silu(g1) * mh0;
         f1n += carry * (mix1 - mix0);
-        h[pos][0] = f0n; h[pos][1] = f1n;
+        h_prev0 = f0n; h_prev1 = f1n;
     }
 }
 
