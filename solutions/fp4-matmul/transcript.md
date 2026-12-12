@@ -215,3 +215,67 @@ no /tmp/p2env/bin/mojo in this container, fails on baseline too).
 quirk applies), and the staging is still the bottleneck — the mma issue
 ceiling (~246 TF, ~123 TF effective with the zero-half waste) is 9x
 above the achieved 13.95 TF.
+
+## Round-23 p05 profiling adjudication (2026-12-12, NO-GO — decode is inherent and not redundant)
+
+Round 23 p05 asked to "profile TMEM drain (T18), scale handling, pipeline
+depth". TMEM drain does not apply (round 19 established there is no tcgen05 on
+this family, so there is no TMEM), and the other two are at the frontier.
+
+### Byte accounting first (the round-25 method, applied early)
+
+Perf shape M=2048, N=18432, K=3072:
+
+| stream | MB |
+|---|---|
+| x_q (fp4) | 3.1 |
+| x_scales | 0.2 |
+| w_q (fp4) | 28.3 |
+| w_scales | 1.8 |
+| y (fp16 out) | 75.5 |
+| **theoretical minimum** | **108.9** |
+
+At 273 GB/s that is a **0.40 ms** floor; measured **16.55 ms** = **41.5x** the
+bandwidth floor. So this kernel is emphatically NOT DRAM-bound — round 19's
+"staging-bound" means *shared-memory* staging, not memory traffic. (This also
+retires any "it's at the memory wall" reading of the 13.95 TF number.)
+
+### SASS audit (fp4_emu_kernel, 2240 instrs)
+
+| op | count | share |
+|---|---|---|
+| LDS | 324 | 14.5% |
+| IMAD | 271 | 12.1% |
+| FMUL | 200 | 8.9% |
+| ISETP | 137 | 6.1% |
+| FFMA | 130 | 5.8% |
+| LOP3 | 124 | 5.5% |
+| **QMMA.16832.F32.E4M3.E4M3** | **32** | **1.4%** |
+
+The tensor op is 1.4% of the stream; the decode and staging dominate.
+
+### Is the decode redundant? (the actionable question)
+
+**No.** The fp4 -> e4m3 decode happens inside the *staging* loop — one thread
+per (row, block-of-pair), decoding each nibble exactly once as it is written to
+shared memory, not once per output tile. There is no redundancy to remove.
+
+And the decode is not optional: round 19 established that fp4 warp mma is
+**structurally absent** on this family (no tcgen05, no `kind::mxf4nvf4`, no
+`kind::f8f6f4` on any target), so the e4m3 emulation is the only available
+path and its decode cost is inherent to it.
+
+### Everything else is at the frontier
+
+- Tile already **128x128** (`EB4`/`EN4`) with Hilbert rasterization — the same
+  geometry that won round-23 p03 elsewhere.
+- **76.0% of the fp32 FMA roof** (231.9 GFLOP at 16.55 ms = 14.01 TF).
+- Scale handling is per-128-group and applied outside the mma, already minimal.
+
+### Verdict
+
+**NO-GO** — the shipped kernel stands at 16.55 ms / 14.01 TFLOPS. The three
+profiled axes are: TMEM drain (inapplicable, no tcgen05), scale handling
+(already minimal), pipeline depth (tile and rasterization already at the
+frontier). The dominant cost is a software decode that is both inherent to the
+only available path and already performed exactly once per element.
