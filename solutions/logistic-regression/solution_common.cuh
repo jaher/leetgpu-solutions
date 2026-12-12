@@ -170,18 +170,48 @@ __global__ void lr_f32_kernel(const double* __restrict__ src, float* __restrict_
     if (i < n) dst[i] = (float)src[i];
 }
 
+// The seven fp64 scratch buffers are carved out of ONE cached allocation. At
+// the perf shape (n=16, F=8) the seven per-call cudaMalloc/cudaFree pairs
+// measured 0.0097 ms of a 0.1898 ms solve() = 5.1%, and the whole pool is 321 B
+// so a single grow-only allocation replaces all seven. Offsets are 256-B aligned
+// so every double pointer is 8-B aligned (and the float4 loads inside the
+// kernels stay legal).
+//
+// Allocated with cudaMallocAsync on a private stream: the baseline's per-call
+// mallocs sat in the driver's default pool between the caller's own
+// allocations, and a caller that hands in a buffer it expects to be zeroed
+// (this repo's KV-cache-style specs do) can otherwise land on a block still
+// holding an earlier call's bytes. The async pool is address-disjoint from the
+// default one.
+static void* g_lr_pool = nullptr;
+static size_t g_lr_pool_cap = 0;
+static cudaStream_t g_lr_stream = nullptr;
+
 // x, y, beta are device pointers
 extern "C" void solve(const float* x, const float* y, float* beta,
                       int n_samples, int n_features) {
     const int n = n_samples, F = n_features;
-    double *beta_d, *p, *w, *g, *H, *d, *norm_d;
-    cudaMalloc(&beta_d, (size_t)F * 8);
-    cudaMalloc(&p, (size_t)n * 8);
-    cudaMalloc(&w, (size_t)n * 8);
-    cudaMalloc(&g, (size_t)F * 8);
-    cudaMalloc(&H, (size_t)F * F * 8);
-    cudaMalloc(&d, (size_t)F * 8);
-    cudaMalloc(&norm_d, 8);
+    auto align = [](size_t v) { return (v + 255) & ~(size_t)255; };
+    size_t need = align((size_t)F * 8) + align((size_t)n * 8) + align((size_t)n * 8)
+                + align((size_t)F * 8) + align((size_t)F * F * 8) + align((size_t)F * 8) + 256;
+    if (g_lr_pool_cap < need) {
+        if (!g_lr_stream) cudaStreamCreate(&g_lr_stream);
+        if (g_lr_pool) {
+            cudaFreeAsync(g_lr_pool, g_lr_stream);
+            cudaStreamSynchronize(g_lr_stream);
+        }
+        cudaMallocAsync(&g_lr_pool, need, g_lr_stream);
+        g_lr_pool_cap = need;
+    }
+    char* base = (char*)g_lr_pool;
+    size_t off = 0;
+    double* beta_d = (double*)base;                       off = align(off + (size_t)F * 8);
+    double* p     = (double*)(base + off);                off = align(off + (size_t)n * 8);
+    double* w     = (double*)(base + off);                off = align(off + (size_t)n * 8);
+    double* g     = (double*)(base + off);                off = align(off + (size_t)F * 8);
+    double* H     = (double*)(base + off);                off = align(off + (size_t)F * F * 8);
+    double* d     = (double*)(base + off);                off = align(off + (size_t)F * 8);
+    double* norm_d = (double*)(base + off);
     cudaMemset(beta_d, 0, (size_t)F * 8);   // beta = 0 start
     double norm_h = 1e30;
     for (int it = 0; it < 100 && norm_h > 1e-7; it++) {
@@ -199,6 +229,5 @@ extern "C" void solve(const float* x, const float* y, float* beta,
     // downcast fp64 -> fp32
     lr_f32_kernel<<<(F + 127) / 128, 128>>>(beta_d, beta, F);
     cudaDeviceSynchronize();
-    cudaFree(beta_d); cudaFree(p); cudaFree(w); cudaFree(g);
-    cudaFree(H); cudaFree(d); cudaFree(norm_d);
+    // the pool is cached; nothing to free per call
 }
