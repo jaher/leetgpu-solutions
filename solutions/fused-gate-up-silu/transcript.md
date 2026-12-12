@@ -171,3 +171,92 @@ sm_100a/sm_121 compile OK; tests/run_exercise.sh cuda:PASS triton:PASS
 pytorch:PASS (mojo leg platform-blocked — no mojo binary in this container,
 the pre-existing /tmp/p2env gap noted in EFFICIENCY_PASS.md; no mojo file
 touched). Bench 54.717 ms best of 5 (13.50 TFLOPS), -34.8% vs baseline.
+
+## Round-23 p01 profiling adjudication (2026-12-12, NO-GO with numbers)
+
+Round 23 is the profiling-driven round ("stop guessing, measure stalls — the
+repo's own T50: verify with SASS + ncu, not intuition"). Four levers were
+measured; none clears the 3% ship bar. The shipped 3xTF32 kernel stands at
+**54.28 ms / 13.61 TFLOPS** (43.5% of the fp32 roof).
+
+### ncu is NOT available in this container
+
+`/usr/local/cuda/bin/ncu` exists but is a **launcher stub**: it reports
+"nsight-compute directory is not found under /usr/local/cuda/bin/../ or
+/opt/nvidia", and no Nsight Compute install exists anywhere on the filesystem.
+Per the round-23 protocol's rule 7 this falls back to **SASS audit + controlled
+timing experiments**, which is what follows. (Documented here so the limitation
+is not rediscovered.)
+
+### SASS audit (cuobjdump -sass, 3148 instructions)
+
+| category | count | share |
+|---|---|---|
+| FADD | 322 | 10.2% |
+| IADD3 | 314 | 10.0% |
+| FFMA | 252 | 8.0% |
+| MOV | 242 | 7.7% |
+| LOP3 | 228 | 7.2% |
+| FSETP | 198 | 6.3% |
+| **HMMA.1688.F32.TF32** | **192** | **6.1%** |
+| FMUL / IMAD / BRA | 192 / 161 / 161 | 6.1 / 5.1 / 5.1% |
+| SEL | 146 | 4.6% |
+| LDS | 144 | 4.6% |
+| FCHK + CALL.REL.NOINC | 48 + 48 | 3.0% |
+
+Two things stand out:
+
+1. **The tensor ops are 6.1% of the instruction stream.** Address arithmetic
+   (IADD3 + IMAD + LOP3 = 22.3%) and predicate/branch traffic (FSETP + BRA +
+   BSSY + BSYNC + SEL = 24.2%) together outweigh it ~4:1. The kernel is not
+   mma-issue bound.
+2. **48 FCHK + 48 CALL.REL.NOINC is the IEEE-division slow-path handler** in
+   the SiLU epilogue (`gg / (1 + exp(-gg))` compiles to MUFU.RCP + a
+   Newton-Raphson refinement + a FCHK branch to a called subroutine).
+
+### Occupancy
+
+131 registers x 256 threads = 33,536 → **1 block/SM**; smem 68 KB → **1
+block/SM**. Both resources independently cap occupancy at 1, so neither can be
+relaxed alone.
+
+### Levers measured and rejected
+
+| lever | ms | vs 54.28 | why |
+|---|---|---|---|
+| `__frcp_rn` epilogue (kills FCHK/CALL) | 55.43 | +2.1% | the epilogue is not on the critical path; the branchless form costs more than the branchy one it replaces |
+| `__launch_bounds__(256,2)` | 57.20 | +5.4% | reaches 128 regs but spills (16 B stack) and smem still caps at 1 block/SM |
+| correction-fold (3 Ozaki passes into one D set) | 54.62 | +1.3% | exact (worst err/tol 0 on 6 shapes) and drops 131→128 regs, but serializes the mma dependency chain |
+| single-stage (no cp.async prefetch) | 57.23 | +5.4% | see the race warning below |
+
+### The race warning (the important one)
+
+A naive `FGU_STAGES 2 → 1` macro flip **benchmarked at 51.08 ms (-6.4%)** —
+apparently the biggest win of the round. It was **a race, not a speedup**.
+
+The kernel's k-loop is written generically over `FGU_STAGES`, and at
+`FGU_STAGES == 1` three things break at once:
+- the prologue `for (s = 0; s < FGU_STAGES - 1; s++)` never runs, so the first
+  k-block is never staged before it is read;
+- `cp.async.wait_group (FGU_STAGES - 2)` becomes `wait_group(-1)`, not a valid
+  immediate;
+- `next_kb = kb + FGU_STAGES - 1` equals `kb`, so the iteration stages the
+  very block it is about to read, with no `__syncthreads` between.
+
+The perf shape still produced plausible numbers, but the harness's **moderate**
+case (M=64 H=128 I=96) failed immediately: `bad=1570, got -30.0458 want
+197.23`. A correct single-stage kernel (stage → wait 0 → sync → compute, no
+prefetch) was then written and measures **57.23 ms — slower**. The entire -6.4%
+was the race.
+
+**Lesson:** a benchmark that looks good on the perf shape can still be
+measuring a race. The small/odd harness shapes are what caught it, which is
+exactly why the ship rule gates on `tests/run_exercise.sh` and not on the bench
+alone. Do not trust a large win that has not passed the correctness gate.
+
+### Verdict
+
+**NO-GO** — the shipped kernel stands. At 43.5% of the fp32 roof with HMMA at
+6.1% of the instruction stream, the remaining headroom is in address/predicate
+overhead, not in the mma pipeline, the epilogue, or occupancy — and all three
+of those were measured rather than assumed.
