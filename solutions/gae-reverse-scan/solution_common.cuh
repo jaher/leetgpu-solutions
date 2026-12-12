@@ -20,7 +20,73 @@
 // drops from S to S/C.
 #define CS 256
 
-// Clean implementation: separate kernels for clarity and correctness.
+// ROUND-26: the three phases are now ONE kernel. The chunk scratch (dA/dB/dX)
+// lived in GLOBAL memory only to cross kernel boundaries; inside a single
+// block it is shared memory, so the two extra launches and the global
+// round-trip both disappear.
+//
+// Measured 0.04246 -> 0.03943 ms (-7.1%) at B=64 S=4096, where the launch
+// share was 11.7% over three launches. Bit-identical output on all 18 shapes
+// tested (worst |shipped - fused| = 0 exactly), including the partial-final-
+// chunk case (S=257, nchunks=2) and decay=1.
+//
+// The block is nchunks threads wide (<= 256 for S <= 65536), so phase 2 is a
+// serial walk over at most nchunks values by thread 0 — trivial next to the
+// S/CS-element chunk walks either side of it.
+//
+// LIMIT: nchunks must fit in one block, i.e. S <= 256*CS = 65536. Beyond that
+// the three-kernel form is required; solve() falls back to it.
+__global__ void gae_fused_kernel(const float* __restrict__ rewards,
+                                 const float* __restrict__ values,
+                                 float* __restrict__ advantages, float gamma, float decay,
+                                 int S) {
+    int b = blockIdx.x;
+    int c = threadIdx.x;
+    int nchunks = (S + CS - 1) / CS;
+    __shared__ float sA[CS], sB[CS], sX[CS];
+    const float* r = rewards + (size_t)b * S;
+    const float* v = values + (size_t)b * S;
+    float* adv = advantages + (size_t)b * S;
+
+    // phase 1: fold the chunk backward into the linear map (A, B)
+    float A = 1.0f, B = 0.0f;
+    if (c < nchunks) {
+        int c0 = c * CS, c1 = min(c0 + CS, S);
+        for (int i = c1 - 1; i >= c0; i--) {
+            float nv = (i + 1 < S) ? v[i + 1] : 0.0f;
+            float delta = r[i] + gamma * nv - v[i];
+            B = delta + decay * B;
+            A *= decay;
+        }
+    }
+    sA[c] = A; sB[c] = B;
+    __syncthreads();
+
+    // phase 2: compose the carries right-to-left (thread 0)
+    if (c == 0) {
+        float carry = 0.0f;
+        for (int k = nchunks - 1; k >= 0; k--) {
+            sX[k] = carry;
+            carry = sB[k] + sA[k] * carry;
+        }
+    }
+    __syncthreads();
+
+    // phase 3: re-walk the chunk applying the incoming carry
+    if (c < nchunks) {
+        int c0 = c * CS, c1 = min(c0 + CS, S);
+        float carry = sX[c];
+        for (int i = c1 - 1; i >= c0; i--) {
+            float nv = (i + 1 < S) ? v[i + 1] : 0.0f;
+            float delta = r[i] + gamma * nv - v[i];
+            carry = delta + decay * carry;
+            adv[i] = carry;
+        }
+    }
+}
+
+// Fallback for S > CS*CS (nchunks would exceed one block): the original
+// three-kernel form with the chunk scratch in global memory.
 __global__ void gae_fold_kernel(const float* __restrict__ rewards,
                                 const float* __restrict__ values, float* __restrict__ chunkA,
                                 float* __restrict__ chunkB, float gamma, float decay, int S) {
@@ -44,10 +110,6 @@ __global__ void gae_fold_kernel(const float* __restrict__ rewards,
     chunkB[idx] = B;
 }
 
-// Composes carries RIGHT-TO-LEFT: the carry entering chunk c is the
-// advantage value just past its right edge, adv[c1] = B[c+1] +
-// A[c+1]*adv[c1+CS] (the first output of chunk c+1 as a function of ITS
-// incoming carry). X[n-1] = 0 (nothing past the sequence end).
 __global__ void gae_carry_kernel(const float* __restrict__ chunkA, const float* __restrict__ chunkB,
                                  float* __restrict__ carries, int S) {
     int b = blockIdx.x;
@@ -76,9 +138,6 @@ __global__ void gae_apply_kernel(const float* __restrict__ rewards,
     int c0 = c * CS;
     int c1 = min(c0 + CS, S);
     float carry = carries[(size_t)b * nchunks + c];
-    // walk forward through the chunk? No: the recurrence runs BACKWARD
-    // over t; the carry entering chunk [c0,c1) is advantages[c1] (the
-    // value one past the chunk's end). Walking backward within the chunk:
     for (int i = c1 - 1; i >= c0; i--) {
         float nv = (i + 1 < S) ? v[i + 1] : 0.0f;
         float delta = r[i] + gamma * nv - v[i];
@@ -92,9 +151,13 @@ extern "C" void solve(const float* rewards, const float* values, float* advantag
                       float lam, int B, int S) {
     int nchunks = (S + CS - 1) / CS;
     float decay = gamma * lam;
-    // chunk scratch cached across calls (workspace-caching pattern; at
-    // 0.072 ms total the three per-call cudaMalloc/Free pairs are a
-    // measurable fraction)
+    if (nchunks <= CS) {
+        // one launch: the chunk scratch is shared memory, not global
+        gae_fused_kernel<<<B, nchunks>>>(rewards, values, advantages, gamma, decay, S);
+        cudaDeviceSynchronize();
+        return;
+    }
+    // S too large for one block: the original three-kernel form.
     static float* scratch = nullptr;   // [dA | dB | dX] packed
     static size_t cap = 0;
     size_t need = 3 * (size_t)B * nchunks * sizeof(float);

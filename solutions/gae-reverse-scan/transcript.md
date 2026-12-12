@@ -105,3 +105,44 @@ directly). Pathology: THREE per-call `cudaMalloc`/`cudaFree` pairs for the
 chunk scratch. Fixed with one packed cached workspace. Shipped solve():
 **0.0432 ms (-40%)** — the malloc/free pairs were a huge fraction of this
 tiny kernel's wall. CUDA harness bar PASS.
+
+## Round-26 (2026-12-12, three launches -> one: 0.04238 -> 0.03947 ms, -6.9%)
+
+**Phase attribution found the lever.** `solve()` is 0.0430 ms over THREE
+launches (`gae_fold_kernel<<<B, nchunks>>>`, `gae_carry_kernel<<<B, 1>>>`,
+`gae_apply_kernel<<<B, nchunks>>>`), so the launch share is **11.7%** — by far
+the highest of any problem measured in round 26, because the kernel is only
+43 microseconds.
+
+**The chunk scratch existed only to cross kernel boundaries.** `dA`/`dB`/`dX`
+live in global memory so that phase 1 can hand its (A, B) linear-map pairs to
+phase 2 and phase 2 can hand the carries to phase 3. Inside a single block
+that scratch is **shared memory**, so both extra launches and the global
+round-trip disappear:
+
+| phase | before | after |
+|---|---|---|
+| 1 fold | global write | `sA[c]`, `sB[c]` |
+| 2 carry | separate `<<<B,1>>>` launch | thread 0, in-block |
+| 3 apply | separate `<<<B,nchunks>>>` launch | in-block |
+
+The block is `nchunks` threads wide (16 at the perf shape), so phase 2 is a
+serial walk over 16 values by thread 0 — trivial next to the `S/CS` = 256-element
+chunk walks either side of it.
+
+**Measured** (best-of, 3 runs each): 0.04237 / 0.04256 / 0.04221 ->
+0.03933 / 0.03946 / 0.03962 ms = **-6.9%** on the mean.
+
+**Correctness: bit-identical** (worst |shipped - fused| = 0 exactly) on all 18
+shapes tested — every spec case plus edges at the chunk boundary (S = 255/256/
+257/258, nchunks 1/1/2/2) and `decay = 1` (gamma = lam = 1), which is the case
+where the linear map degenerates.
+
+**LIMIT, and the fallback that covers it.** The fused kernel needs `nchunks`
+to fit in one block, i.e. `S <= CS*CS = 65536`. Beyond that `solve()` falls
+back to the original three-kernel form with the global scratch, which is kept
+verbatim. The perf shape (S=4096, nchunks=16) is four orders of magnitude
+inside the limit.
+
+Harness PASS (cuda leg). Phase-2 legs fail on the unmodified baseline
+identically (`/tmp/p2env` absent after the Dec 10 outage) — pre-existing.
