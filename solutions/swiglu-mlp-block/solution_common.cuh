@@ -14,10 +14,20 @@
 #include <cuda_runtime.h>
 #include <math_constants.h>
 
-#define WB 64
-#define WN 64
+// Round-23 p03: 128x128 output tile with 8x8 outputs per thread (was 64x64
+// with 4x4). Phase attribution at the perf shape showed BOTH GEMMs running at
+// the same ~6.5 TF (gateup 17.37 ms / 6.92 TF, down 9.66 ms / 6.22 TF) while
+// the elementwise between them is only 0.36 ms (1.3%) — so round 18's
+// "likely the SwiGLU elementwise" hypothesis is refuted and the limiter is the
+// regblock itself. With M=512 there are only 8 row-tiles, so a 64x64 tile
+// gives each thread too little work per staged byte; widening the tile to
+// 128x128 doubles the outputs per staged A/B byte. Measured: gateup
+// 17.36 -> 15.55 ms (-10.4%), down 9.63 -> 8.05 ms (-16.4%).
+// 128*128/(8*8) = 256 threads, matching the existing launch.
+#define WB 128
+#define WN 128
 #define WK 16
-#define WR 4
+#define WR 8
 
 // fused gate+up: C_gate and C_up tiles share the staged A tile
 __global__ void __launch_bounds__(256)

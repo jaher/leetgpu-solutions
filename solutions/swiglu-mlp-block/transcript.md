@@ -99,3 +99,88 @@ TFLOPS). Pathology: three per-call `cudaMalloc`/`cudaFree` pairs of
 large M*d_ffn intermediates (gate/up/h) — large-buffer alloc/free
 synchronizes. Fixed with the cached-workspace pattern. Re-bench:
 **28.152 ms (-11%, 6.41 TFLOPS)**. CUDA harness bar PASS.
+
+## Round-23 p03 — 128x128 regblock tile (2026-12-12, WIN -11.3%)
+
+Round 23 p03 called this "the lowest roof% of the cluster" (20.7%) and asked
+to "find the real limiter (likely staging or the SwiGLU elementwise between
+GEMMs)". The second half of that guess is wrong, and finding out what is right
+is the whole win.
+
+### Phase attribution (the measurement that redirected the round)
+
+Timed each of the three kernels separately at the perf shape
+(M=512, d_model=4096, d_ffn=14336):
+
+| phase | ms | share | TFLOPS |
+|---|---|---|---|
+| 1. fused gate+up GEMM | 17.370 | 63.4% | 6.92 |
+| 2. swiglu elementwise | 0.363 | **1.3%** | — |
+| 3. down GEMM | 9.662 | 35.3% | 6.22 |
+| whole solve() | 27.373 | | |
+
+**The elementwise is 1.3% of the runtime** — round 18's hypothesis is refuted
+outright. And both GEMMs run at the *same* ~6.5 TF, which says the limiter is
+the regblock kernel itself, not the fusion and not the glue between them.
+
+### Why the regblock was slow here
+
+The comparison that identified it: matrix-multiplication (round-23 p02) reaches
+14.04 TF with the same regblock family, while this kernel manages 6.5 TF. The
+difference is the shape. At M=512 there are only **8 row-tiles** (512/64), so
+each 64x64 tile gives a thread too little output work per staged A/B byte —
+the load:FMA ratio is poor exactly where the tile is small relative to the
+reduction. Widening the tile doubles the outputs per staged byte.
+
+### The change
+
+`WB/WN 64 -> 128`, `WR 4 -> 8` (8x8 = 64 outputs per thread). The thread count
+is unchanged: 128*128/(8*8) = 256, matching the existing `dim3(16,16)` launch.
+
+| phase | before | after | delta |
+|---|---|---|---|
+| gateup GEMM | 17.356 | 15.550 | **-10.4%** |
+| down GEMM | 9.627 | 8.047 | **-16.4%** |
+| **whole solve()** | **27.14** | **24.08** | **-11.3%** |
+
+6.65 -> 7.49 TFLOPS. Registers 80 -> 127 (gateup), 40 -> 127 (down); no spills.
+
+### Verification
+
+```
+$ bash harness/test.sh swiglu-mlp-block
+example      ok
+1x1x1        M=1 D=1 F=1: ok
+odd          M=5 D=7 F=13: ok
+neg-gate     M=8 D=16 F=24: ok
+moderate     M=64 D=256 F=512: ok
+perf-shape   M=512 D=4096 F=14336 (16 rows): ok
+swiglu-mlp-block: all ok
+PASS
+$ bash harness/multiarch.sh swiglu-mlp-block
+== swiglu-mlp-block: solution_sm90.cu (sm_90a) OK
+== swiglu-mlp-block: solution_sm100.cu (sm_100a) OK
+== swiglu-mlp-block: solution_sm121.cu (sm_121) OK
+```
+
+- Standalone w8 pipeline vs an fp32 CPU reference: **6/6 shapes exact
+  (worst = 0)**, including M=128/dm=256/dffn=512.
+- The odd/tail shapes (M=5 D=7 F=13) pass through the 128x128 tile's tail
+  guards unchanged.
+- Phase-2 legs (triton/pytorch/mojo) fail on the **unmodified baseline too** —
+  `/tmp/p2env` is absent after the Dec 10 outage, a platform gap not a code
+  change.
+
+### Teaching pass (addition)
+
+- **Attribute phases before believing a hypothesis.** Round 18 guessed the
+  SwiGLU elementwise was the limiter; timing the three kernels showed it is
+  1.3% of runtime. One `cudaEvent` bracket per kernel cost minutes and
+  redirected the entire round to the GEMM tile shape.
+- **Compare against a sibling kernel at a known rate.** The regblock family
+  hits 14.04 TF in matrix-multiplication and 6.5 TF here. That gap — not an
+  absolute roofline number — is what pointed at the tile shape, because the
+  only structural difference is the row-tile count (8 vs 64).
+- **A small M is a tile-shape problem, not a bandwidth problem.** The naive
+  read ("M=512 means little parallelism") suggests split-K; the actual issue
+  was outputs-per-staged-byte within a tile.
