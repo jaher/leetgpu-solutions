@@ -86,7 +86,23 @@ __device__ __forceinline__ void mma_tf32(float* d, const float* a, const float* 
 __global__ void __launch_bounds__(256)
 mm_kernel(const float* __restrict__ A, const float* __restrict__ B,
           float* __restrict__ C, int M, int N, int K,
-          int k_begin, int k_end, float* /*unused*/, int) {
+          int k_begin, int k_end, float* /*unused*/, int kper) {
+    // ROUND-27: single-launch split-K. When k_begin < 0 the k-range is derived
+    // from blockIdx.z (grid.z = sk), so all sk reduction ranges run in ONE
+    // launch instead of sk sequential underfilled ones — the wide-short / 512^3
+    // shapes are 0.33-wave (16 blocks) with a long reduction (N up to 8192), so
+    // the sequential form left the GPU 2/3 idle and paid sk launch latencies.
+    // Existing callers pass k_begin >= 0 (unchanged). kper <= 0 means whole-K.
+    if (k_begin < 0) {
+        // The reduction dimension is the kernel's N parameter (A's column
+        // stride / B's row count) — k_begin/k_end range over it, NOT over the
+        // output-column count K. Clamping to K truncated the sum on wide shapes
+        // (N=8192, K=512) to 1/16 of the reduction (probe: |solve-fp64| 246 vs
+        // fp32-sequential 6e-4). Clamp to N.
+        k_begin = blockIdx.z * kper;
+        k_end = min(k_begin + kper, N);
+        if (k_begin > k_end) k_end = k_begin;   // empty slice (sk*kper > N): nkblk = 0
+    }
     extern __shared__ float smem[];
     float* A_s = smem;                                   // [MM_STAGES][128][32] (XOR-swizzled cols)
     float* B_s = smem + MM_STAGES * MM_BM * MM_BK;       // [MM_STAGES][32][136]
@@ -646,18 +662,17 @@ extern "C" void solve(const float* A, const float* B, float* C, int M, int N, in
             // guarantees it; measured: a non-BK-aligned boundary crashed with
             // a misaligned-address fault)
             int kper = ((N + sk - 1) / sk + MM_BK - 1) / MM_BK * MM_BK;
+            // ROUND-27: single-launch split-K. grid.z = sk, each z-slice derives
+            // its OWN k-range from blockIdx.z (k_begin < 0 sentinel), so the sk
+            // reduction ranges run CONCURRENTLY (tiles*sk blocks) instead of as
+            // sk sequential underfilled launches. The old sequential form left
+            // the GPU 2/3 idle on these 0.33-wave shapes and paid sk launch
+            // latencies. (The earlier "grid.z makes sk copies atomicAdd" warning
+            // was a different bug — every z-slice computing the FULL range; here
+            // each slice computes a distinct range, which is correct split-K.)
             cudaMemsetAsync(C, 0, (size_t)M * K * sizeof(float), 0);
-            // grid.z MUST stay 1: each range launch already covers every
-            // output tile; z-multiplying the grid makes sk copies of each
-            // range atomicAdd (measured: error scaled linearly with sk —
-            // the per-range error map caught it)
-            dim3 grid((K + MM_BN - 1) / MM_BN, (M + MM_BM - 1) / MM_BM);
-            for (int s = 0; s < sk; s++) {
-                int kb = s * kper, ke = (s + 1) * kper;
-                if (kb >= N) break;
-                if (ke > N) ke = N;
-                mm_kernel<<<grid, 256, smem_bytes>>>(A, B, C, M, N, K, kb, ke, nullptr, 0);
-            }
+            dim3 grid((K + MM_BN - 1) / MM_BN, (M + MM_BM - 1) / MM_BM, sk);
+            mm_kernel<<<grid, 256, smem_bytes>>>(A, B, C, M, N, K, -1, 0, nullptr, kper);
             cudaDeviceSynchronize();
             return;
         }
