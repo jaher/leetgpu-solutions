@@ -333,6 +333,15 @@ static void ga_gate_launch(const float* X, const float* W_g, float* G,
         X, W_g, G, M, d_model);
 }
 
+// ROUND-27: the gate scratch G (M*d_model*4 = 8.4 MB at the perf shape) was
+// cudaMalloc/cudaFree'd per call — measured 0.396 ms of malloc+free per call,
+// 5.6% of the 7.014 ms baseline. Cached in a private-stream pool (the
+// round-26 pattern: cudaMallocAsync on a private stream, grow-only, so the
+// caller's own buffers are not disturbed by a freed block being reused).
+static float* g_ga_pool = nullptr;
+static size_t g_ga_pool_cap = 0;
+static cudaStream_t g_ga_stream = nullptr;
+
 // sm_121 dispatch: tensor flash for the perf-shape class (dk == 64,
 // d_model == 512, M >= 32 — partial tiles exact by zero-staging + -inf
 // masking); the gate GEMM keeps the shipped regblock; everything else
@@ -342,11 +351,19 @@ extern "C" void solve(const float* Q, const float* K, const float* V,
                       int M, int d_model, int h) {
     int dk = d_model / h;
     if (dk == GAT_D && d_model == 8 * GAT_D && M >= GAT_QROWS) {
-        float* G;
-        cudaMalloc(&G, (size_t)M * d_model * 4);
+        size_t need = (size_t)M * d_model * 4;
+        if (g_ga_pool_cap < need) {
+            if (!g_ga_stream) cudaStreamCreate(&g_ga_stream);
+            if (g_ga_pool) {
+                cudaFreeAsync(g_ga_pool, g_ga_stream);
+                cudaStreamSynchronize(g_ga_stream);
+            }
+            cudaMallocAsync((void**)&g_ga_pool, need, g_ga_stream);
+            g_ga_pool_cap = need;
+        }
+        float* G = g_ga_pool;
         ga_gate_launch(X, W_g, G, M, d_model);
         gat_tensor_solve(Q, K, V, G, output, M, d_model);
-        cudaFree(G);
         return;
     }
     ga_cuda_core_solve(Q, K, V, X, W_g, output, M, d_model, h);
