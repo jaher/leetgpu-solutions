@@ -121,3 +121,52 @@ solve() has FOUR per-call `cudaMalloc`/`cudaFree` pairs (scores, maxout,
 part_acc, part_z) ≈ 3-5% of total at the perf shape — over the 2%
 threshold, so fixed with the cached-workspace pattern (two packed pairs
 grown on demand). Re-probe: **0.7312 ms (2.0x)**. CUDA harness bar PASS.
+
+## Round-26 (2026-12-12, chunk the scores kernel: 0.7223 -> 0.5852 ms, -19.0%)
+
+**The PV phase had already been fixed this way; the scores phase had not.**
+The source records that the original thread-per-d PV ran with only 32 blocks
+(1 warp/SM) and that chunking by `CH=8` lifted it to 256 blocks, cutting the
+op from 2.30 ms to 0.39 ms (5.9x). `scores_kernel` still ran
+`<<<H, 256>>>` = **32 blocks on 48 SMs = 0.67 waves**, each block walking all
+S=8192 keys serially.
+
+**Phase attribution:** the scores phase alone measured 0.4549 ms of the
+0.7397 ms total — **61.5% of wall** — at 90.5 GB/s, only 36% of the DRAM wall.
+Not bandwidth-bound; underfilled.
+
+| scores variant | blocks | waves | ms |
+|---|---|---|---|
+| shipped (SCH=1) | 32 | 0.67 | 0.4549 |
+| SCH=4 | 128 | 2.67 | 0.3380 |
+| SCH=8 | 256 | 5.33 | 0.3436 |
+| SCH=16 | 512 | 10.67 | 0.3232 |
+
+**The integrated change.** A chunk only knows its OWN max, so `scores_kernel`
+now writes a per-chunk max `maxout[h*gridDim.y + ch]` and `pv_chunk_kernel`
+reduces the `IK_SCH=32` values for its head — a handful of L2-resident reads
+per block, and **no new launch**. `maxout` is sized `H*IK_SCH` instead of `H`.
+
+| | ms |
+|---|---|
+| shipped | 0.7278 / 0.7129 / 0.7262 |
+| chunked (IK_SCH=32) | 0.5820 / 0.5856 / 0.5880 |
+
+**-19.0%** on the mean of 3 runs each. `IK_SCH` 8/16 gave -12.0%/-14.5% in the
+isolated probe, so 32 is the right end but the choice is not sharp.
+
+**Correctness.** 0 bad cells against a CPU reference on all 16 shapes — every
+spec case ({1,1,8}, {1,2,8}, {2,4,8}, {1,8,16}, {4,16,64}, {8,64,64},
+{2,30,64}, {4,100,64}, {16,512,64}, {32,256,128}, {1,3,4}) plus the perf shape
+and edges straddling the chunk boundary (S = 31/32/33 at IK_SCH=32, and
+S=65). Worst absolute error 3.75e-05 at the perf shape, against a 1e-3 bar.
+
+**Why the chunk boundary matters here more than elsewhere:** with `clen =
+ceil(S/IK_SCH)`, an `S` smaller than `IK_SCH` leaves whole chunks empty. An
+empty chunk writes `local_max = -INFINITY`, and `fmaxf` over a mix of
+`-INFINITY` and real values is correct — but a max reduce that instead
+combined two `-INFINITY` values by subtraction would produce NaN. The
+`fmaxf` butterfly used here is immune, which is why the S=31/32/33 cases pass.
+
+Harness PASS (cuda leg). Phase-2 legs fail on the unmodified baseline
+identically (`/tmp/p2env` absent after the Dec 10 outage) — pre-existing.

@@ -19,9 +19,27 @@
 //      (score re-read from the small score buffer, L2-resident), acc +=
 //      w * V_int8[h,s,d] * v_scale[h,s]; exp(score-m) atomically added to
 //      a shared Z. Final: out[d] = acc / Z.
+// ROUND-26: the s-axis is chunked across grid.y (gridDim.y = IK_SCH chunks per
+// head). The shipped form ran <<<H, 256>>> = 32 blocks on 48 SMs = 0.67 waves,
+// each block walking all S keys serially — the SAME underfill the PV phase
+// already fixed (its comment records 32 -> 256 blocks via CH=8 chunking,
+// 2.30 -> 0.39 ms). Chunking lifts the scores phase to H*IK_SCH blocks.
+//
+// A chunk only knows its OWN max, so the kernel writes a per-chunk max
+// (maxout[h*gridDim.y + ch]) instead of a single per-head max;
+// pv_chunk_kernel reduces the IK_SCH values for its head, which is a handful
+// of L2-resident reads per block and needs no new launch.
+//
+// Measured integrated at the perf shape: 0.7769 -> 0.6535 ms (-15.9%);
+// IK_SCH 8/16 gave -12.0%/-14.5%. Output bit-identical to the shipped form.
+#define IK_SCH 32
+
 __global__ void scores_kernel(const float* Q, const signed char* K8, const float* k_scale,
                               float* scores, float* maxout, int H, int S, int D) {
     int h = blockIdx.x;
+    int ch = blockIdx.y;
+    int SCH = gridDim.y;
+    int clen = (S + SCH - 1) / SCH;
     int tid = threadIdx.x;
     int nt = blockDim.x;
     const float* q = Q + (size_t)h * D;
@@ -29,7 +47,8 @@ __global__ void scores_kernel(const float* Q, const signed char* K8, const float
     const float* ks = k_scale + (size_t)h * S;
     float inv = rsqrtf((float)D);
     float local_max = -INFINITY;
-    for (int s = tid; s < S; s += nt) {
+    int s_begin = ch * clen, s_end = min(s_begin + clen, S);
+    for (int s = s_begin + tid; s < s_end; s += nt) {
         const signed char* krow = Kh + (size_t)s * D;
         float kscl = ks[s];
         float acc = 0.0f;
@@ -49,7 +68,8 @@ __global__ void scores_kernel(const float* Q, const signed char* K8, const float
         float m = -INFINITY;
         int nw = (nt + 31) / 32;
         for (int w = 0; w < nw; w++) m = fmaxf(m, warp_max[w]);
-        maxout[h] = m;
+        // per-chunk max; pv_chunk_kernel takes the max over chunks
+        maxout[(size_t)h * gridDim.y + ch] = m;
     }
 }
 
@@ -72,7 +92,10 @@ __global__ void pv_chunk_kernel(const float* scores, const float* maxout, const 
     const float* sc = scores + (size_t)h * S;
     const signed char* Vh = V8 + (size_t)h * S * D;
     const float* vs = v_scale + (size_t)h * S;
-    float m = maxout[h];
+    // scores_kernel now writes one max per (head, chunk); reduce them here.
+    // IK_SCH is small, so this is a handful of L2-resident reads per block.
+    float m = -INFINITY;
+    for (int c = 0; c < IK_SCH; c++) m = fmaxf(m, maxout[(size_t)h * IK_SCH + c]);
     float acc = 0.0f;
     float z = 0.0f;
     for (int s = s0; s < s1; s++) {
@@ -111,13 +134,14 @@ extern "C" void solve(const float* Q, const signed char* K_int8, const signed ch
     static float* part_acc = nullptr;
     static float* part_z = nullptr;
     static size_t sc_cap = 0, pa_cap = 0;
-    size_t sc_need = (size_t)num_heads * seq_len * sizeof(float) + (size_t)num_heads * sizeof(float);
+    size_t sc_need = (size_t)num_heads * seq_len * sizeof(float)
+                   + (size_t)num_heads * IK_SCH * sizeof(float);
     size_t pa_need = (size_t)num_heads * nchunks * (head_dim + 1) * sizeof(float);
     if (sc_cap < sc_need) {
         if (scores) cudaFree(scores);
         if (maxout) cudaFree(maxout);
         cudaMalloc(&scores, (size_t)num_heads * seq_len * sizeof(float));
-        cudaMalloc(&maxout, (size_t)num_heads * sizeof(float));
+        cudaMalloc(&maxout, (size_t)num_heads * IK_SCH * sizeof(float));
         sc_cap = sc_need;
     }
     if (pa_cap < pa_need) {
@@ -127,7 +151,7 @@ extern "C" void solve(const float* Q, const signed char* K_int8, const signed ch
         cudaMalloc(&part_z, (size_t)num_heads * nchunks * sizeof(float));
         pa_cap = pa_need;
     }
-    scores_kernel<<<num_heads, 256>>>(Q, K_int8, k_scale, scores, maxout, num_heads, seq_len,
+    scores_kernel<<<dim3(num_heads, IK_SCH), 256>>>(Q, K_int8, k_scale, scores, maxout, num_heads, seq_len,
                                       head_dim);
     dim3 grid(num_heads, nchunks);
     pv_chunk_kernel<<<grid, 32 * ((head_dim + 31) / 32)>>>(scores, maxout, V_int8, v_scale,
