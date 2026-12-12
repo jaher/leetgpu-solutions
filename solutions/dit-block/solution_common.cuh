@@ -480,6 +480,12 @@ dit_attn_kernel_bh(const float* __restrict__ QKV, float* __restrict__ O,
     }
 }
 
+// ROUND-27: cached scratch pool for the eight intermediate buffers (see
+// dit_cuda_core_solve). Private-stream cudaMallocAsync, grow-only.
+static void* g_dit_pool = nullptr;
+static size_t g_dit_pool_cap = 0;
+static cudaStream_t g_dit_stream = nullptr;
+
 // x, c, weights, output are device pointers.
 // CUDA-core entry point (renamed from solve by round 18 so the GB10
 // solution_sm121.cu can layer the tensor flash on top and delegate the rest).
@@ -490,15 +496,39 @@ static void dit_cuda_core_solve(const float* x, const float* c, const float* wei
                                void (*attn_hook)(const float*, float*, int, int, float)) {
     const int B = batch_size, T = seq_len, C = 512;
     long long n = (long long)B * T * C;
-    float *mod, *h, *x1, *h2, *qkv, *attn, *proj, *ffn;
-    cudaMalloc(&mod, (size_t)B * 3072 * 4);
-    cudaMalloc(&h, n * 4);
-    cudaMalloc(&x1, n * 4);
-    cudaMalloc(&h2, n * 4);
-    cudaMalloc(&qkv, n * 3 * 4);
-    cudaMalloc(&attn, n * 4);
-    cudaMalloc(&proj, n * 4);
-    cudaMalloc(&ffn, (size_t)B * T * 2048 * 4);
+    // ROUND-27: the eight per-call cudaMalloc/cudaFree (100.7 MB of scratch at
+    // the perf shape B=4 T=1024: ffn 33.6 MB, qkv 25.2 MB, h/x1/h2/attn/proj
+    // 8.4 MB each, mod 0.05 MB) are carved out of ONE cached grow-only pool on
+    // a private stream (the round-26 pattern). Offsets are 256-B aligned so the
+    // float4 loads inside the GEMM kernels stay legal.
+    auto align = [](size_t v) { return (v + 255) & ~(size_t)255; };
+    size_t off_mod  = 0;
+    size_t off_h    = align(off_mod  + (size_t)B * 3072 * 4);
+    size_t off_x1   = align(off_h    + (size_t)n * 4);
+    size_t off_h2   = align(off_x1   + (size_t)n * 4);
+    size_t off_qkv  = align(off_h2   + (size_t)n * 4);
+    size_t off_attn = align(off_qkv  + (size_t)n * 3 * 4);
+    size_t off_proj = align(off_attn + (size_t)n * 4);
+    size_t off_ffn  = align(off_proj + (size_t)n * 4);
+    size_t need     = align(off_ffn  + (size_t)B * T * 2048 * 4) + 256;
+    if (g_dit_pool_cap < need) {
+        if (!g_dit_stream) cudaStreamCreate(&g_dit_stream);
+        if (g_dit_pool) {
+            cudaFreeAsync(g_dit_pool, g_dit_stream);
+            cudaStreamSynchronize(g_dit_stream);
+        }
+        cudaMallocAsync((void**)&g_dit_pool, need, g_dit_stream);
+        g_dit_pool_cap = need;
+    }
+    char* base = (char*)g_dit_pool;
+    float *mod  = (float*)(base + off_mod);
+    float *h    = (float*)(base + off_h);
+    float *x1   = (float*)(base + off_x1);
+    float *h2   = (float*)(base + off_h2);
+    float *qkv  = (float*)(base + off_qkv);
+    float *attn = (float*)(base + off_attn);
+    float *proj = (float*)(base + off_proj);
+    float *ffn  = (float*)(base + off_ffn);
     dim3 tblk(16, 16);
 
     // 1. adaLN modulation
@@ -543,6 +573,5 @@ static void dit_cuda_core_solve(const float* x, const float* c, const float* wei
     dit_scaleadd_kernel<<<(unsigned int)((n + 255) / 256), 256>>>(
         x1, proj, mod + 2560, output, B, T);
     cudaDeviceSynchronize();
-    cudaFree(mod); cudaFree(h); cudaFree(x1); cudaFree(h2);
-    cudaFree(qkv); cudaFree(attn); cudaFree(proj); cudaFree(ffn);
+    // the pool is cached; nothing to free per call
 }
